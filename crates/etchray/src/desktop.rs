@@ -80,6 +80,76 @@ const ICONS: [(u32, &[u8]); 7] = [
     (256, icon_png!(256)),
 ];
 
+/// Installs the menu entry and the icons on a normal launch when they are missing, so the panel and
+/// task bar show the EtchRay icon without anyone running `--install-desktop` first.
+///
+/// Returns the entry it wrote, or `None` when there was nothing to do. It deliberately does
+/// nothing when a package already provides the entry in a system data directory: a user copy would
+/// shadow the packaged one. `ETCHRAY_NO_DESKTOP_INSTALL` turns it off for people who manage their
+/// own menu entries.
+#[cfg(target_os = "linux")]
+pub fn ensure_installed() -> Result<Option<PathBuf>, String> {
+    if std::env::var_os("ETCHRAY_NO_DESKTOP_INSTALL").is_some() {
+        return Ok(None);
+    }
+    let data = data_home()?;
+    if entry_is_packaged(&data) {
+        return Ok(None);
+    }
+    if entry_is_usable(&data) && icons_are_installed(&data) {
+        return Ok(None);
+    }
+    install().map(Some)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn ensure_installed() -> Result<Option<PathBuf>, String> {
+    Ok(None)
+}
+
+/// True when a data directory other than the user's own already provides the entry, which means a
+/// package installed EtchRay and its icon already works.
+#[cfg(target_os = "linux")]
+fn entry_is_packaged(user_data: &std::path::Path) -> bool {
+    let name = format!("{APP_ID}.desktop");
+    let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    dirs.split(':')
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .filter(|dir| dir != user_data)
+        .any(|dir| dir.join("applications").join(&name).is_file())
+}
+
+/// True when the installed entry still starts a binary that exists. A moved or deleted build makes
+/// it stale; a *different* live build (debug vs release) is deliberately left alone, so launching
+/// one build does not take the menu entry away from the other.
+#[cfg(target_os = "linux")]
+fn entry_is_usable(data: &std::path::Path) -> bool {
+    let entry = data.join("applications").join(format!("{APP_ID}.desktop"));
+    let Ok(text) = std::fs::read_to_string(&entry) else {
+        return false;
+    };
+    let Some(exec) = text.lines().find_map(|line| line.strip_prefix("Exec=")) else {
+        return false;
+    };
+    // entry_text writes `Exec="<path>" %f`; anything unquoted or empty counts as stale.
+    let path = exec.trim_start().strip_prefix('"').and_then(|rest| rest.split('"').next()).unwrap_or("");
+    !path.is_empty() && std::path::Path::new(path).is_file()
+}
+
+/// True when every icon size this build carries is already in the user's icon theme.
+#[cfg(target_os = "linux")]
+fn icons_are_installed(data: &std::path::Path) -> bool {
+    ICONS.iter().all(|(size, _)| {
+        data.join("icons")
+            .join("hicolor")
+            .join(format!("{size}x{size}"))
+            .join("apps")
+            .join(format!("{APP_ID}.png"))
+            .is_file()
+    })
+}
+
 /// Writes the menu entry and the icon for the current user, returning the entry it wrote.
 #[cfg(target_os = "linux")]
 pub fn install() -> Result<PathBuf, String> {

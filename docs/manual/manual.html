@@ -405,7 +405,7 @@
 <h2>Working with layers</h2>
 <ul>
   <li>Click a layer row to edit it; click the palette colour to make it the current layer.</li>
-  <li>Select shapes and choose <b>Move to Layer</b> from the right-click menu, or click a palette colour with the selection active.</li>
+  <li>Select shapes and choose <b>Move to Layer</b> from the right-click menu, or click a palette colour with the selection active. The <b>Move to Layer</b> menu also has <b>New layer</b>, which creates a layer and moves the selection onto it.</li>
   <li><b>Output</b> sends the layer; turn it off for construction lines and notes. <b>Show</b> controls canvas visibility; <b>Air</b> enables air assist for that layer.</li>
   <li>Hidden tool layers (dimensions, jig slots and camera detections) are never sent to the laser.</li>
 </ul>
@@ -448,7 +448,7 @@
 </div>
 
 <h2>Material Library and test patterns</h2>
-<p>The <b>Library</b> tab saves a layer's settings under a name, so the same material can be applied to another design. The <b>Tools → Material Test</b> window makes a speed × power grid, line-interval squares, a focus ramp and a kerf strip. The speed × power grid always fills its squares, because an outline pass at a different speed would measure the wrong thing.</p>
+<p>The <b>Library</b> tab keeps a library of materials, for example <span class="code">MDF 3 mm</span>, <span class="code">MDF 16 mm</span>, <span class="code">Glass</span> and <span class="code">Aluminium</span>. Each material can carry four recipes: <b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> and <b>Image</b>. A material may opt out of any recipe; that mode then uses the settings from the <b>Default</b> material, which is always first in the list and can be edited like any other material. The <b>Import…</b> and <b>Export…</b> buttons move materials to and from a JSON file, and <b>Add</b> asks for a name and opens the material editor. Double-click a material to make it active (a single click does not); right-click it for <b>Edit</b>, <b>Copy</b> and <b>Delete</b>. The <b>Tools → Material Test</b> window makes a speed × power grid, line-interval squares, a focus ramp and a kerf strip. The speed × power grid always fills its squares, because an outline pass at a different speed would measure the wrong thing.</p>
 
 <figure class="figure-half">
   <img src="assets/test-patterns-dialog.png" alt="The Test patterns window with speed and power, line interval, focus and kerf tabs">
@@ -458,12 +458,15 @@
 <h2>Fixing fill warnings</h2>
 <p>A red <b>!</b> next to a layer means some outlines cannot be filled or cut cleanly. Click it to read the problem and use <b>Show</b> to zoom to the exact spot. The usual fix is <b>Join</b> for lines that meet end to end, or <b>Close</b> to bridge a gap. A Fill layer with open shapes is not a software failure; the shape has no inside.</p>
 
-<h2>Saving a material preset</h2>
+<h2>Adding a material and its recipes</h2>
 <ol>
-  <li>Select the layer and set its speed, power, passes and interval.</li>
   <li>Open the <b>Library</b> tab at the right.</li>
-  <li>Type a name that includes the material and thickness, for example <span class="code">3 mm birch ply — cut</span>, and click <b>Save layer</b>.</li>
-  <li>To reuse it, select a layer and click the saved preset. Apply it before changing the design, so the settings are not lost.</li>
+  <li>Click <b>Add</b>, type a name that includes the material and thickness where it matters (for example <span class="code">MDF 3 mm</span>), and confirm.</li>
+  <li>The material editor opens. Pick a mode tab (<b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> or <b>Image</b>).</li>
+  <li>A new material starts with a copy of the Default recipe. Change its speed, power, passes and interval, or tick <b>Use the Default material for this mode</b> to fall back to the Default recipe for that mode.</li>
+  <li>Repeat for the modes the material needs, then click <b>OK</b>. Modes that are not configured keep using the Default recipe.</li>
+  <li>To use a material, pick it from the drop-down in the <b>Cuts / Layers</b> heading (or select it in the Library). It applies that material's recipe to every cutting layer straight away, each according to its own mode, and new layers start with the material's Line recipe. Changing a layer's <b>Mode</b> applies the recipe for the chosen mode (Line, Fill scan, Fill contour, the fill-plus-line combinations, or Image).</li>
+  <li>Right-click a material to <b>Edit</b>, <b>Copy</b> or <b>Delete</b> it. Copy asks for a new name before opening the editor with the original's recipes.</li>
 </ol>
 
 <h2>Getting useful test results</h2>

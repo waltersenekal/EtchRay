@@ -25,5 +25,8 @@ tiny_http = "0.12.0"
 
 [build-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
+# Rasterises assets/brand/etchray.svg at build time, replacing the Inkscape/ImageMagick step.
+# Default features are off: the artwork has no text, so no font machinery is needed.
+resvg = { version = "0.48.1", default-features = false }
 winresource = "0.1.34"
 

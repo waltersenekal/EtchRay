@@ -1,8 +1,6 @@
 
 target/
 
-diagnostics/
-
 dist/
 
 # Personal editor settings. The shared launch/tasks/extensions files are committed.
@@ -10,7 +8,7 @@ dist/
 
 test_files/
 
-ws_notes.txt
+.untracked
 
 __pycache__/
 *.pyc

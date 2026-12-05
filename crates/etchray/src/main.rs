@@ -132,6 +132,15 @@ fn main() {
     if prefer_opengl {
         startup::note("using OpenGL: the GPU renderer crashed while starting on this PC before");
     }
+    // Wayland has no protocol for a window to carry its own icon: the shell looks it up from the
+    // menu entry whose name matches this app id. Install that entry (and the themed icons) on a
+    // normal launch, so the panel shows EtchRay instead of a placeholder without anyone having to
+    // run `--install-desktop` first.
+    match desktop::ensure_installed() {
+        Ok(Some(entry)) => startup::note(&format!("installed the desktop entry at {}", entry.display())),
+        Ok(None) => {}
+        Err(e) => startup::note(&format!("could not install the desktop entry: {e}")),
+    }
     // Support/test switch: crash in native code on purpose, to check crashes get reported.
     if std::env::var("ETCHRAY_TEST_CRASH").as_deref() == Ok("native") {
         startup::note("crashing on purpose (ETCHRAY_TEST_CRASH)");

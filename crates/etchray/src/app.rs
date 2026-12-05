@@ -6,7 +6,7 @@ use crate::commands::Command;
 use crate::device::Device;
 use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
 use crate::laser::{DeviceStore, Laser, LaserAction, LaserSettings};
-use crate::panels::{CutsTab, LaserTab, Preset};
+use crate::panels::{migrate_operations, migrate_presets, normalize_library, CutsTab, LaserTab, Material, MaterialEditor, MaterialNameAction, OldPreset};
 use crate::units::Units;
 use er_doc::edit::{self, Side};
 use er_doc::{Document, History, LayerMode, Shape, ShapeKind, TextStyle, CUT_LAYER_COUNT, PROJECT_EXTENSION};
@@ -22,7 +22,11 @@ use std::path::{Path, PathBuf};
 const LASER_KEY: &str = "laser_settings";
 const DEVICES_KEY: &str = "devices";
 const REMOTE_KEY: &str = "remote";
+/// Pre-material-library saved presets (a flat list), read once to migrate.
 const LIBRARY_KEY: &str = "cut_library";
+/// The first material-library format (one material with a list of operations), migrated once.
+const MATERIAL_LIBRARY_OLD_KEY: &str = "material_library";
+const MATERIAL_LIBRARY_KEY: &str = "material_library_v2";
 const CAMERA_KEY: &str = "camera";
 const VIEW_KEY: &str = "view";
 
@@ -91,6 +95,8 @@ pub struct ViewPrefs {
     pub allow_size: bool,
     pub allow_rotate: bool,
     pub allow_shear: bool,
+    /// Material whose recipes are applied when a layer's mode changes (index into the library).
+    pub layer_material: usize,
 }
 
 impl Default for ViewPrefs {
@@ -117,6 +123,7 @@ impl Default for ViewPrefs {
             allow_size: true,
             allow_rotate: true,
             allow_shear: true,
+            layer_material: 0,
         }
     }
 }
@@ -171,9 +178,15 @@ pub struct EtchRayApp {
     pub(crate) cursor: Option<Point>,
     pub(crate) laser: Laser,
     pub(crate) fonts: FontLibrary,
-    pub(crate) library: Vec<Preset>,
+    pub(crate) library: Vec<Material>,
     pub(crate) camera: CameraUi,
-    pub(crate) preset_name: String,
+    /// Material open in the Library's editor, if any.
+    pub(crate) material_editor: Option<MaterialEditor>,
+    /// The Add/Copy name prompt.
+    pub(crate) material_name_prompt: Option<MaterialNameAction>,
+    pub(crate) material_name_text: String,
+    /// Material waiting for the user to confirm deleting it.
+    pub(crate) material_delete: Option<usize>,
     pub(crate) lock_aspect: bool,
     pub(crate) dialog: Option<Dialog>,
     preview: Option<Preview>,
@@ -352,7 +365,7 @@ fn readable_text(ctx: &egui::Context) {
 
 impl EtchRayApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let prefs: ViewPrefs = cc.storage.and_then(|s| eframe::get_value(s, VIEW_KEY)).unwrap_or_default();
+        let mut prefs: ViewPrefs = cc.storage.and_then(|s| eframe::get_value(s, VIEW_KEY)).unwrap_or_default();
         apply_color_scheme(&cc.egui_ctx, &prefs);
         crate::diagnostics::log_renderer(cc);
         let settings: Option<LaserSettings> = cc.storage.and_then(|s| eframe::get_value(s, LASER_KEY));
@@ -361,7 +374,24 @@ impl EtchRayApp {
         let laser_has_machine = laser.has_machine();
         let mut doc = Document::default();
         doc.bed_size = laser.settings.bed;
-        let library: Vec<Preset> = cc.storage.and_then(|s| eframe::get_value(s, LIBRARY_KEY)).unwrap_or_default();
+        let library: Vec<Material> = match cc.storage.and_then(|s| eframe::get_value(s, MATERIAL_LIBRARY_KEY)) {
+            Some(library) => library,
+            None => {
+                // First run after the material library was introduced: keep the older formats.
+                let old = cc.storage.and_then(|s| eframe::get_value(s, MATERIAL_LIBRARY_OLD_KEY));
+                let migrated = old.map(migrate_operations).unwrap_or_default();
+                if migrated.is_empty() {
+                    let presets: Vec<OldPreset> = cc.storage.and_then(|s| eframe::get_value(s, LIBRARY_KEY)).unwrap_or_default();
+                    migrate_presets(presets)
+                } else {
+                    migrated
+                }
+            }
+        };
+        let library = normalize_library(library);
+        if prefs.layer_material >= library.len() {
+            prefs.layer_material = 0;
+        }
         let fonts = FontLibrary::load_system();
         let default_font = fonts.default_family();
         Self {
@@ -384,7 +414,10 @@ impl EtchRayApp {
             fonts,
             library,
             camera: CameraUi::new(cc.storage.and_then(|s| eframe::get_value::<CameraSettings>(s, CAMERA_KEY)).unwrap_or_default()),
-            preset_name: String::new(),
+            material_editor: None,
+            material_name_prompt: None,
+            material_name_text: String::new(),
+            material_delete: None,
             lock_aspect: true,
             dialog: None,
             preview: None,
@@ -490,6 +523,16 @@ impl EtchRayApp {
                         ui.close();
                     }
                 });
+            }
+            ui.separator();
+            let can_add = self.doc.next_free_layer().is_some();
+            if ui
+                .add_enabled(can_add, egui::Button::new("New layer"))
+                .on_disabled_hover_text(format!("All {} layers are in use", CUT_LAYER_COUNT))
+                .clicked()
+            {
+                self.move_selection_to_new_layer();
+                ui.close();
             }
         });
     }
@@ -2963,6 +3006,9 @@ impl eframe::App for EtchRayApp {
         self.preview_window(&ctx);
         self.camera.alignment_window(&ctx, bed);
         self.cut_editor_window(&ctx);
+        self.material_name_window(&ctx);
+        self.material_editor_window(&ctx);
+        self.material_delete_window(&ctx);
         self.remove_layer_window(&ctx);
         self.settings_window(&ctx);
         self.about_window(&ctx);
@@ -3014,7 +3060,7 @@ impl eframe::App for EtchRayApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, DEVICES_KEY, &self.laser.store());
         eframe::set_value(storage, REMOTE_KEY, &self.remote_settings);
-        eframe::set_value(storage, LIBRARY_KEY, &self.library);
+        eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);
         eframe::set_value(storage, VIEW_KEY, &self.prefs);
     }

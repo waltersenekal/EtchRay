@@ -6,11 +6,312 @@ use er_doc::{DitherMode, ImageAdjust, Layer, LayerMode, ShapeKind};
 use eframe::egui::{self, Color32};
 use serde::{Deserialize, Serialize};
 
-/// A saved set of cut settings (for a material and operation).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Preset {
+/// One of the four recipes a material can carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaterialSlot {
+    Line,
+    FillScan,
+    FillContour,
+    Image,
+}
+
+impl MaterialSlot {
+    pub const ALL: [MaterialSlot; 4] = [MaterialSlot::Line, MaterialSlot::FillScan, MaterialSlot::FillContour, MaterialSlot::Image];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MaterialSlot::Line => "Line",
+            MaterialSlot::FillScan => "Fill (scan line)",
+            MaterialSlot::FillContour => "Fill (contour)",
+            MaterialSlot::Image => "Image",
+        }
+    }
+
+    /// The layer mode this recipe drives.
+    fn mode(self) -> LayerMode {
+        match self {
+            MaterialSlot::Line => LayerMode::Line,
+            MaterialSlot::FillScan | MaterialSlot::FillContour => LayerMode::Fill,
+            MaterialSlot::Image => LayerMode::Image,
+        }
+    }
+
+    /// Whether the recipe fills with contour rings rather than scan lines.
+    fn contour(self) -> bool {
+        self == MaterialSlot::FillContour
+    }
+
+    /// The recipe a layer uses when it is set to this mode.
+    fn for_mode(mode: LayerMode, contour: bool) -> Self {
+        match mode {
+            LayerMode::Line => MaterialSlot::Line,
+            LayerMode::Image => MaterialSlot::Image,
+            LayerMode::Fill | LayerMode::FillThenLine if contour => MaterialSlot::FillContour,
+            LayerMode::Fill | LayerMode::FillThenLine => MaterialSlot::FillScan,
+        }
+    }
+}
+
+/// A material's recipes. `None` means "use the Default material's recipe for this mode".
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MaterialModes {
+    #[serde(default)]
+    pub line: Option<Layer>,
+    #[serde(default)]
+    pub fill_scan: Option<Layer>,
+    #[serde(default)]
+    pub fill_contour: Option<Layer>,
+    #[serde(default)]
+    pub image: Option<Layer>,
+}
+
+impl MaterialModes {
+    fn get(&self, slot: MaterialSlot) -> Option<&Layer> {
+        match slot {
+            MaterialSlot::Line => self.line.as_ref(),
+            MaterialSlot::FillScan => self.fill_scan.as_ref(),
+            MaterialSlot::FillContour => self.fill_contour.as_ref(),
+            MaterialSlot::Image => self.image.as_ref(),
+        }
+    }
+
+    fn slot_mut(&mut self, slot: MaterialSlot) -> &mut Option<Layer> {
+        match slot {
+            MaterialSlot::Line => &mut self.line,
+            MaterialSlot::FillScan => &mut self.fill_scan,
+            MaterialSlot::FillContour => &mut self.fill_contour,
+            MaterialSlot::Image => &mut self.image,
+        }
+    }
+
+    fn set(&mut self, slot: MaterialSlot, layer: Option<Layer>) {
+        *self.slot_mut(slot) = layer;
+    }
+}
+
+/// A material in the library, e.g. "MDF 3 mm", with a recipe for each mode it overrides.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Material {
+    pub name: String,
+    #[serde(default)]
+    pub modes: MaterialModes,
+}
+
+impl Material {
+    /// A recipe from this material, if it has one.
+    fn recipe(&self, slot: MaterialSlot) -> Option<&Layer> {
+        self.modes.get(slot)
+    }
+
+    /// The starting recipe for a slot, used by the Default material.
+    fn built_in(slot: MaterialSlot) -> Layer {
+        let mut layer = Layer::new(0);
+        layer.name = slot.label().to_string();
+        layer.mode = slot.mode();
+        layer.offset_fill = slot.contour();
+        layer
+    }
+
+    /// Makes every stored recipe's mode and fill style match the slot that holds it.
+    fn normalize_mode(&mut self) {
+        for slot in MaterialSlot::ALL {
+            if let Some(layer) = self.modes.slot_mut(slot) {
+                layer.mode = slot.mode();
+                layer.offset_fill = slot.contour();
+            }
+        }
+    }
+
+    /// The modes this material overrides, in a short form for the list.
+    fn summary(&self, is_default: bool) -> String {
+        if is_default {
+            return "Fallback for every mode".into();
+        }
+        let modes: Vec<&str> = MaterialSlot::ALL.iter().filter(|slot| self.recipe(**slot).is_some()).map(|slot| slot.label()).collect();
+        if modes.is_empty() { "Uses Default".into() } else { modes.join(" · ") }
+    }
+}
+
+/// The built-in first material. Its recipes are the fallback for every material that opts out.
+pub(crate) fn default_material() -> Material {
+    let mut material = Material { name: "Default".into(), modes: MaterialModes::default() };
+    for slot in MaterialSlot::ALL {
+        material.modes.set(slot, Some(Material::built_in(slot)));
+    }
+    material
+}
+
+/// Makes sure the library starts with a complete Default material.
+pub(crate) fn normalize_library(mut library: Vec<Material>) -> Vec<Material> {
+    let mut default = match library.iter().position(|m| m.name.eq_ignore_ascii_case("Default")) {
+        Some(i) => library.remove(i),
+        None => default_material(),
+    };
+    default.name = "Default".into();
+    library.retain(|m| !m.name.eq_ignore_ascii_case("Default"));
+    for slot in MaterialSlot::ALL {
+        if default.modes.get(slot).is_none() {
+            default.modes.set(slot, Some(Material::built_in(slot)));
+        }
+    }
+    library.insert(0, default);
+    for material in &mut library {
+        material.normalize_mode();
+    }
+    library
+}
+
+/// The flat presets saved before the material library. Kept in the storage format for migration.
+#[derive(Debug, Deserialize)]
+pub(crate) struct OldPreset {
     pub name: String,
     pub settings: Layer,
+}
+
+/// The operation-list material saved by the first material-library version.
+#[derive(Debug, Deserialize)]
+pub(crate) struct OldMaterial {
+    pub name: String,
+    #[serde(default)]
+    pub operations: Vec<OldPreset>,
+}
+
+/// Old flat presets become one material each, with the recipe for the mode it was saved with.
+pub(crate) fn migrate_presets(presets: Vec<OldPreset>) -> Vec<Material> {
+    let mut library = Vec::new();
+    for preset in presets {
+        let slot = MaterialSlot::for_mode(preset.settings.mode, preset.settings.offset_fill);
+        let mut material = Material { name: unique_material_name(&library, &preset.name), modes: MaterialModes::default() };
+        let mut recipe = preset.settings;
+        recipe.name = slot.label().to_string();
+        recipe.mode = slot.mode();
+        recipe.offset_fill = slot.contour();
+        material.modes.set(slot, Some(recipe));
+        library.push(material);
+    }
+    library
+}
+
+/// Old operation lists become materials; later operations for the same mode win.
+pub(crate) fn migrate_operations(materials: Vec<OldMaterial>) -> Vec<Material> {
+    materials
+        .into_iter()
+        .map(|old| {
+            let mut material = Material { name: old.name, modes: MaterialModes::default() };
+            for operation in old.operations {
+                let slot = MaterialSlot::for_mode(operation.settings.mode, operation.settings.offset_fill);
+                let mut recipe = operation.settings;
+                recipe.name = slot.label().to_string();
+                recipe.mode = slot.mode();
+                recipe.offset_fill = slot.contour();
+                material.modes.set(slot, Some(recipe));
+            }
+            material
+        })
+        .collect()
+}
+
+/// A name not already used by a material (ignoring case).
+pub(crate) fn unique_material_name(existing: &[Material], name: &str) -> String {
+    let name = name.trim();
+    let taken = |candidate: &str| existing.iter().any(|m| m.name.eq_ignore_ascii_case(candidate));
+    if !taken(name) {
+        return name.to_string();
+    }
+    for n in 2.. {
+        let candidate = format!("{name} ({n})");
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
+/// The recipe for a mode, from `index` or, if that material opts out, from Default.
+fn material_recipe(library: &[Material], index: usize, mode: LayerMode, contour: bool) -> Option<Layer> {
+    let slot = MaterialSlot::for_mode(mode, contour);
+    let defaults = library.first()?;
+    library.get(index).and_then(|m| m.recipe(slot)).or_else(|| defaults.recipe(slot)).cloned()
+}
+
+/// Copies a material's recipe onto a layer, keeping the layer's name, colour and output flags.
+fn apply_material_mode(layer: &mut Layer, library: &[Material], index: usize, mode: LayerMode, contour: bool) {
+    let Some(recipe) = material_recipe(library, index, mode, contour) else { return };
+    let name = layer.name.clone();
+    let custom_color = layer.custom_color;
+    let added = layer.added;
+    let visible = layer.visible;
+    let output = layer.output;
+    *layer = recipe;
+    layer.name = name;
+    layer.custom_color = custom_color;
+    layer.added = added;
+    layer.visible = visible;
+    layer.output = output;
+    layer.mode = mode;
+    layer.offset_fill = contour && matches!(mode, LayerMode::Fill | LayerMode::FillThenLine);
+}
+
+/// What the Mode drop-downs offer. Fill comes in scan-line and contour flavours, each of which
+/// can also be combined with a line pass.
+const LAYER_MODE_OPTIONS: [(LayerMode, bool, &str); 6] = [
+    (LayerMode::Line, false, "Line"),
+    (LayerMode::Fill, false, "Fill (scan line)"),
+    (LayerMode::Fill, true, "Fill (contour)"),
+    (LayerMode::FillThenLine, false, "Fill (scan line) + line"),
+    (LayerMode::FillThenLine, true, "Fill (contour) + line"),
+    (LayerMode::Image, false, "Image"),
+];
+
+/// The label of the option matching a layer's mode and fill style.
+fn mode_option_label(layer: &Layer) -> &'static str {
+    LAYER_MODE_OPTIONS
+        .iter()
+        .find(|(mode, contour, _)| *mode == layer.mode && (*mode == LayerMode::Line || *mode == LayerMode::Image || *contour == layer.offset_fill))
+        .map(|(_, _, label)| *label)
+        .unwrap_or("Custom")
+}
+
+/// A Mode drop-down that reports the chosen option, or None when it did not change.
+fn layer_mode_combo(ui: &mut egui::Ui, id_salt: impl std::hash::Hash + std::fmt::Debug, layer: &Layer, width: f32) -> Option<(LayerMode, bool)> {
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(id_salt).selected_text(mode_option_label(layer)).width(width).show_ui(ui, |ui| {
+        for &(mode, contour, label) in &LAYER_MODE_OPTIONS {
+            let current = mode == layer.mode && (mode == LayerMode::Line || mode == LayerMode::Image || contour == layer.offset_fill);
+            if ui.selectable_label(current, label).clicked() && !current {
+                chosen = Some((mode, contour));
+            }
+        }
+    });
+    chosen
+}
+
+/// A material open in the editor: the library index (None for a new or copied material), the
+/// working copy, and the mode tab being shown.
+pub(crate) struct MaterialEditor {
+    pub index: Option<usize>,
+    pub material: Material,
+    pub slot: MaterialSlot,
+    pub error: Option<String>,
+}
+
+/// Whether the name prompt is adding a new material or copying an existing one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MaterialNameAction {
+    Add,
+    Copy(usize),
+}
+
+/// The JSON file used by Import and Export.
+#[derive(Serialize, Deserialize)]
+struct MaterialFile {
+    #[serde(default = "material_file_version")]
+    version: u32,
+    materials: Vec<Material>,
+}
+
+fn material_file_version() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +462,30 @@ fn section_header(ui: &mut egui::Ui, title: &str) {
     ui.painter().text(rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(13.0), Color32::WHITE);
 }
 
+/// The section bar with a material drop-down on the right, used by the Cuts / Layers heading.
+/// Returns whether the user picked a material (also when it is the one already selected).
+fn section_header_material(ui: &mut egui::Ui, title: &str, materials: &[String], selected: &mut usize) -> bool {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
+    let accent = if ui.visuals().dark_mode { ui.visuals().selection.bg_fill.gamma_multiply(0.85) } else { Color32::from_rgb(40, 115, 190) };
+    ui.painter().rect_filled(rect, 0.0, accent);
+    ui.painter().text(rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(13.0), Color32::WHITE);
+    let width = 150.0_f32.min((rect.width() - 110.0).max(70.0));
+    let combo_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - width - 4.0, rect.top() + 2.0), egui::pos2(rect.right() - 4.0, rect.bottom() - 2.0));
+    let mut picked = false;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(combo_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+        let text = materials.get(*selected).cloned().unwrap_or_else(|| "Default".into());
+        egui::ComboBox::from_id_salt("cuts-material").selected_text(text).width(width - 8.0).show_ui(ui, |ui| {
+            for (i, name) in materials.iter().enumerate() {
+                if ui.selectable_label(*selected == i, name).clicked() {
+                    *selected = i;
+                    picked = true;
+                }
+            }
+        });
+    });
+    picked
+}
+
 /// A button on the side ribbon: an icon over a short label, marked with a bar when selected.
 /// `height` shrinks the button for short windows; under 44 px only the icon is shown.
 fn ribbon_button(ui: &mut egui::Ui, icon: Icon, label: &str, selected: bool, height: f32) -> egui::Response {
@@ -229,17 +554,92 @@ impl EtchRayApp {
         });
     }
 
-    /// Adds the next free layer to the palette, in a colour unlike the others, and makes it current.
-    pub(crate) fn add_layer(&mut self) {
-        let Some(i) = self.doc.next_free_layer() else { return };
+    /// Sets up a newly added layer `i` in a fresh colour, with the active material's recipe for
+    /// `mode`. The caller records the undo step.
+    fn init_new_layer(&mut self, i: usize, mode: LayerMode, contour: bool) {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0);
-        self.checkpoint_named("Add layer");
         let color = self.doc.fresh_layer_color(seed);
+        let material = self.prefs.layer_material;
         let layer = &mut self.doc.layers[i];
         *layer = Layer::new(i);
         layer.added = true;
         layer.custom_color = Some(color);
+        apply_material_mode(layer, &self.library, material, mode, contour);
+    }
+
+    /// Adds the next free layer to the palette, in a colour unlike the others, and makes it current.
+    /// It starts with the active material's Line recipe.
+    pub(crate) fn add_layer(&mut self) {
+        let Some(i) = self.doc.next_free_layer() else { return };
+        self.checkpoint_named("Add layer");
+        self.init_new_layer(i, LayerMode::Line, false);
         self.current_layer = i;
+        self.status = match self.library.get(self.prefs.layer_material) {
+            Some(m) => format!("Added layer {} using {}", er_doc::layer_label(i), m.name),
+            None => format!("Added layer {}", er_doc::layer_label(i)),
+        };
+    }
+
+    /// Adds a new layer and moves the selected shapes onto it, as one undo step. The new layer
+    /// keeps the selected shapes' mode and takes the active material's recipe for it.
+    pub(crate) fn move_selection_to_new_layer(&mut self) {
+        let Some(i) = self.doc.next_free_layer() else {
+            self.status = format!("All {} layers are in use", er_doc::CUT_LAYER_COUNT);
+            return;
+        };
+        let (mode, contour) = self
+            .selection
+            .iter()
+            .filter_map(|id| self.doc.shape(*id))
+            .find_map(|s| self.doc.layers.get(s.layer))
+            .map(|l| (l.mode, l.offset_fill))
+            .unwrap_or((LayerMode::Line, false));
+        self.checkpoint_named("Move to new layer");
+        self.init_new_layer(i, mode, contour);
+        for shape in self.doc.shapes.iter_mut().filter(|s| self.selection.contains(&s.id)) {
+            shape.layer = i;
+        }
+        self.current_layer = i;
+        self.status = format!("Moved selection to new layer {}", er_doc::layer_label(i));
+    }
+
+    /// Makes `index` the active material and applies its recipe for the current layer's mode to
+    /// that layer, so choosing a material updates the settings shown in Cuts / Layers.
+    pub(crate) fn set_active_material(&mut self, index: usize) {
+        let Some(material) = self.library.get(index) else { return };
+        let name = material.name.clone();
+        self.prefs.layer_material = index;
+        if !self.apply_active_material_to_layers() {
+            self.status = format!("Material: {name}");
+        }
+    }
+
+    /// Applies the active material's recipes to every cutting layer, each according to its own
+    /// mode. Tool layers are left alone. Returns whether anything changed.
+    fn apply_active_material_to_layers(&mut self) -> bool {
+        let index = self.prefs.layer_material;
+        let Some(name) = self.library.get(index).map(|m| m.name.clone()) else { return false };
+        let library = self.library.clone();
+        let mut changed = false;
+        for i in 0..self.doc.layers.len() {
+            if er_doc::is_tool_layer(i) {
+                continue;
+            }
+            let (mode, contour) = (self.doc.layers[i].mode, self.doc.layers[i].offset_fill);
+            let mut settings = self.doc.layers[i].clone();
+            apply_material_mode(&mut settings, &library, index, mode, contour);
+            if settings != self.doc.layers[i] {
+                if !changed {
+                    self.checkpoint_named("Material settings");
+                    changed = true;
+                }
+                self.doc.layers[i] = settings;
+            }
+        }
+        if changed {
+            self.status = format!("Applied \"{name}\" to all layers");
+        }
+        changed
     }
 
     /// The "Remove layer" menu item for layer `i`: removes it straight away when it's empty, or
@@ -415,7 +815,17 @@ impl EtchRayApp {
                 CutsTab::Console => "Console",
                 CutsTab::Tips => "Tips",
             };
-            section_header(ui, cuts_title);
+            if self.cuts_tab == CutsTab::Layers {
+                let names: Vec<String> = self.library.iter().map(|m| m.name.clone()).collect();
+                let mut selected = self.prefs.layer_material.min(names.len().saturating_sub(1));
+                if section_header_material(ui, cuts_title, &names, &mut selected) {
+                    self.set_active_material(selected);
+                } else {
+                    self.prefs.layer_material = selected;
+                }
+            } else {
+                section_header(ui, cuts_title);
+            }
             ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| {
                 ui.set_min_height(half);
                 // The layer colours sit above the layer list, outside its scrolling.
@@ -576,11 +986,9 @@ impl EtchRayApp {
                     open_editor = Some(i);
                 }
                 let l = &mut layers[i];
-                egui::ComboBox::from_id_salt(("mode", i)).selected_text(l.mode.label()).width(80.0).show_ui(ui, |ui| {
-                    for m in LayerMode::ALL {
-                        ui.selectable_value(&mut l.mode, m, m.label());
-                    }
-                });
+                if let Some((mode, contour)) = layer_mode_combo(ui, ("mode", i), l, 110.0) {
+                    apply_material_mode(l, &self.library, self.prefs.layer_material, mode, contour);
+                }
                 if ui.selectable_label(selected, format!("{} / {:.0}", speed.number(l.speed), l.max_power)).on_hover_text("Double-click to edit").double_clicked() {
                     open_editor = Some(i);
                 }
@@ -682,182 +1090,40 @@ impl EtchRayApp {
 
     /// The Cut Settings Editor window for one layer.
     pub(crate) fn cut_editor_window(&mut self, ctx: &egui::Context) {
-        let speed = self.laser.speed(self.prefs.units);
-        let controller = self.laser.settings.controller;
-        let z_axis = controller == crate::laser::ControllerKind::Grbl && self.laser.settings.z_axis;
-        // Laser on/off delays are written as G-code pauses.
-        let gcode = controller == crate::laser::ControllerKind::Grbl;
-        let max_speed = self.laser.max_speed();
-        let machine_interval = self.laser.settings.fill_interval();
+        let env = CutEditorEnv::new(self);
         let Some(index) = self.cut_editor else { return };
-        let mut layers = self.doc.layers.clone();
+        let Some(saved) = self.doc.layers.get(index) else {
+            self.cut_editor = None;
+            return;
+        };
+        let mut layer = saved.clone();
+        let library = self.library.clone();
+        let material = self.prefs.layer_material;
+        let tool_layer = er_doc::is_tool_layer(index);
         let mut open = true;
         let mut changed = false;
         // A fixed id: the title shows the layer name, which changes as it's typed, and a window
         // whose id changes is rebuilt each time (taking the focus out of the name box).
-        crate::dialogs::centered(ctx, format!("Cut Settings Editor: {}", layers[index].name)).id(egui::Id::new("cut-settings-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
-            let l = &mut layers[index];
+        crate::dialogs::centered(ctx, format!("Cut Settings Editor: {}", layer.name)).id(egui::Id::new("cut-settings-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
+            let mut choose = None;
             ui.horizontal(|ui| {
-                swatch(ui, index, l.rgb(index), 18.0);
+                swatch(ui, index, layer.rgb(index), 18.0);
                 ui.label("Name");
-                ui.text_edit_singleline(&mut l.name);
+                ui.text_edit_singleline(&mut layer.name);
                 ui.label("Mode");
-                egui::ComboBox::from_id_salt("editor-mode").selected_text(l.mode.label()).show_ui(ui, |ui| {
-                    for m in LayerMode::ALL {
-                        ui.selectable_value(&mut l.mode, m, m.label());
-                    }
-                });
+                choose = layer_mode_combo(ui, "editor-mode", &layer, 190.0);
             });
+            if let Some((mode, contour)) = choose {
+                apply_material_mode(&mut layer, &library, material, mode, contour);
+            }
             ui.separator();
-            ui.columns(2, |cols| {
-                egui::Grid::new("editor-common").num_columns(2).spacing([8.0, 4.0]).show(&mut cols[0], |ui| {
-                    ui.strong("Common");
-                    ui.end_row();
-                    ui.label(speed.label());
-                    if let Some(m) = max_speed {
-                        l.speed = l.speed.min(m.max(0.1));
-                    }
-                    ui.add(speed.edit(&mut l.speed, 0.1..=max_speed.unwrap_or(5000.0).max(0.1)))
-                        .on_hover_text("The machine's max rate caps this speed");
-                    ui.end_row();
-                    ui.label("Max Power");
-                    ui.add(egui::DragValue::new(&mut l.max_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
-                    ui.end_row();
-                    ui.label("Min Power");
-                    ui.add(egui::DragValue::new(&mut l.min_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
-                    ui.end_row();
-                    ui.label("Number of Passes");
-                    ui.add(egui::DragValue::new(&mut l.passes).range(1..=100));
-                    ui.end_row();
-                    if z_axis {
-                        ui.label("Z offset").on_hover_text("Raise (positive) or lower the laser this far for this layer, from where it's focused");
-                        ui.add(egui::DragValue::new(&mut l.z_offset).range(-50.0..=50.0).speed(0.05).suffix(" mm"));
-                        ui.end_row();
-                        ui.label("Z step per pass").on_hover_text("Lower the laser this far after each pass, to follow the cut down into thick material");
-                        ui.add_enabled(l.passes > 1, egui::DragValue::new(&mut l.z_step).range(-10.0..=10.0).speed(0.01).suffix(" mm"));
-                        ui.end_row();
-                    }
-                    ui.label("Air Assist");
-                    ui.checkbox(&mut l.air_assist, "");
-                    ui.end_row();
-                    ui.label("Frequency").on_hover_text("Pulse frequency for galvo (fiber/UV/CO2) lasers");
-                    ui.add(egui::DragValue::new(&mut l.frequency).range(1.0..=4000.0).speed(0.5).suffix(" kHz"));
-                    ui.end_row();
-                    ui.label("Perforate").on_hover_text("Cut in dashes: cut a length, skip a gap, repeat (fold lines, tear-offs). Line modes only.");
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut l.perforate, "");
-                        ui.add_enabled_ui(l.perforate, |ui| {
-                            ui.label("cut");
-                            ui.add(egui::DragValue::new(&mut l.perf_cut).range(0.05..=500.0).speed(0.05).suffix(" mm"));
-                            ui.label("skip");
-                            ui.add(egui::DragValue::new(&mut l.perf_skip).range(0.05..=500.0).speed(0.05).suffix(" mm"));
-                        });
-                    });
-                    ui.end_row();
-                    ui.label("Output / Show");
-                    ui.horizontal(|ui| {
-                        if er_doc::is_tool_layer(index) {
-                            l.output = false;
-                            ui.add_enabled(false, egui::Checkbox::without_text(&mut l.output)).on_disabled_hover_text("Tool layer: never sent to the laser");
-                        } else {
-                            ui.checkbox(&mut l.output, "");
-                        }
-                        ui.checkbox(&mut l.visible, "");
-                    });
-                    ui.end_row();
-                });
-                let ui = &mut cols[1];
-                if l.mode == LayerMode::Line || l.mode == LayerMode::FillThenLine {
-                    egui::Grid::new("editor-line").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                        ui.strong("Cut");
-                        ui.end_row();
-                        ui.label("Kerf Offset");
-                        ui.add(egui::DragValue::new(&mut l.kerf).range(-5.0..=5.0).speed(0.01).suffix(" mm"));
-                        ui.end_row();
-                        ui.label("Tabs per shape");
-                        ui.add(egui::DragValue::new(&mut l.tab_count).range(0..=50));
-                        ui.end_row();
-                        ui.label("Tab size");
-                        ui.add_enabled(l.tab_count > 0, egui::DragValue::new(&mut l.tab_size).range(0.05..=20.0).speed(0.05).suffix(" mm"));
-                        ui.end_row();
-                        ui.label("Skip inner shapes");
-                        ui.add_enabled(l.tab_count > 0, egui::Checkbox::without_text(&mut l.tabs_skip_inner));
-                        ui.end_row();
-                        ui.label("Lead-In");
-                        ui.add(egui::DragValue::new(&mut l.lead_in).range(0.0..=20.0).speed(0.1).suffix(" mm"));
-                        ui.end_row();
-                        ui.label("Overcut").on_hover_text("Closed cuts carry on this far past where they started, so the part drops out cleanly instead of hanging on at the start");
-                        ui.add(egui::DragValue::new(&mut l.overcut).range(0.0..=20.0).speed(0.05).suffix(" mm"));
-                        ui.end_row();
-                        if gcode {
-                            ui.label("Laser on delay").on_hover_text("At the start of each cut, the laser stays on this long before the head moves: pierces thick material");
-                            ui.add(egui::DragValue::new(&mut l.delay_on).range(0.0..=5000.0).speed(1.0).suffix(" ms"));
-                            ui.end_row();
-                            ui.label("Laser off delay").on_hover_text("At the end of each cut, the laser stays on this long before turning off");
-                            ui.add(egui::DragValue::new(&mut l.delay_off).range(0.0..=5000.0).speed(1.0).suffix(" ms"));
-                            ui.end_row();
-                        }
-                    });
-                }
-                if l.mode != LayerMode::Line {
-                    let effective = if matches!(l.mode, LayerMode::Fill | LayerMode::FillThenLine) { machine_interval } else { None };
-                    egui::Grid::new("editor-scan").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-                        ui.strong(if l.mode == LayerMode::Image { "Image" } else { "Fill" });
-                        ui.end_row();
-                        if lp2_bitmap(controller, l.mode) {
-                            ui.label("Resolution");
-                            lp2_resolution(ui, "editor-lp2-resolution", &mut l.interval);
-                        } else if let Some(interval) = effective {
-                            ui.label("Interval");
-                            ui.label(format!("{interval:.3} mm")).on_hover_text("From the machine's spot size and overlap");
-                        } else {
-                            ui.label("Interval");
-                            ui.add(egui::DragValue::new(&mut l.interval).range(0.01..=2.0).speed(0.005).suffix(" mm"));
-                        }
-                        ui.end_row();
-                        ui.label("Lines per inch");
-                        ui.label(format!("{:.0}", 25.4 / effective.unwrap_or(l.interval).max(0.001)));
-                        ui.end_row();
-                        ui.label("Bi-directional");
-                        ui.checkbox(&mut l.bidirectional, "");
-                        ui.end_row();
-                        ui.label("Overscanning");
-                        ui.add(egui::DragValue::new(&mut l.overscan).range(0.0..=50.0).speed(0.1).suffix(" mm"));
-                        ui.end_row();
-                        if l.mode == LayerMode::Image {
-                            ui.label("Image Mode");
-                            egui::ComboBox::from_id_salt("editor-dither").selected_text(l.dither.label()).show_ui(ui, |ui| {
-                                for d in DitherMode::ALL {
-                                    ui.selectable_value(&mut l.dither, d, d.label());
-                                }
-                            });
-                            ui.end_row();
-                        } else {
-                            ui.label("Scan Angle");
-                            ui.add(egui::DragValue::new(&mut l.scan_angle).range(-180.0..=180.0).suffix("°"));
-                            ui.end_row();
-                            ui.label("Cross-Hatch");
-                            ui.checkbox(&mut l.cross_hatch, "");
-                            ui.end_row();
-                            ui.label("Fill Style").on_hover_text("Offset fill traces rings that follow the outline inward: smoother on lettering and logos, and quick on thin shapes");
-                            ui.horizontal(|ui| {
-                                ui.radio_value(&mut l.offset_fill, false, "Scan lines");
-                                ui.radio_value(&mut l.offset_fill, true, "Offset (contours)");
-                            });
-                            ui.end_row();
-                            ui.label("Edge contours").on_hover_text("Burn this many contour rings round the edge first, then scan lines fill what is left (0 = scan lines all the way). Only for scan-line fill.");
-                            ui.add_enabled(!l.offset_fill, egui::DragValue::new(&mut l.edge_contours).range(0..=100));
-                            ui.end_row();
-                        }
-                    });
-                }
-            });
+            cut_settings_fields(ui, &mut layer, &env, "editor", true, tool_layer);
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("Reset to defaults").clicked() {
-                    let (name, output, visible) = (l.name.clone(), l.output, l.visible);
-                    *l = Layer::new(index);
-                    (l.name, l.output, l.visible) = (name, output, visible);
+                    let (name, output, visible) = (layer.name.clone(), layer.output, layer.visible);
+                    layer = Layer::new(index);
+                    (layer.name, layer.output, layer.visible) = (name, output, visible);
                 }
                 if ui.button("OK").clicked() {
                     changed = true;
@@ -865,6 +1131,10 @@ impl EtchRayApp {
             });
         });
         let ok = changed;
+        let mut layers = self.doc.layers.clone();
+        if index < layers.len() {
+            layers[index] = layer;
+        }
         let now = ctx.input(|i| i.time);
         self.commit_layers(now, layers);
         if !open || ok {
@@ -1183,54 +1453,349 @@ impl EtchRayApp {
     }
 
     pub(crate) fn library_panel(&mut self, ui: &mut egui::Ui) {
-        let speed = self.laser.speed(self.prefs.units);
-        let layer = self.current_layer;
         ui.horizontal(|ui| {
-            swatch(ui, layer, self.doc.layers[layer].rgb(layer), 16.0);
-            ui.add(egui::TextEdit::singleline(&mut self.preset_name).hint_text("e.g. 3 mm plywood – cut").desired_width(190.0));
-            if ui.add_enabled(!self.preset_name.trim().is_empty(), egui::Button::new("Save layer")).on_hover_text("Save the current layer's settings under this name").clicked() {
-                let mut settings = self.doc.layers[layer].clone();
-                settings.visible = true;
-                settings.output = true;
-                let name = self.preset_name.trim().to_string();
-                self.library.retain(|p| p.name != name);
-                self.library.push(Preset { name, settings });
-                self.library.sort_by_key(|p| p.name.to_lowercase());
-                self.preset_name.clear();
+            if ui.button("Import…").on_hover_text("Merge materials from a JSON file").clicked() {
+                self.import_materials();
+            }
+            if ui.button("Export…").on_hover_text("Save every material to a JSON file").clicked() {
+                self.export_materials();
+            }
+            if ui.button("Add").on_hover_text("Create a material").clicked() {
+                self.material_name_prompt = Some(MaterialNameAction::Add);
+                self.material_name_text.clear();
             }
         });
-        if self.library.is_empty() {
-            ui.weak("Saved settings appear here. Pick a layer, set it up, name it and save.");
-            return;
+        ui.weak("Double-click a material to make it active. Right-click to edit, delete or copy.");
+        ui.separator();
+        if self.prefs.layer_material >= self.library.len() {
+            self.prefs.layer_material = 0;
         }
-        let mut apply = None;
-        let mut remove = None;
-        for (i, preset) in self.library.iter().enumerate() {
+
+        let mut select = None;
+        let mut edit = None;
+        let mut delete = None;
+        let mut copy = None;
+        for i in 0..self.library.len() {
+            let is_default = i == 0;
+            let name = self.library[i].name.clone();
+            let summary = self.library[i].summary(is_default);
             ui.horizontal(|ui| {
-                if ui.button(format!("Apply to {}", er_doc::layer_label(layer))).clicked() {
-                    apply = Some(i);
+                let response = ui.selectable_label(self.prefs.layer_material == i, &name);
+                // A single click only gives the row focus; double-clicking makes it active.
+                if response.double_clicked() {
+                    select = Some(i);
                 }
-                ui.label(&preset.name);
-                let s = &preset.settings;
-                ui.weak(format!("{} · {} · {:.0}–{:.0}% · ×{}", s.mode.label(), speed.format(s.speed), s.min_power, s.max_power, s.passes));
-                if ui.small_button("🗑").on_hover_text("Remove from library").clicked() {
-                    remove = Some(i);
-                }
+                response.context_menu(|ui| {
+                    if ui.button("Edit").clicked() {
+                        edit = Some(i);
+                        ui.close();
+                    }
+                    if ui.button("Copy").clicked() {
+                        copy = Some(i);
+                        ui.close();
+                    }
+                    if !is_default && ui.button("Delete").clicked() {
+                        delete = Some(i);
+                        ui.close();
+                    }
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(8.0);
+                ui.weak(summary);
             });
         }
-        if let Some(i) = apply {
-            let mut settings = self.library[i].settings.clone();
-            let current = &self.doc.layers[layer];
-            settings.visible = current.visible;
-            settings.output = current.output;
-            settings.name = current.name.clone();
-            self.checkpoint_named("Apply library settings");
-            self.doc.layers[layer] = settings;
-            self.status = format!("Applied \"{}\" to layer {}", self.library[i].name, er_doc::layer_label(layer));
+        if let Some(i) = select {
+            self.set_active_material(i);
         }
-        if let Some(i) = remove {
-            self.library.remove(i);
+        if let Some(i) = edit {
+            if let Some(material) = self.library.get(i).cloned() {
+                self.open_material_editor(Some(i), material);
+            }
         }
+        if let Some(i) = copy {
+            if let Some(material) = self.library.get(i) {
+                self.material_name_prompt = Some(MaterialNameAction::Copy(i));
+                self.material_name_text = format!("{} copy", material.name);
+            }
+        }
+        if let Some(i) = delete {
+            self.material_delete = Some(i);
+        }
+    }
+
+    /// Opens the material editor on a working copy.
+    fn open_material_editor(&mut self, index: Option<usize>, material: Material) {
+        self.material_editor = Some(MaterialEditor { index, material, slot: MaterialSlot::Line, error: None });
+    }
+
+    /// The Add/Copy prompt: a name, then the material editor.
+    pub(crate) fn material_name_window(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.material_name_prompt else { return };
+        let mut open = true;
+        let mut ok = false;
+        let mut cancel = false;
+        let title = match action {
+            MaterialNameAction::Add => "New material",
+            MaterialNameAction::Copy(_) => "Copy material",
+        };
+        crate::dialogs::centered(ctx, title).id(egui::Id::new("material-name")).open(&mut open).resizable(false).show(ctx, |ui| {
+            ui.label("Name");
+            ui.add(egui::TextEdit::singleline(&mut self.material_name_text).hint_text("e.g. MDF 3 mm").desired_width(240.0));
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!self.material_name_text.trim().is_empty(), egui::Button::new("OK")).clicked() {
+                    ok = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if ok {
+            let name = unique_material_name(&self.library, self.material_name_text.trim());
+            let material = match action {
+                MaterialNameAction::Add => {
+                    // Start with a copy of Default's recipes, ready to change; unchecking a mode
+                    // later opts it back out to Default.
+                    let mut material = Material { name, modes: MaterialModes::default() };
+                    if let Some(defaults) = self.library.first() {
+                        material.modes = defaults.modes.clone();
+                    }
+                    material
+                }
+                MaterialNameAction::Copy(i) => {
+                    let mut material = self.library.get(i).cloned().unwrap_or_default();
+                    material.name = name;
+                    material
+                }
+            };
+            self.material_name_prompt = None;
+            self.open_material_editor(None, material);
+        } else if cancel || !open {
+            self.material_name_prompt = None;
+        }
+    }
+
+    /// The material editor: name, one tab per mode, and the recipe fields for the selected mode.
+    pub(crate) fn material_editor_window(&mut self, ctx: &egui::Context) {
+        let Some(mut editor) = self.material_editor.take() else { return };
+        let defaults = self.library.first().cloned().unwrap_or_else(default_material);
+        let is_default = editor.index == Some(0);
+        let env = CutEditorEnv::new(self);
+        let mut open = true;
+        let mut ok = false;
+        let mut cancel = false;
+        let title = if is_default { "Default material".to_string() } else { format!("Material: {}", editor.material.name) };
+        crate::dialogs::centered(ctx, title).id(egui::Id::new("material-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                if is_default {
+                    ui.strong("Default");
+                    ui.weak("The fallback used by every material that opts out of a mode.");
+                } else if ui.add(egui::TextEdit::singleline(&mut editor.material.name).hint_text("e.g. MDF 3 mm").desired_width(240.0)).changed() {
+                    editor.error = None;
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                for slot in MaterialSlot::ALL {
+                    let configured = is_default || editor.material.modes.get(slot).is_some();
+                    let label = if configured { slot.label().to_string() } else { format!("{} (default)", slot.label()) };
+                    ui.selectable_value(&mut editor.slot, slot, label);
+                }
+            });
+            if !is_default {
+                let mut use_default = editor.material.modes.get(editor.slot).is_none();
+                if ui.checkbox(&mut use_default, "Use the Default material for this mode").changed() {
+                    if use_default {
+                        editor.material.modes.set(editor.slot, None);
+                    } else {
+                        let recipe = defaults.modes.get(editor.slot).cloned().unwrap_or_else(|| Material::built_in(editor.slot));
+                        editor.material.modes.set(editor.slot, Some(recipe));
+                    }
+                    editor.error = None;
+                }
+            }
+            let enabled = is_default || editor.material.modes.get(editor.slot).is_some();
+            let mut recipe = editor
+                .material
+                .modes
+                .get(editor.slot)
+                .cloned()
+                .unwrap_or_else(|| defaults.modes.get(editor.slot).cloned().unwrap_or_else(|| Material::built_in(editor.slot)));
+            ui.add_enabled_ui(enabled, |ui| {
+                cut_settings_fields(ui, &mut recipe, &env, "material", false, false);
+            });
+            if enabled {
+                editor.material.modes.set(editor.slot, Some(recipe));
+            }
+            if let Some(error) = &editor.error {
+                ui.colored_label(PROBLEM, error);
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(enabled, egui::Button::new("Reset to defaults")).clicked() {
+                    editor.material.modes.set(editor.slot, Some(Material::built_in(editor.slot)));
+                }
+                if ui.button("OK").clicked() {
+                    ok = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if ok {
+            let name = editor.material.name.trim().to_string();
+            if name.is_empty() {
+                editor.error = Some("Give the material a name.".into());
+                self.material_editor = Some(editor);
+                return;
+            }
+            let duplicate = self.library.iter().enumerate().any(|(i, m)| Some(i) != editor.index && m.name.eq_ignore_ascii_case(&name));
+            if duplicate {
+                editor.error = Some(format!("A material called \"{name}\" already exists."));
+                self.material_editor = Some(editor);
+                return;
+            }
+            editor.material.name = name;
+            if is_default {
+                for slot in MaterialSlot::ALL {
+                    if editor.material.modes.get(slot).is_none() {
+                        editor.material.modes.set(slot, Some(Material::built_in(slot)));
+                    }
+                }
+            }
+            editor.material.normalize_mode();
+            let index = match editor.index {
+                Some(i) if i < self.library.len() => {
+                    self.library[i] = editor.material;
+                    i
+                }
+                _ => {
+                    self.library.push(editor.material);
+                    self.library.len() - 1
+                }
+            };
+            self.prefs.layer_material = index;
+            let applied = self.apply_active_material_to_layers();
+            self.status = if applied {
+                format!("Saved material \"{}\" and applied it to all layers", self.library[index].name)
+            } else {
+                format!("Saved material \"{}\"", self.library[index].name)
+            };
+        } else if !cancel && open {
+            self.material_editor = Some(editor);
+        }
+    }
+
+    /// Confirms deleting a material. The Default material cannot be deleted.
+    pub(crate) fn material_delete_window(&mut self, ctx: &egui::Context) {
+        let Some(index) = self.material_delete else { return };
+        if index == 0 || index >= self.library.len() {
+            self.material_delete = None;
+            return;
+        }
+        let name = self.library[index].name.clone();
+        let mut open = true;
+        let mut delete = false;
+        let mut cancel = false;
+        crate::dialogs::centered(ctx, "Delete material").id(egui::Id::new("material-delete")).open(&mut open).resizable(false).show(ctx, |ui| {
+            ui.label(format!("Delete the material \"{name}\"?"));
+            ui.weak("Layers that already use its settings keep them.");
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Delete").clicked() {
+                    delete = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if delete {
+            self.library.remove(index);
+            if self.prefs.layer_material == index {
+                self.prefs.layer_material = 0;
+            } else if self.prefs.layer_material > index {
+                self.prefs.layer_material -= 1;
+            }
+            if self.material_editor.as_ref().is_some_and(|e| e.index == Some(index)) {
+                self.material_editor = None;
+            } else if let Some(editor) = &mut self.material_editor {
+                if let Some(i) = &mut editor.index
+                    && *i > index
+                {
+                    *i -= 1;
+                }
+            }
+            self.status = format!("Deleted material \"{name}\"");
+            self.material_delete = None;
+        } else if cancel || !open {
+            self.material_delete = None;
+        }
+    }
+
+    /// Saves every material, including Default, to a JSON file.
+    fn export_materials(&mut self) {
+        let Some(path) = rfd::FileDialog::new().set_file_name("etchray-materials.json").add_filter("EtchRay materials", &["json"]).save_file() else { return };
+        let file = MaterialFile { version: 1, materials: self.library.clone() };
+        match serde_json::to_vec_pretty(&file) {
+            Ok(data) => match std::fs::write(&path, data) {
+                Ok(()) => self.status = format!("Exported {} material(s) to {}", self.library.len(), path.display()),
+                Err(e) => self.status = format!("Could not write {}: {e}", path.display()),
+            },
+            Err(e) => self.status = format!("Could not build the material file: {e}"),
+        }
+    }
+
+    /// Merges materials from a JSON file. Names already in the library get a number.
+    fn import_materials(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("EtchRay materials", &["json"]).pick_file() else { return };
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.status = format!("Could not read {}: {e}", path.display());
+                return;
+            }
+        };
+        let materials = match serde_json::from_str::<MaterialFile>(&text) {
+            Ok(file) => file.materials,
+            Err(wrapper) => match serde_json::from_str::<Vec<Material>>(&text) {
+                Ok(materials) => materials,
+                Err(_) => {
+                    self.status = format!("Could not read {}: {wrapper}", path.display());
+                    return;
+                }
+            },
+        };
+        let mut added = 0;
+        let mut merged_default = false;
+        for mut material in materials {
+            material.normalize_mode();
+            if material.name.eq_ignore_ascii_case("Default") {
+                for slot in MaterialSlot::ALL {
+                    if let Some(recipe) = material.modes.get(slot).cloned() {
+                        self.library[0].modes.set(slot, Some(recipe));
+                    }
+                }
+                self.library[0].normalize_mode();
+                merged_default = true;
+                continue;
+            }
+            if material.name.trim().is_empty() {
+                continue;
+            }
+            material.name = unique_material_name(&self.library, &material.name);
+            self.library.push(material);
+            added += 1;
+        }
+        self.status = if merged_default {
+            format!("Imported {added} material(s) and merged the Default settings from {}", path.display())
+        } else {
+            format!("Imported {added} material(s) from {}", path.display())
+        };
     }
 
     /// Undo history: click an entry to go back (or forward) to just after it.
@@ -1260,5 +1825,300 @@ impl EtchRayApp {
         for _ in 0..redo_steps {
             self.redo();
         }
+    }
+}
+
+/// Machine-dependent values the Cut Settings Editor needs, worked out once per frame.
+struct CutEditorEnv {
+    speed: crate::units::Speed,
+    controller: crate::laser::ControllerKind,
+    z_axis: bool,
+    gcode: bool,
+    max_speed: Option<f64>,
+    machine_interval: Option<f64>,
+}
+
+impl CutEditorEnv {
+    fn new(app: &EtchRayApp) -> Self {
+        let controller = app.laser.settings.controller;
+        let gcode = controller == crate::laser::ControllerKind::Grbl;
+        Self {
+            speed: app.laser.speed(app.prefs.units),
+            controller,
+            z_axis: gcode && app.laser.settings.z_axis,
+            gcode,
+            max_speed: app.laser.max_speed(),
+            machine_interval: app.laser.settings.fill_interval(),
+        }
+    }
+}
+
+/// The settings fields shared by the layer editor and the material editor. The caller draws the
+/// name, mode and window buttons around it.
+fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id: &str, show_output: bool, tool_layer: bool) {
+    ui.columns(2, |cols| {
+        egui::Grid::new(("editor-common", id)).num_columns(2).spacing([8.0, 4.0]).show(&mut cols[0], |ui| {
+            ui.strong("Common");
+            ui.end_row();
+            ui.label(env.speed.label());
+            if let Some(m) = env.max_speed {
+                l.speed = l.speed.min(m.max(0.1));
+            }
+            ui.add(env.speed.edit(&mut l.speed, 0.1..=env.max_speed.unwrap_or(5000.0).max(0.1)))
+                .on_hover_text("The machine's max rate caps this speed");
+            ui.end_row();
+            ui.label("Max Power");
+            ui.add(egui::DragValue::new(&mut l.max_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
+            ui.end_row();
+            ui.label("Min Power");
+            ui.add(egui::DragValue::new(&mut l.min_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
+            ui.end_row();
+            ui.label("Number of Passes");
+            ui.add(egui::DragValue::new(&mut l.passes).range(1..=100));
+            ui.end_row();
+            if env.z_axis {
+                ui.label("Z offset").on_hover_text("Raise (positive) or lower the laser this far for this layer, from where it's focused");
+                ui.add(egui::DragValue::new(&mut l.z_offset).range(-50.0..=50.0).speed(0.05).suffix(" mm"));
+                ui.end_row();
+                ui.label("Z step per pass").on_hover_text("Lower the laser this far after each pass, to follow the cut down into thick material");
+                ui.add_enabled(l.passes > 1, egui::DragValue::new(&mut l.z_step).range(-10.0..=10.0).speed(0.01).suffix(" mm"));
+                ui.end_row();
+            }
+            ui.label("Air Assist");
+            ui.checkbox(&mut l.air_assist, "");
+            ui.end_row();
+            ui.label("Frequency").on_hover_text("Pulse frequency for galvo (fiber/UV/CO2) lasers");
+            ui.add(egui::DragValue::new(&mut l.frequency).range(1.0..=4000.0).speed(0.5).suffix(" kHz"));
+            ui.end_row();
+            ui.label("Perforate").on_hover_text("Cut in dashes: cut a length, skip a gap, repeat (fold lines, tear-offs). Line modes only.");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut l.perforate, "");
+                ui.add_enabled_ui(l.perforate, |ui| {
+                    ui.label("cut");
+                    ui.add(egui::DragValue::new(&mut l.perf_cut).range(0.05..=500.0).speed(0.05).suffix(" mm"));
+                    ui.label("skip");
+                    ui.add(egui::DragValue::new(&mut l.perf_skip).range(0.05..=500.0).speed(0.05).suffix(" mm"));
+                });
+            });
+            ui.end_row();
+            if show_output {
+                ui.label("Output / Show");
+                ui.horizontal(|ui| {
+                    if tool_layer {
+                        l.output = false;
+                        ui.add_enabled(false, egui::Checkbox::without_text(&mut l.output)).on_disabled_hover_text("Tool layer: never sent to the laser");
+                    } else {
+                        ui.checkbox(&mut l.output, "");
+                    }
+                    ui.checkbox(&mut l.visible, "");
+                });
+                ui.end_row();
+            }
+        });
+        let ui = &mut cols[1];
+        if l.mode == LayerMode::Line || l.mode == LayerMode::FillThenLine {
+            egui::Grid::new(("editor-line", id)).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.strong("Cut");
+                ui.end_row();
+                ui.label("Kerf Offset");
+                ui.add(egui::DragValue::new(&mut l.kerf).range(-5.0..=5.0).speed(0.01).suffix(" mm"));
+                ui.end_row();
+                ui.label("Tabs per shape");
+                ui.add(egui::DragValue::new(&mut l.tab_count).range(0..=50));
+                ui.end_row();
+                ui.label("Tab size");
+                ui.add_enabled(l.tab_count > 0, egui::DragValue::new(&mut l.tab_size).range(0.05..=20.0).speed(0.05).suffix(" mm"));
+                ui.end_row();
+                ui.label("Skip inner shapes");
+                ui.add_enabled(l.tab_count > 0, egui::Checkbox::without_text(&mut l.tabs_skip_inner));
+                ui.end_row();
+                ui.label("Lead-In");
+                ui.add(egui::DragValue::new(&mut l.lead_in).range(0.0..=20.0).speed(0.1).suffix(" mm"));
+                ui.end_row();
+                ui.label("Overcut").on_hover_text("Closed cuts carry on this far past where they started, so the part drops out cleanly instead of hanging on at the start");
+                ui.add(egui::DragValue::new(&mut l.overcut).range(0.0..=20.0).speed(0.05).suffix(" mm"));
+                ui.end_row();
+                if env.gcode {
+                    ui.label("Laser on delay").on_hover_text("At the start of each cut, the laser stays on this long before the head moves: pierces thick material");
+                    ui.add(egui::DragValue::new(&mut l.delay_on).range(0.0..=5000.0).speed(1.0).suffix(" ms"));
+                    ui.end_row();
+                    ui.label("Laser off delay").on_hover_text("At the end of each cut, the laser stays on this long before turning off");
+                    ui.add(egui::DragValue::new(&mut l.delay_off).range(0.0..=5000.0).speed(1.0).suffix(" ms"));
+                    ui.end_row();
+                }
+            });
+        }
+        if l.mode != LayerMode::Line {
+            let effective = if matches!(l.mode, LayerMode::Fill | LayerMode::FillThenLine) { env.machine_interval } else { None };
+            egui::Grid::new(("editor-scan", id)).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                ui.strong(if l.mode == LayerMode::Image { "Image" } else { "Fill" });
+                ui.end_row();
+                if lp2_bitmap(env.controller, l.mode) {
+                    ui.label("Resolution");
+                    lp2_resolution(ui, &format!("{id}-lp2-resolution"), &mut l.interval);
+                } else if let Some(interval) = effective {
+                    ui.label("Interval");
+                    ui.label(format!("{interval:.3} mm")).on_hover_text("From the machine's spot size and overlap");
+                } else {
+                    ui.label("Interval");
+                    ui.add(egui::DragValue::new(&mut l.interval).range(0.01..=2.0).speed(0.005).suffix(" mm"));
+                }
+                ui.end_row();
+                ui.label("Lines per inch");
+                ui.label(format!("{:.0}", 25.4 / effective.unwrap_or(l.interval).max(0.001)));
+                ui.end_row();
+                ui.label("Bi-directional");
+                ui.checkbox(&mut l.bidirectional, "");
+                ui.end_row();
+                ui.label("Overscanning");
+                ui.add(egui::DragValue::new(&mut l.overscan).range(0.0..=50.0).speed(0.1).suffix(" mm"));
+                ui.end_row();
+                if l.mode == LayerMode::Image {
+                    ui.label("Image Mode");
+                    egui::ComboBox::from_id_salt(("editor-dither", id)).selected_text(l.dither.label()).show_ui(ui, |ui| {
+                        for d in DitherMode::ALL {
+                            ui.selectable_value(&mut l.dither, d, d.label());
+                        }
+                    });
+                    ui.end_row();
+                } else {
+                    ui.label("Scan Angle");
+                    ui.add(egui::DragValue::new(&mut l.scan_angle).range(-180.0..=180.0).suffix("°"));
+                    ui.end_row();
+                    ui.label("Cross-Hatch");
+                    ui.checkbox(&mut l.cross_hatch, "");
+                    ui.end_row();
+                    ui.label("Edge contours").on_hover_text("Burn this many contour rings round the edge first, then scan lines fill what is left (0 = scan lines all the way). Only for scan-line fill.");
+                    ui.add_enabled(!l.offset_fill, egui::DragValue::new(&mut l.edge_contours).range(0..=100));
+                    ui.end_row();
+                }
+            });
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recipe(mode: LayerMode, contour: bool, speed: f64) -> Layer {
+        let mut layer = Layer::new(0);
+        layer.mode = mode;
+        layer.offset_fill = contour;
+        layer.speed = speed;
+        layer
+    }
+
+    fn old(name: &str, mode: LayerMode, contour: bool) -> OldPreset {
+        OldPreset { name: name.to_string(), settings: recipe(mode, contour, 10.0) }
+    }
+
+    #[test]
+    fn library_always_starts_with_a_complete_default() {
+        let library = normalize_library(Vec::new());
+        assert_eq!(library.len(), 1);
+        assert_eq!(library[0].name, "Default");
+        for slot in MaterialSlot::ALL {
+            assert!(library[0].recipe(slot).is_some(), "{slot:?} has a default");
+        }
+    }
+
+    #[test]
+    fn opting_out_of_a_mode_falls_back_to_default() {
+        let mut defaults = default_material();
+        defaults.modes.set(MaterialSlot::Line, Some(recipe(LayerMode::Line, false, 11.0)));
+        let library = vec![defaults, Material { name: "Glass".into(), modes: MaterialModes::default() }];
+        assert!(library[1].recipe(MaterialSlot::Line).is_none());
+        let used = material_recipe(&library, 1, LayerMode::Line, false).expect("falls back to Default");
+        assert_eq!(used.speed, 11.0);
+    }
+
+    #[test]
+    fn applying_a_mode_keeps_the_layer_identity() {
+        let defaults = default_material();
+        let mut line = recipe(LayerMode::Line, false, 42.0);
+        line.max_power = 77.0;
+        let mut glass = Material { name: "Glass".into(), modes: MaterialModes::default() };
+        glass.modes.set(MaterialSlot::Line, Some(line));
+        let library = vec![defaults, glass];
+        let mut layer = Layer::new(3);
+        layer.name = "Outer".into();
+        layer.custom_color = Some([1, 2, 3]);
+        layer.output = false;
+        apply_material_mode(&mut layer, &library, 1, LayerMode::Line, false);
+        assert_eq!(layer.name, "Outer");
+        assert_eq!(layer.custom_color, Some([1, 2, 3]));
+        assert!(!layer.output);
+        assert_eq!(layer.speed, 42.0);
+        assert_eq!(layer.max_power, 77.0);
+        assert_eq!(layer.mode, LayerMode::Line);
+    }
+
+    #[test]
+    fn fill_contour_and_line_use_the_contour_recipe() {
+        let mut defaults = default_material();
+        defaults.modes.set(MaterialSlot::FillContour, Some(recipe(LayerMode::Fill, true, 5.0)));
+        let library = vec![defaults];
+        let mut layer = Layer::new(1);
+        apply_material_mode(&mut layer, &library, 0, LayerMode::FillThenLine, true);
+        assert_eq!(layer.mode, LayerMode::FillThenLine);
+        assert!(layer.offset_fill);
+        assert_eq!(layer.speed, 5.0);
+    }
+
+    #[test]
+    fn old_flat_presets_become_materials_in_their_mode() {
+        let library = migrate_presets(vec![old("Ply cut", LayerMode::Line, false), old("Ply fill", LayerMode::Fill, true)]);
+        assert_eq!(library.len(), 2);
+        assert_eq!(library[0].name, "Ply cut");
+        assert!(library[0].recipe(MaterialSlot::Line).is_some());
+        assert_eq!(library[1].name, "Ply fill");
+        assert!(library[1].recipe(MaterialSlot::FillContour).is_some());
+    }
+
+    #[test]
+    fn old_operation_lists_map_to_mode_recipes() {
+        let old_material = OldMaterial {
+            name: "MDF".into(),
+            operations: vec![
+                OldPreset { name: "Cut".into(), settings: recipe(LayerMode::Line, false, 10.0) },
+                OldPreset { name: "Engrave".into(), settings: recipe(LayerMode::Fill, false, 200.0) },
+            ],
+        };
+        let library = migrate_operations(vec![old_material]);
+        assert_eq!(library.len(), 1);
+        assert!(library[0].recipe(MaterialSlot::Line).is_some());
+        assert!(library[0].recipe(MaterialSlot::FillScan).is_some());
+    }
+
+    #[test]
+    fn duplicate_names_get_a_number() {
+        let existing = vec![default_material(), Material { name: "Glass".into(), modes: MaterialModes::default() }];
+        assert_eq!(unique_material_name(&existing, "glass"), "glass (2)");
+        assert_eq!(unique_material_name(&existing, "MDF"), "MDF");
+    }
+
+    #[test]
+    fn default_is_moved_to_the_front_and_kept_complete() {
+        let mut default = Material { name: "Default".into(), modes: MaterialModes::default() };
+        default.modes.set(MaterialSlot::Line, Some(recipe(LayerMode::Line, false, 33.0)));
+        let library = normalize_library(vec![Material { name: "Glass".into(), modes: MaterialModes::default() }, default]);
+        assert_eq!(library[0].name, "Default");
+        assert_eq!(library[0].recipe(MaterialSlot::Line).expect("kept the edited Line recipe").speed, 33.0);
+        for slot in MaterialSlot::ALL {
+            assert!(library[0].recipe(slot).is_some());
+        }
+    }
+
+    #[test]
+    fn material_file_round_trips() {
+        let mut material = Material { name: "MDF 3 mm".into(), modes: MaterialModes::default() };
+        material.modes.set(MaterialSlot::FillScan, Some(recipe(LayerMode::Fill, false, 123.0)));
+        let file = MaterialFile { version: 1, materials: vec![default_material(), material] };
+        let text = serde_json::to_string(&file).expect("serialises");
+        let back: MaterialFile = serde_json::from_str(&text).expect("reads back");
+        assert_eq!(back.materials.len(), 2);
+        assert_eq!(back.materials[1].name, "MDF 3 mm");
+        assert_eq!(back.materials[1].recipe(MaterialSlot::FillScan).expect("fill recipe").speed, 123.0);
     }
 }

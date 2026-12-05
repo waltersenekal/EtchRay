@@ -2,19 +2,17 @@
 <module type="EMPTY_MODULE" version="4">
   <component name="NewModuleRootManager">
     <content url="file://$MODULE_DIR$">
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-camera/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-doc/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-galvo/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-geom/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-grbl/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-io/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-job/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-job/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-lp2/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-raster/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-ruida/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/etchray/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/crates/bc-io/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-camera/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-doc/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-galvo/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-geom/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-grbl/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-io/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-job/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-job/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-lp2/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-raster/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-ruida/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="inheritedJdk" />

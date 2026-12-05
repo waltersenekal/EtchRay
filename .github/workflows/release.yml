@@ -1,15 +1,14 @@
 name: Release
 
 on:
-  # Releases are manual: run this workflow from the Actions tab when you want one.
-  # Pushing to main no longer publishes a release.
+  # Every merge to main is a release. The version bump is already in the pull
+  # request from the release branch, so this workflow only tags, builds and
+  # publishes. It never commits to main, so main can stay protected against
+  # direct pushes without any bypass rules.
+  push:
+    branches: [main]
+  # Re-publish the version currently on main by hand (retries, or a missed tag).
   workflow_dispatch:
-    inputs:
-      part:
-        description: Which version part to bump
-        type: choice
-        options: [patch, minor, major]
-        default: patch
 
 permissions:
   contents: write
@@ -20,7 +19,7 @@ concurrency:
 
 jobs:
   prepare:
-    name: Bump version and rebuild manual
+    name: Tag the release commit
     runs-on: ubuntu-22.04
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message || '', '[skip release]')
     outputs:
@@ -34,57 +33,41 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install manual dependencies
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1
-          python -m venv "$RUNNER_TEMP/manual-venv"
-          "$RUNNER_TEMP/manual-venv/bin/pip" install -r docs/manual/requirements.txt
-
-      - name: Bump version, build manual, commit and tag
+      - name: Read the version
         id: release
         shell: bash
-        env:
-          BUMP: ${{ github.event_name == 'workflow_dispatch' && inputs.part || 'patch' }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          subject=$(git log -1 --format=%s)
-          resume=false
-          if [[ "$subject" == chore\(release\):* ]]; then
-            if [ "${{ github.run_attempt }}" -gt 1 ] || [[ "$subject" == *"[skip ci]"* ]]; then
-              resume=true
-            fi
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::could not read the version from Cargo.toml"
+            exit 1
           fi
-
-          if [ "$resume" = true ]; then
-            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-            echo "Resuming release $version from the existing release commit."
-            if ! git rev-parse "v$version" >/dev/null 2>&1; then
-              git tag "v$version"
-              git push origin "v$version"
-            fi
-          else
-            version=$(python3 scripts/bump_version.py "$BUMP")
-            echo "Bumping to $version."
-            WEASYPRINT="$RUNNER_TEMP/manual-venv/bin/weasyprint" sh scripts/build-manual.sh
-            git add Cargo.toml Cargo.lock CHANGELOG.md docs/manual/EtchRay-User-Manual.pdf
-            git commit -m "chore(release): v$version [skip ci]"
-            git tag "v$version"
-            git push origin HEAD:main
-            git push origin "v$version"
-          fi
-
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$version from $(git rev-parse --short HEAD)"
+
+      - name: Tag the release commit
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          version="$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+            if [ "$RUN_ATTEMPT" -gt 1 ]; then
+              echo "Tag v$version already exists; this is a re-run, reusing it."
+            else
+              echo "::error::v$version is already tagged and this is a fresh run."
+              echo "Bump the version on the release branch before merging to main."
+              exit 1
+            fi
+          else
+            git tag "v$version"
+            git push origin "v$version"
+            echo "Tagged v$version."
+          fi
 
   build:
     name: Build ${{ needs.prepare.outputs.version }}

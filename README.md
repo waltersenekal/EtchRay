@@ -314,13 +314,7 @@ The zip is unsigned, so Windows SmartScreen may warn on first run.
 
 EtchRay has no telemetry and does not contact a EtchRay server. It uses the network only for a laser controller the user configures (for example Ruida over Ethernet) and for the optional remote-monitoring page on the local network. See [PRIVACY.md](PRIVACY.md) for the details.
 
-**Linux desktop icon:** Wayland compositors don't take a window's icon from the program itself; they look for a `.desktop` file whose name matches the window's app id. Started from a terminal without one, EtchRay shows the desktop's placeholder icon. Run EtchRay once with:
-
-```bash
-./target/release/etchray --install-desktop
-```
-
-It installs the menu entry and the icon in the usual sizes for your user, at `~/.local/share/applications/org.etchray.EtchRay.desktop` and `~/.local/share/icons/hicolor/*/apps/org.etchray.EtchRay.png`, then exits without opening a window — so it also works on a PC where the graphics driver can't start EtchRay. `./target/release/etchray --uninstall-desktop` removes them again; restart EtchRay (or launch it from the menu) afterwards. `sh scripts/linux-desktop.sh` does the same from a source checkout, and takes `--uninstall`.
+**Linux desktop icon:** Wayland compositors don't take a window's icon from the program itself; they look for a `.desktop` file whose name matches the window's app id. EtchRay installs that entry and the theme icons **automatically on the first launch**, so the panel and task bar show the EtchRay icon without any setup. If a placeholder still appears, run `./target/release/etchray --install-desktop` once — it writes the entry and exits without opening a window, so it also works on a PC where the graphics driver can't start EtchRay. Set `ETCHRAY_NO_DESKTOP_INSTALL=1` to keep EtchRay from writing a menu entry of its own (packaged installs are detected and left alone). `--uninstall-desktop` removes the entry and icons again; `sh scripts/linux-desktop.sh` does the same from a source checkout and takes `--uninstall`.
 
 ### Platform notes
 
@@ -449,18 +443,21 @@ cargo run -p etchray                     # debug build (dependencies are still o
 
 The controller drivers are tested against simulated controllers: a fake Ruida on a local UDP socket, a fake GRBL serial link and a fake galvo USB board. So most of the stack can be worked on without a laser attached.
 
-The app icon is drawn in code by [`crates/etchray/build.rs`](crates/etchray/build.rs) and embedded in the executable at build time.
+The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
+`scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome. Please run the tests and clippy before opening a pull request, and say which hardware (if any) you tested on.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_0`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
-Pull requests to `main` build Windows and Linux packages on GitHub Actions. Merging to `main`
-bumps the patch version, rebuilds the PDF manual and publishes a GitHub release. macOS is
-temporarily disabled in CI and can be built from source with `scripts/macos-app.sh`. Public
-repositories use the standard GitHub-hosted runners for free. See
-[`docs/RELEASING.md`](docs/RELEASING.md) for the workflow, version rules and the
-branch-protection settings.
+`main` is the stable line; there is always exactly one open release branch (currently
+`release/V0_3_0`), and only that branch is merged into `main`. **That merge is the release**:
+GitHub Actions tags the commit, builds Windows and Linux, and publishes the GitHub release with
+the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
+release-branch pull request beforehand, so no automation commits to `main`. macOS is temporarily
+disabled in CI and can be built from source with `scripts/macos-app.sh`. See
+[`docs/RELEASING.md`](docs/RELEASING.md) for the workflow, version rules and the repository
+settings it needs.
 
 ## Roadmap
 

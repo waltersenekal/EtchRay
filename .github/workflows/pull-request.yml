@@ -30,14 +30,15 @@ jobs:
         shell: bash
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          next=$(python3 scripts/bump_version.py --dry-run patch)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           {
             echo "### Pull request build"
             echo
-            echo "Current version: **$version**"
+            echo "Version in this pull request: **$version**"
             echo
-            echo "Merging to main will create **$next** automatically."
+            echo "Merging to main publishes **v$version**: the release workflow tags this commit,"
+            echo "builds Windows and Linux, and creates the GitHub release. If the version was"
+            echo "bumped on the release branch, this is the release being prepared."
           } >> "$GITHUB_STEP_SUMMARY"
 
   build:

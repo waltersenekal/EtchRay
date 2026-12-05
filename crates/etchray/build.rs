@@ -1,20 +1,64 @@
 //! Embeds the EtchRay icon and embeds it in the Windows executable.
 //!
-//! The artwork lives in `assets/brand/etchray.svg` and is rendered to
-//! `assets/icons/icon-<size>.png` by `scripts/render-icon.sh`. This script copies those PNGs
-//! into OUT_DIR: `etchray.ico` (all sizes), `icon-256.rgba` (window icon) and one
-//! `icon-<size>.png` per size in `DESKTOP_SIZES`, which the Linux desktop installer in
+//! The artwork lives in `assets/brand/etchray.svg` and is rasterised here, at build time, with
+//! `resvg` — so there is no Inkscape/ImageMagick step and no committed PNGs to keep in sync.
+//! This script writes into OUT_DIR: `etchray.ico` (all sizes), `icon-256.rgba` (window icon) and
+//! one `icon-<size>.png` per size in `DESKTOP_SIZES`, which the Linux desktop installer in
 //! src/desktop.rs embeds and writes into the icon theme (the 256 px one doubles as the preview
 //! image).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use image::ImageEncoder;
+use resvg::{tiny_skia, usvg};
 
 const ICO_SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
 
 /// Icon sizes for the Linux icon theme, in pixels. src/desktop.rs embeds one PNG per entry, so
 /// this list and its `ICONS` have to agree: a missing PNG there fails that file's build.
 const DESKTOP_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
+
+/// Straight (non-premultiplied) RGBA of the artwork at `size` × `size` pixels.
+///
+/// The SVG is width-fitted and then centred vertically on a transparent square, which is how the
+/// old Inkscape renderer scaled it (the artwork is 720 × 695, so a square icon needs padding).
+fn icon_rgba(tree: &usvg::Tree, size: u32) -> Vec<u8> {
+    let view = tree.size();
+    let scale = size as f32 / view.width();
+    let height = view.height() * scale;
+    let mut pixmap = tiny_skia::Pixmap::new(size, size).expect("icon pixmap");
+    let transform =
+        tiny_skia::Transform::from_translate(0.0, (size as f32 - height) / 2.0).pre_scale(scale, scale);
+    resvg::render(tree, transform, &mut pixmap.as_mut());
+
+    // tiny-skia works in premultiplied alpha; PNG and the egui window icon want straight alpha.
+    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    for px in pixmap.data().chunks_exact(4) {
+        let a = px[3] as u32;
+        if a == 0 {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            rgba.extend_from_slice(&[
+                (px[0] as u32 * 255 / a) as u8,
+                (px[1] as u32 * 255 / a) as u8,
+                (px[2] as u32 * 255 / a) as u8,
+                a as u8,
+            ]);
+        }
+    }
+    rgba
+}
+
+/// PNG bytes for an RGBA buffer, for the .ico frames and the desktop icons.
+fn png(rgba: &[u8], size: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(rgba, size, size, image::ExtendedColorType::Rgba8)
+        .expect("encode icon png");
+    out
+}
 
 /// The branch, commit and remote of the source this binary is built from. They feed the About
 /// window, so a build says exactly which repository and revision it came from.
@@ -65,21 +109,31 @@ fn build_identity() {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../assets/icons");
+    println!("cargo:rerun-if-changed=../../assets/brand/etchray.svg");
     build_identity();
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons");
 
-    let icon = |size: u32| -> Vec<u8> {
-        let path = icons.join(format!("icon-{size}.png"));
-        std::fs::read(&path)
-            .unwrap_or_else(|e| panic!("cannot read {}: {e} (run scripts/render-icon.sh)", path.display()))
-    };
+    let svg_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brand/etchray.svg");
+    let svg = std::fs::read(&svg_path).unwrap_or_else(|e| panic!("cannot read {}: {e}", svg_path.display()));
+    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default())
+        .unwrap_or_else(|e| panic!("cannot parse {}: {e}", svg_path.display()));
+
+    // Render each size once: the .ico sizes and the desktop sizes overlap.
+    let mut rendered: BTreeMap<u32, (Vec<u8>, Vec<u8>)> = BTreeMap::new();
+    for size in ICO_SIZES.iter().chain(DESKTOP_SIZES.iter()) {
+        if rendered.contains_key(size) {
+            continue;
+        }
+        let rgba = icon_rgba(&tree, *size);
+        let encoded = png(&rgba, *size);
+        rendered.insert(*size, (rgba, encoded));
+    }
 
     let mut frames = Vec::new();
     for size in ICO_SIZES {
+        let (_, encoded) = &rendered[&size];
         frames.push(
-            image::codecs::ico::IcoFrame::with_encoded(icon(size), size, size, image::ExtendedColorType::Rgba8)
+            image::codecs::ico::IcoFrame::with_encoded(encoded.clone(), size, size, image::ExtendedColorType::Rgba8)
                 .expect("icon frame"),
         );
     }
@@ -88,12 +142,11 @@ fn main() {
     image::codecs::ico::IcoEncoder::new(file).encode_images(&frames).expect("write icon");
 
     for size in DESKTOP_SIZES {
-        std::fs::write(out.join(format!("icon-{size}.png")), icon(size)).expect("write icon png");
+        std::fs::write(out.join(format!("icon-{size}.png")), &rendered[&size].1).expect("write icon png");
     }
 
     // Straight (non-premultiplied) RGBA for the window icon.
-    let big = image::load_from_memory(&icon(256)).expect("decode 256 px icon").to_rgba8();
-    std::fs::write(out.join("icon-256.rgba"), big.as_raw()).expect("write rgba");
+    std::fs::write(out.join("icon-256.rgba"), &rendered[&256].0).expect("write rgba");
 
     // The camera uses Windows Media Foundation, which "N" editions of Windows don't have. Load it
     // only when the camera is used, so EtchRay still starts there (the camera says it's missing).

@@ -9,89 +9,115 @@ project. No self-hosted machine is needed.
 > `.github/workflows/build.yml`; the macOS build steps and `scripts/package.py --platform macos`
 > are kept ready.
 
+## The branching model
+
+```
+your branch  ──►  release/V0_3_0  ──►  main  ──►  tag + build + release
+               (work accumulates)     (the release)      (automatic)
+```
+
+Branch names follow the convention in [`CONTRIBUTING.md`](../CONTRIBUTING.md): `feature/…` for new
+work, `bug/…` for a fix with no tracked issue, `issue/…` (with the number) for work that addresses
+a GitHub issue.
+
+- There is **exactly one open release branch** at a time.
+- Work — yours and contributors' — lands on the release branch.
+- When the release is ready, the release branch is merged into `main`. **That merge is the
+  release.**
+- Afterwards the next release branch is created from the updated `main`, and the old one deleted.
+
+`main` is protected by a ruleset that requires a pull request, so nothing reaches it except a
+release pull request.
+
 ## What runs when
 
-### Pull requests to `main`
+### Pull requests into a release branch
 
-`.github/workflows/pull-request.yml` builds the pull request on:
+**No automation.** A pull request into `release/V0_3_0` only adds commits to that branch; nothing
+builds, tests or publishes. Review it and run the checks yourself before merging:
 
-- Linux x86_64 (Ubuntu 22.04)
-- Windows x86_64
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
 
-The Linux job also runs `cargo test --workspace --locked`. macOS is not part of the CI matrix
-for now. The packages are attached to the
-workflow run so you can download and test them before merging. A pull request does not publish a
-release.
+### The release pull request (release branch → `main`)
 
-The pull request summary shows the current version and the version that merging will create.
+The only pull request into `main` is the release one. `.github/workflows/pull-request.yml` builds
+it for Linux and Windows and runs `cargo test --workspace --locked` on Linux. A green run here is
+the pre-release check.
 
-### Merging to `main`
+### Merging into `main`
 
-`.github/workflows/release.yml` runs after a successful merge. It:
+The push to `main` starts `.github/workflows/release.yml`, which:
 
-1. bumps the **patch** version (for example `0.2.1` → `0.2.2`);
-2. updates `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md`;
-3. rebuilds the PDF manual with the new version;
-4. commits the bump to `main` as `chore(release): v0.2.2 [skip ci]`;
-5. creates the tag `v0.2.2`;
-6. builds and packages Windows and Linux;
-7. publishes a GitHub release with the archives and `SHA256SUMS.txt`.
+1. reads the version from `Cargo.toml` — the release pull request already bumped it;
+2. tags the merged commit `v<version>`, and **fails if that tag already exists** on a fresh run,
+   which catches a forgotten version bump;
+3. builds and packages Windows and Linux;
+4. publishes a GitHub release with the archives and `SHA256SUMS.txt`.
 
-The bump is deliberately done on `main` after review, not in an open pull request. This means an
-open pull request is never published as a release before it has been merged.
+The workflow never commits to `main`. It only pushes the tag, and tags are not covered by the
+ruleset — so `main` needs **no bypass actors**, and "no direct commits to main" stays absolute.
 
-### Manual release
+## Preparing a release
 
-Run **Actions → Release → Run workflow** on `main` to start a release by hand and choose whether to
-bump the patch, minor or major version. This is useful when you want a minor/major bump.
+On the release branch, before opening the release pull request:
 
-The workflow checks out `main`, so the branch selected in the Run workflow dialog does not change
-the release branch. If the latest commit is itself a `chore(release)` commit, the job resumes that
-release instead of bumping again; make a new commit if you want a new version. To retry a failed
-release, use **Re-run all jobs** or **Re-run failed jobs** on the original run.
+```bash
+python3 scripts/bump_version.py minor       # or patch / major
+sh scripts/build-manual.sh                  # rebuild the PDF with the new version
+```
 
-### Skipping a release
+`scripts/bump_version.py` updates the workspace version in `Cargo.toml`, every matching package in
+`Cargo.lock`, and adds a dated entry at the top of `CHANGELOG.md`. Commit those changes together
+with the rebuilt `docs/manual/EtchRay-User-Manual.pdf`:
 
-If a merge should not create a release (a documentation-only change, for example), put
-`[skip release]` in the merge commit message. GitHub's squash-merge title becomes the commit
-message, so adding it to the pull request title also works. The pull request build still runs.
+```bash
+git add Cargo.toml Cargo.lock CHANGELOG.md docs/manual/EtchRay-User-Manual.pdf
+```
+
+The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cover and page header
+always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
+(<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
+
+**The branch name should match the bump.** `release/V0_3_0` merged with a `patch` bump would
+publish `0.2.5` under an `0.3.0` branch name; use `minor` for that branch, or rename it.
+
+## After the release
+
+1. Wait for the release workflow to finish, so the tag and release exist.
+2. Create the next release branch from the updated `main`.
+3. Delete the old release branch.
+
+Cutting the next branch before the release finishes leaves it without the tag's commit.
+
+## Re-running, and publishing by hand
+
+Run **Actions → Release → Run workflow**, or use **Re-run all jobs** / **Re-run failed jobs** on
+the original run. A manual run publishes whatever is on `main`; if the tag already exists it is
+reused, so this is the retry path rather than a second release.
+
+## Skipping a release
+
+If a merge to `main` must not publish a release, put `[skip release]` in the merge commit message.
+GitHub's squash-merge title becomes the commit message, so adding it to the pull request title
+also works. Given the branch model this should be rare — a docs-only fix belongs on a release
+branch.
 
 ## Repository settings
 
 - **Actions:** enabled (the default).
 - **Workflow permissions:** Settings → Actions → General → Workflow permissions must allow
-  **Read and write permissions**. The release job pushes the version commit and tag and creates
-  the release.
-- **Branch protection:** if `main` is protected, allow the GitHub Actions bot to push, or create a
-  fine-grained personal access token with **Contents: read and write** for this repository and add
-  it as the secret `RELEASE_TOKEN`. The workflows use `RELEASE_TOKEN` when present and fall back
-  to `GITHUB_TOKEN`.
-  - A ruleset that requires a pull request or a status check on every push will reject the bot's
-    `chore(release)` commit. Either let the bot bypass that rule, or run the release from an
-    unprotected branch and merge the resulting version commit manually.
+  **Read and write permissions**, because the release job pushes a tag and creates a release.
+- **Ruleset on `main`:** requires a pull request, blocks deletion and non-fast-forward pushes.
+  No bypass actors are needed, because no workflow commits to `main`. Adding one (for example
+  "Repository admin") would silently re-allow direct pushes for that role.
+  - If the ruleset enables **"Require extra approval for unattributed changes"**, a commit whose
+    author email is not linked to a GitHub account will ask for an approval nobody can give when
+    you are the only maintainer. Leave it off, or make sure your commits use your GitHub email.
 - **Fork pull requests:** builds still run, but they have read-only tokens and cannot publish a
   release. Releases are only created from the base repository.
-
-## Version bumping locally
-
-The same script is used by CI:
-
-```bash
-python3 scripts/bump_version.py patch     # 0.2.1 -> 0.2.2
-python3 scripts/bump_version.py minor     # 0.2.1 -> 0.3.0
-python3 scripts/bump_version.py major     # 0.2.1 -> 1.0.0
-python3 scripts/bump_version.py --dry-run patch
-```
-
-It updates the workspace version in `Cargo.toml`, all matching workspace packages in
-`Cargo.lock`, and adds a dated entry at the top of `CHANGELOG.md`. Build the manual again with:
-
-```bash
-sh scripts/build-manual.sh
-```
-
-The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cover and page header
-always match the release.
 
 ## Release assets
 
@@ -109,14 +135,20 @@ notarised with an Apple Developer certificate.
 
 ## Failure and re-runs
 
-If a release fails after the bump has been pushed, re-run the failed workflow. The prepare job
-recognises the `chore(release): v… [skip ci]` commit and resumes with that version instead of
-bumping again. If it fails before the bump is pushed, re-running starts the bump from the current
-version.
+If the release fails, re-run the failed workflow. The tag step reuses an existing `v<version>` tag
+on a re-run, so a retry publishes the same version rather than failing again. If it fails before
+the tag is pushed, the re-run creates it.
 
-The build logs are in the Actions tab. The manual build needs WeasyPrint, which the release
-prepare job installs into a temporary Python virtual environment; it does not affect the packaged
-executables.
+The build logs are in the Actions tab.
+
+## Version bumping locally
+
+```bash
+python3 scripts/bump_version.py patch     # 0.2.1 -> 0.2.2
+python3 scripts/bump_version.py minor     # 0.2.1 -> 0.3.0
+python3 scripts/bump_version.py major     # 0.2.1 -> 1.0.0
+python3 scripts/bump_version.py --dry-run patch
+```
 
 ## Local packaging
 
