@@ -12,3 +12,6 @@ test_files/
 
 __pycache__/
 *.pyc
+
+# Python virtual environments for the standalone simulators
+.venv/

@@ -1,0 +1,18 @@
+{
+  "format": "EtchRay device file",
+  "version": 1,
+  "written_by": "EtchRay Ruida simulator",
+  "devices": [
+    {
+      "name": "Ruida Simulator",
+      "settings": {
+        "controller": "Ruida",
+        "ruida_model": "Rdc644x",
+        "ruida_usb": false,
+        "ip": "127.0.0.1",
+        "bed": [600.0, 400.0],
+        "origin": "TopRight"
+      }
+    }
+  ]
+}
