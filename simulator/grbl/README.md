@@ -33,6 +33,10 @@ built-in GRBL 1.1 defaults, which is handy for comparing behaviour. Extra argume
 launcher's own and win, so `./Grbl5.sh --settings grbl_settings.txt` or
 `./Grbl1.sh --settings other.txt` overrides them.
 
+Each number is **single-instance**: starting `Grbl3.sh` while GRBL 3 is already running refuses with
+the PID and tells you to run `./stop.sh 3`. The stable link (`/tmp/etchray-grbl`, `-2` … `-5`) is
+fixed per number; a restart changes the underlying `/dev/pts/N`, never the path the app uses.
+
 The included [`etchray-grbl-sim.bcdev`](etchray-grbl-sim.bcdev) matches `Grbl1.sh`. For the others,
 copy that file, change `serial_port` to the matching link (for example `/tmp/etchray-grbl-2`) and
 import it; the app treats each as a separate serial machine.
@@ -176,9 +180,9 @@ message. The Ruida simulator works on Windows normally.
 
 ## Multiple instances
 
-Each run gets its own PTY, so run as many as you like. Give each a distinct `--link` and one device
-profile per link, so you can switch between them without restarting a simulator (the app still
-connects to one machine at a time):
+Each numbered launcher is one instance; the five numbers can run together. Give each a distinct
+`--link` and one device profile per link, so you can switch between them without restarting a
+simulator (the app still connects to one machine at a time):
 
 ```sh
 ./run.sh --name "GRBL 1" --link /tmp/etchray-grbl-1

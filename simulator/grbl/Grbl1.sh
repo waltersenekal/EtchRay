@@ -21,6 +21,14 @@ if [ ! -t 1 ] && [ -z "${GRBL_IN_TERM:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPL
     # No terminal emulator found: fall through and run with logging only.
 fi
 
+# Single instance: this number always owns its stable link.
+existing="$(ps -eww -o pid=,args= | awk -v script="$here/grbl_sim.py" -v linkarg="--link /tmp/etchray-grbl " 'index($0, script) && ($2 ~ /python$/) && index($0, linkarg) { print $1 }')"
+if [ -n "$existing" ]; then
+    echo "GRBL 1 is already running (PID $existing)." >&2
+    echo "Stop it with ./stop.sh 1 first." >&2
+    exit 1
+fi
+
 # Keep a log even when started without a terminal (for example by double-clicking).
 # In a terminal the output is shown live *and* appended to the log.
 log_dir="/tmp/etchray-sim"

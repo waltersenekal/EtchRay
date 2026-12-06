@@ -31,8 +31,10 @@ address on port 50200:
 | `Ruida5.sh` | `127.0.0.5:50200` | Ruida 5 |
 
 They share the same `.venv` (the first run creates it) and pass extra arguments through, e.g.
-`./Ruida3.sh --verbose`. Linux needs no setup for the extra loopback addresses; macOS does (see
-below). EtchRay can connect to only one of them at a time.
+`./Ruida3.sh --verbose`. Each number is **single-instance** and bound to its fixed
+`127.0.0.N:50200`; a second start refuses with the PID and points to `./stop.sh N`. Linux needs no
+setup for the extra loopback addresses; macOS does (see below). EtchRay can connect to only one of
+them at a time.
 
 ## Stopping and logs
 
@@ -98,7 +100,8 @@ running until `stop.sh` or `kill`.
   pause/resume/stop and the final duration. Status polls are summarised at most every two seconds.
 
 ```text
-09:50:03 [Ruida-sim] client 127.0.0.1:40200 connected
+09:50:03 [Ruida-sim] Ruida simulator on udp/127.0.0.1:50200 (magic 0x88), bed 600x400 mm - waiting for a client
+09:50:03 [Ruida-sim] client 127.0.0.1:40200 connected to 127.0.0.1:50200
 09:50:03 [Ruida-sim] move to 80.0, 50.0 mm at 150 mm/s
 09:50:03 [Ruida-sim] arrived at 80.0, 50.0 mm
 09:50:04 [Ruida-sim] job received: 5 moves, 320 mm cut, 81 mm travel, estimated 5.0 s
@@ -106,6 +109,10 @@ running until `stop.sh` or `kill`.
 ...
 09:50:09 [Ruida-sim] job done in 5.0 s
 ```
+
+The startup line names the bound host and port (`127.0.0.2:50200`, `0.0.0.0:50200 (all
+interfaces)`, …), and the connection line repeats it, so several instances are easy to tell apart
+even when their logs are viewed together.
 
 ## Connecting EtchRay
 

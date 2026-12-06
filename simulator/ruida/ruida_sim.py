@@ -561,8 +561,11 @@ class RuidaSimulator:
             self.status = STATUS_IDLE
 
     def run(self) -> None:
+        where = f"udp/{self.args.host}:{self.args.port}"
+        if self.args.host in ("0.0.0.0", "::"):
+            where += " (all interfaces)"
         self.log(
-            f"Ruida simulator on udp/{self.args.port} (magic 0x{self.args.magic:02X}), "
+            f"Ruida simulator on {where} (magic 0x{self.args.magic:02X}), "
             f"bed {self.bed_w:.0f}x{self.bed_h:.0f} mm - waiting for a client"
         )
         while self.running:
@@ -577,7 +580,7 @@ class RuidaSimulator:
             if self.client != address:
                 self.client = address
                 self.param_reads = 0
-                self.log(f"client {address[0]}:{address[1]} connected")
+                self.log(f"client {address[0]}:{address[1]} connected to {self.args.host}:{self.args.port}")
             payload = unwrap(datagram, self.swizzle)
             if payload is None:
                 self.log(f"bad checksum in {len(datagram)}-byte packet, sent NAK", verbose_only=True)

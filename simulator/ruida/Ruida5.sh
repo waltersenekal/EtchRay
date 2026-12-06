@@ -22,6 +22,14 @@ if [ ! -t 1 ] && [ -z "${RUIDA_IN_TERM:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISP
     # No terminal emulator found: fall through and run with logging only.
 fi
 
+# Single instance: this number always owns its loopback address and port.
+existing="$(ps -eww -o pid=,args= | awk -v script="$here/ruida_sim.py" -v host="--host 127.0.0.5 " 'index($0, script) && ($2 ~ /python$/) && index($0, host) { print $1 }')"
+if [ -n "$existing" ]; then
+    echo "Ruida 5 is already running (PID $existing)." >&2
+    echo "Stop it with ./stop.sh 5 first." >&2
+    exit 1
+fi
+
 log_dir="/tmp/etchray-sim"
 mkdir -p "$log_dir"
 log="$log_dir/Ruida5.log"
