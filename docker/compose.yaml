@@ -1,0 +1,54 @@
+# EtchRay Farm development server.
+#
+#   docker compose -f docker/compose.yaml up -d --build
+#   docker exec etchrayd-dev cat /data/admin-token
+#
+# The first start writes /data/config.toml with two simulated machines:
+# a serial one and an Ethernet one, so the console can be tried without hardware.
+
+name: etchray-farm
+
+services:
+  etchrayd:
+    build:
+      context: ..
+      dockerfile: docker/etchrayd.Dockerfile
+    image: etchray-farm:dev
+    container_name: etchrayd-dev
+    restart: unless-stopped
+    ports:
+      - "8788:8788"
+    volumes:
+      - etchray-data:/data
+    environment:
+      RUST_LOG: info
+      # Caddy forwards here; set to 127.0.0.1:8788 with host networking.
+      ETCHRAY_UPSTREAM: 127.0.0.1:8788
+      # Set a fixed admin token instead of the generated one:
+      # ETCHRAY_TOKEN: change-me-before-exposing-this
+    healthcheck:
+      test: ["CMD", "etchrayd", "--healthcheck"]
+      interval: 20s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: etchray-caddy
+    restart: unless-stopped
+    depends_on:
+      - etchrayd
+    # Host networking so Caddy binds whatever ports are configured (not only 80/443), and can
+    # reach the daemon on the host's published port. Linux only, like the farm itself.
+    network_mode: host
+    volumes:
+      - etchray-data:/data
+    # Waits for the daemon to write the Caddyfile, then reloads it whenever it changes.
+    command:
+      - sh
+      - -c
+      - while [ ! -s /data/Caddyfile ]; do sleep 1; done; exec caddy run --config /data/Caddyfile --adapter caddyfile --watch
+
+volumes:
+  etchray-data:

@@ -14,6 +14,7 @@
       <sourceFolder url="file://$MODULE_DIR$/crates/er-raster/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/er-ruida/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/etchray/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/etchrayd/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="inheritedJdk" />

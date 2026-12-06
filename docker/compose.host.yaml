@@ -1,0 +1,15 @@
+# Host networking for testing the farm against simulators or machines on the host.
+# Linux only (Docker Desktop does not support host networking the same way).
+#
+#   docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build
+#
+# The farm then sees the host's 127.0.0.1, which is where Ruida1.sh listens.
+services:
+  etchrayd:
+    network_mode: host
+    ports: !reset []
+    environment:
+      ETCHRAY_UPSTREAM: 127.0.0.1:8788
+  caddy:
+    network_mode: host
+    ports: !reset []

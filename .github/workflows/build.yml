@@ -102,6 +102,27 @@ jobs:
         shell: bash
         run: cargo test --workspace --locked
 
+      - name: Set up Node (Linux)
+        if: matrix.platform == 'linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the farm server (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: cargo build --release -p etchrayd --locked
+
+      - name: Build the farm console (Linux)
+        if: matrix.platform == 'linux'
+        working-directory: web
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
       - name: Build (Linux and Windows)
         if: matrix.platform != 'macos'
         shell: bash

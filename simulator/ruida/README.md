@@ -33,8 +33,8 @@ address on port 50200:
 They share the same `.venv` (the first run creates it) and pass extra arguments through, e.g.
 `./Ruida3.sh --verbose`. Each number is **single-instance** and bound to its fixed
 `127.0.0.N:50200`; a second start refuses with the PID and points to `./stop.sh N`. Linux needs no
-setup for the extra loopback addresses; macOS does (see below). EtchRay can connect to only one of
-them at a time.
+setup for the extra loopback addresses; macOS does (see below). Each instance's address is what
+tells it apart from the others, so they can all stay connected at once.
 
 ## Stopping and logs
 
@@ -116,16 +116,19 @@ even when their logs are viewed together.
 
 ## Connecting EtchRay
 
-Import [`etchray-ruida-sim.bcdev`](etchray-ruida-sim.bcdev) (**Laser → Devices → Import…**) or create
+Import [`etchray-ruida-sim.erdev`](etchray-ruida-sim.erdev) (**Laser → Devices → Import…**) or create
 a device manually: controller **Ruida**, connection **Ethernet**, IP **127.0.0.1**, model
 **RDC644x**. The simulated work area is 600 × 400 mm.
 
-EtchRay's driver uses UDP **50200** to the controller and binds UDP **40200** for replies, with no
-port setting in the UI. Consequences:
+EtchRay's driver uses UDP **50200** to the controller and one shared socket on **40200** for the
+replies of every machine, with no port setting in the UI. Consequences:
 
 - Use the default `--port 50200` for EtchRay.
-- EtchRay can only hold one Ruida link at a time (the second bind of 40200 fails). Start it, test
-  one device, then switch. This is the app's current limitation.
+- Replies carry no session id, so EtchRay sorts them by the controller's IP address. Give each
+  instance its own address; two instances on the same IP cannot be told apart and the second
+  connection is refused.
+- The desktop app drives one machine at a time, but the link layer (and the farm server) holds
+  several at once, so instances can stay running in parallel.
 - A custom `--port` is useful with a protocol client that supports it (for example
   `UdpLink::connect_with` in `er-ruida`), not with the app.
 

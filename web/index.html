@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#14161d" />
+    <title>EtchRay Farm</title>
+  </head>
+  <body>
+    <div id="login" class="login hidden">
+      <form id="login-form" class="login-card">
+        <h1>EtchRay <span>Farm</span></h1>
+        <p class="muted">Sign in with your farm account.</p>
+        <input id="username" type="text" placeholder="Username" autocomplete="username" required />
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password" required />
+        <button class="primary" type="submit">Sign in</button>
+        <p id="login-error" class="error"></p>
+      </form>
+
+      <form id="setup-form" class="login-card hidden">
+        <h1>Set up EtchRay <span>Farm</span></h1>
+        <p class="muted">
+          Paste the admin token from the server log or <code>admin-token</code>, then choose the first
+          admin account. The token is disabled as soon as the account exists.
+        </p>
+        <input id="setup-token" type="password" placeholder="Admin token" autocomplete="off" required />
+        <input id="setup-username" type="text" placeholder="Username" autocomplete="username" required />
+        <input id="setup-password" type="password" placeholder="Password (at least 12 characters)" autocomplete="new-password" required />
+        <input id="setup-confirm" type="password" placeholder="Repeat the password" autocomplete="new-password" required />
+        <button class="primary" type="submit">Create the admin account</button>
+        <p id="setup-error" class="error"></p>
+      </form>
+    </div>
+
+    <div id="app" class="hidden">
+      <header class="topbar">
+        <a class="brand" href="#/">EtchRay <span>Farm</span></a>
+        <nav class="navlinks">
+          <a class="navlink" href="#/">Farm</a>
+          <a class="navlink admin-only" href="#/machines">Machines</a>
+          <a class="navlink admin-only" href="#/users">Users</a>
+          <a class="navlink admin-only" href="#/audit">Audit</a>
+          <a class="navlink admin-only" href="#/settings">Access</a>
+          <a class="navlink" href="#/account">Account</a>
+        </nav>
+        <span id="live" class="live">connecting…</span>
+        <span class="spacer"></span>
+        <button class="ghost" data-action="logout">Sign out</button>
+      </header>
+      <main id="view"></main>
+      <footer id="foot" class="foot"></footer>
+    </div>
+
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -16,6 +16,7 @@ mod diagnostics;
 mod dialogs;
 mod editbar;
 mod external;
+mod farm;
 mod grbl_config;
 mod icons;
 mod toolbar;

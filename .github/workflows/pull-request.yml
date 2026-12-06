@@ -2,7 +2,8 @@ name: Pull request build
 
 on:
   pull_request:
-    branches: [main]
+    # Pull requests target the current release branch, never main directly (see AGENTS.md).
+    branches: [main, "release/**"]
     types: [opened, synchronize, reopened]
 
 permissions:
