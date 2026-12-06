@@ -32,4 +32,4 @@ else
     exec >> "$log" 2>&1
 fi
 
-exec "$here/run.sh" --link /tmp/etchray-grbl-2 --name "GRBL 2" "$@"
+exec "$here/run.sh" --link /tmp/etchray-grbl-2 --name "GRBL 2" --settings grbl_settings.txt "$@"

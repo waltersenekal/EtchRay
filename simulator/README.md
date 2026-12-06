@@ -48,7 +48,7 @@ Each simulator folder has five wrappers around `run.sh`, so several instances ar
 | Scripts | What they start |
 |---|---|
 | `ruida/Ruida1.sh` … `Ruida5.sh` | Ruida on `127.0.0.1:50200` … `127.0.0.5:50200` |
-| `grbl/Grbl1.sh` … `Grbl5.sh` | GRBL with links `/tmp/etchray-grbl`, `-2` … `-5` |
+| `grbl/Grbl1.sh` … `Grbl5.sh` | GRBL with links `/tmp/etchray-grbl`, `-2` … `-5`; 1–4 load `grbl_settings.txt`, 5 uses the defaults |
 
 Extra arguments are passed through, they share the `.venv`, and they can all run at once. EtchRay
 still connects to one machine at a time; use the launchers to keep the simulators ready while you

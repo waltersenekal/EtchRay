@@ -26,6 +26,7 @@ import argparse
 import math
 import os
 import re
+from pathlib import Path
 import select
 import signal
 import sys
@@ -56,6 +57,43 @@ DEFAULT_SETTINGS: dict[int, str] = {
 
 WORD = re.compile(r"([A-Za-z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")
 COMMENTS = re.compile(r"\([^)]*\)|;.*")
+
+def load_settings(path: str) -> dict[int, str]:
+    """Reads `$N=value` lines from a saved `$$` report (or a settings file).
+
+    Headers such as "Port: /dev/ttyACM0" and comments are ignored; inline comments after
+    `;` or `(` are stripped, as in EtchRay's own settings parser.
+    """
+    settings: dict[int, str] = {}
+    with open(path, "r", encoding="utf-8-sig") as file:
+        for number, raw in enumerate(file, 1):
+            line = raw.strip()
+            if not line or line.startswith((";", "#")):
+                continue
+            for marker in (";", "("):
+                if marker in line:
+                    line = line.split(marker, 1)[0].strip()
+            if not line:
+                continue
+            if not line.startswith("$"):
+                # "GRBL read:", "Port:", "Settings ($$)" and similar report headers.
+                continue
+            body = line[1:]
+            if "=" not in body:
+                print(f"warning: {path}:{number}: not a $N=value line, ignored: {raw.strip()!r}", file=sys.stderr)
+                continue
+            key_text, value = body.split("=", 1)
+            try:
+                key = int(key_text.strip())
+            except ValueError:
+                print(f"warning: {path}:{number}: bad setting number, ignored: {raw.strip()!r}", file=sys.stderr)
+                continue
+            value = value.strip()
+            if not value:
+                print(f"warning: {path}:{number}: empty value, ignored: {raw.strip()!r}", file=sys.stderr)
+                continue
+            settings[key] = value
+    return settings
 
 
 @dataclass
@@ -97,6 +135,22 @@ class GrblSimulator:
         self.settings = dict(DEFAULT_SETTINGS)
         self.settings[130] = f"{args.bed[0]:.3f}"
         self.settings[131] = f"{args.bed[1]:.3f}"
+        self.settings_source = args.settings
+        self.settings_count = 0
+        if args.settings:
+            try:
+                loaded = load_settings(args.settings)
+            except OSError as error:
+                raise SystemExit(f"cannot read settings file {args.settings}: {error}")
+            if not loaded:
+                raise SystemExit(f"no $N=value settings found in {args.settings}")
+            self.settings.update(loaded)
+            self.settings_count = len(loaded)
+        # The report/CLI values decide the advertised work area, with the settings file winning.
+        self.bed = (self.setting_float(130, args.bed[0]), self.setting_float(131, args.bed[1]))
+        if self.bed[0] <= 0 or self.bed[1] <= 0:
+            self.bed = (args.bed[0], args.bed[1])
+        self.rapid_feed = max(1.0, min(self.setting_float(110, 5000.0), self.setting_float(111, 5000.0)))
         self.positions = [0.0, 0.0, 0.0]
         self.absolute = True
         self.metric = True
@@ -134,6 +188,13 @@ class GrblSimulator:
             except OSError as error:
                 print(f"warning: could not create {self.link}: {error}", file=sys.stderr, flush=True)
                 self.link = None
+
+    def setting_float(self, key: int, fallback: float) -> float:
+        try:
+            value = float(self.settings.get(key, fallback))
+        except (TypeError, ValueError):
+            return fallback
+        return value if value > 0.0 else fallback
 
     # -- output ----------------------------------------------------------
 
@@ -407,7 +468,7 @@ class GrblSimulator:
         if "F" in words and words["F"] > 0:
             self.feed = words["F"]
         rapid = upper.startswith("G0")
-        feed = 5000.0 if rapid else max(self.feed, 1.0)
+        feed = self.rapid_feed if rapid else max(self.feed, 1.0)
         distance = math.dist(start, tuple(target))
         duration = 0.0 if distance < 1e-9 else (distance / (feed / 60.0))
         # Keep an absurd feed from making a test look hung.
@@ -454,9 +515,11 @@ class GrblSimulator:
 
     def run(self) -> None:
         port = self.path + (f" (symlink {self.link})" if self.link else "")
+        if self.settings_source:
+            self.log(f"loaded {self.settings_count} settings from {self.settings_source}")
         self.log(
             f"GRBL simulator on {port} at {self.args.baud} baud, bed "
-            f"{self.args.bed[0]:.0f}x{self.args.bed[1]:.0f} mm"
+            f"{self.bed[0]:.0f}x{self.bed[1]:.0f} mm"
         )
         self.log("point EtchRay at this serial port; it is an ordinary serial device")
         self.write(BANNER + "\r\n")
@@ -501,11 +564,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Simulate a GRBL laser controller on a virtual serial port.")
     parser.add_argument("--name", default="GRBL", help="name shown in log lines / multiple instances")
     parser.add_argument("--baud", type=int, default=115200, help="baud rate to advertise (PTYs ignore it)")
-    parser.add_argument("--bed", type=parse_bed, default=(400.0, 300.0), help="work area in mm, e.g. 400x300")
+    parser.add_argument("--bed", type=parse_bed, default=(400.0, 300.0), help="work area in mm, e.g. 400x300 (overridden by $130/$131 in --settings)")
+    parser.add_argument("--settings", metavar="FILE", help="use $N=value settings from a saved $$ report instead of the built-in defaults")
     parser.add_argument("--link", help="create a stable symlink to the pseudo-terminal, e.g. /tmp/etchray-grbl")
     parser.add_argument("--quiet", action="store_true", help="only log state changes and startup")
     parser.add_argument("--verbose", action="store_true", help="log every received line and setting")
     args = parser.parse_args()
+
+    # A relative settings path is normally relative to the working directory, but fall back to
+    # the simulator's own folder so "Grbl1.sh --settings grbl_settings.txt" works from anywhere.
+    if args.settings and not os.path.isabs(args.settings) and not os.path.exists(args.settings):
+        nearby = Path(__file__).resolve().parent / args.settings
+        if nearby.exists():
+            args.settings = str(nearby)
 
     if pty is None or tty is None:
         print(

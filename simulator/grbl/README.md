@@ -10,6 +10,7 @@ serial device and has no idea it is a simulation.
 ./run.sh                                        # a new /dev/pts/N every time
 ./run.sh --link /tmp/etchray-grbl               # stable path for the app
 ./run.sh --name "GRBL 2" --link /tmp/etchray-grbl-2
+./run.sh --settings grbl_settings.txt           # use a saved $$ report
 ```
 
 `run.sh` creates and activates a private `.venv`, installs `requirements.txt` (empty) and starts the
@@ -19,17 +20,26 @@ script with the remaining arguments. On Windows use `run.bat`; see the note belo
 
 `Grbl1.sh` … `Grbl5.sh` start five instances, each with its own pseudo-terminal and stable link:
 
-| Script | Stable link | Name |
-|---|---|---|
-| `Grbl1.sh` | `/tmp/etchray-grbl` | GRBL 1 |
-| `Grbl2.sh` | `/tmp/etchray-grbl-2` | GRBL 2 |
-| `Grbl3.sh` | `/tmp/etchray-grbl-3` | GRBL 3 |
-| `Grbl4.sh` | `/tmp/etchray-grbl-4` | GRBL 4 |
-| `Grbl5.sh` | `/tmp/etchray-grbl-5` | GRBL 5 |
+| Script | Stable link | Name | Settings |
+|---|---|---|---|
+| `Grbl1.sh` | `/tmp/etchray-grbl` | GRBL 1 | `grbl_settings.txt` |
+| `Grbl2.sh` | `/tmp/etchray-grbl-2` | GRBL 2 | `grbl_settings.txt` |
+| `Grbl3.sh` | `/tmp/etchray-grbl-3` | GRBL 3 | `grbl_settings.txt` |
+| `Grbl4.sh` | `/tmp/etchray-grbl-4` | GRBL 4 | `grbl_settings.txt` |
+| `Grbl5.sh` | `/tmp/etchray-grbl-5` | GRBL 5 | built-in defaults |
+
+`Grbl1`–`Grbl4` load [`grbl_settings.txt`](grbl_settings.txt) automatically; `Grbl5` runs the
+built-in GRBL 1.1 defaults, which is handy for comparing behaviour. Extra arguments come after the
+launcher's own and win, so `./Grbl5.sh --settings grbl_settings.txt` or
+`./Grbl1.sh --settings other.txt` overrides them.
 
 The included [`etchray-grbl-sim.bcdev`](etchray-grbl-sim.bcdev) matches `Grbl1.sh`. For the others,
 copy that file, change `serial_port` to the matching link (for example `/tmp/etchray-grbl-2`) and
 import it; the app treats each as a separate serial machine.
+
+The bundled profile declares a 400 × 300 mm bed, while `grbl_settings.txt` reports 381 × 305 mm.
+Set the machine's bed in EtchRay to match the settings file, or the preview will think the machine
+is larger than it is.
 
 The startup line shows the device:
 
@@ -82,8 +92,27 @@ the process.
 | `--baud` | `115200` | Advertised baud rate. A PTY ignores it, so any value works. |
 | `--bed` | `400x300` | Work area in mm, reported as `$130` × `$131` and used for the default `bed`. |
 | `--link` | none | Create a stable symlink to the PTY (e.g. `/tmp/etchray-grbl`) and remove it on exit. |
+| `--settings` | none | Use the `$N=value` lines from a saved `$$` report (for example `grbl_settings.txt`) instead of the built-in defaults. |
 | `--quiet` | off | Only log startup and state changes, not every move. |
 | `--verbose` | off | Also log every received line and setting change. |
+
+## Using a saved settings report
+
+`--settings FILE` loads a report like [`grbl_settings.txt`](grbl_settings.txt) in this folder: the
+same text EtchRay shows in the Console for `$$`, header lines included. The values are used for the
+`$$` reply, the work area (`$130`/`$131`) and the simulated rapid feed (`$110`/`$111`). Anything the
+file does not contain keeps the built-in GRBL 1.1 default. Without `--settings`, `--bed` and the
+defaults are used; the file wins over `--bed` for the work area.
+
+```sh
+./run.sh --settings grbl_settings.txt
+./Grbl1.sh                                  # already uses grbl_settings.txt
+./Grbl5.sh --settings grbl_settings.txt     # ask the default instance to use it too
+```
+
+A relative path is tried against the working directory first, then against this folder, so the
+command also works from the repository root. Header lines (`GRBL read:`, `Port:`, `Settings ($$)`)
+and `;` / `(…)` comments are ignored.
 
 ## Connecting EtchRay
 
