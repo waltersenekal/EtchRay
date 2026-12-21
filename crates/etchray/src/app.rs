@@ -114,6 +114,8 @@ pub struct ViewPrefs {
     /// Old Y-up setting from before `zero_corner`; read once to migrate.
     #[serde(default, rename = "y_up", skip_serializing)]
     legacy_y_up: Option<bool>,
+    /// Save the fonts used by text shapes inside the project file so it can be edited elsewhere.
+    pub embed_fonts: bool,
     /// Selection point used by the edit bar (0..9, row-major from the top-left; 4 = centre).
     pub anchor: usize,
     /// Preview: show rapid moves between cuts.
@@ -158,6 +160,7 @@ impl Default for ViewPrefs {
             show_rulers: true,
             zero_corner: ZeroCorner::Machine,
             legacy_y_up: None,
+            embed_fonts: false,
             anchor: 4,
             preview_show_travel: true,
             allow_move: true,
@@ -670,8 +673,12 @@ impl EtchRayApp {
         }
         match Document::load(&path) {
             Ok(doc) => {
+                let problems = self.fonts.add_embedded(&doc.embedded_fonts);
                 self.doc = doc;
                 self.after_load(Some(path));
+                if !problems.is_empty() {
+                    self.status += &format!(" ({})", problems.join("; "));
+                }
             }
             Err(e) => self.error(format!("Could not open {}: {e}", path.display())),
         }
@@ -754,6 +761,31 @@ impl EtchRayApp {
         self.canvas.request_fit();
     }
 
+    /// The font files needed by the document's text shapes, for embedding in a project.
+    fn fonts_to_embed(&self) -> (Vec<er_doc::EmbeddedFont>, Vec<String>) {
+        let mut wanted: BTreeSet<(String, bool, bool)> = BTreeSet::new();
+        for s in &self.doc.shapes {
+            if let ShapeKind::Text { font, bold, italic, .. } = &s.kind
+                && font != er_io::single_line::FAMILY
+            {
+                wanted.insert((font.clone(), *bold, *italic));
+            }
+        }
+        let mut raw: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut warnings = Vec::new();
+        for (family, bold, italic) in wanted {
+            let Some(bytes) = self.fonts.font_data(&family, bold, italic) else {
+                warnings.push(format!("font \"{family}\" was not found and could not be embedded"));
+                continue;
+            };
+            if !raw.iter().any(|(_, b)| *b == bytes) {
+                raw.push((family, bytes));
+            }
+        }
+        let fonts = raw.into_iter().map(|(family, bytes)| er_doc::EmbeddedFont::from_bytes(family, &bytes)).collect();
+        (fonts, warnings)
+    }
+
     pub(crate) fn save(&mut self, save_as: bool) {
         let path = match (&self.file, save_as) {
             (Some(p), false) => p.clone(),
@@ -762,10 +794,23 @@ impl EtchRayApp {
                 p
             }
         };
+        let (mut embedded, mut warnings) = (0usize, Vec::new());
+        if self.prefs.embed_fonts {
+            let (fonts, problems) = self.fonts_to_embed();
+            embedded = fonts.len();
+            warnings = problems;
+            self.doc.embedded_fonts = fonts;
+        }
         match self.doc.save(&path) {
             Ok(()) => {
                 self.saved_revision = self.revision;
                 self.status = format!("Saved {}", path.display());
+                if embedded > 0 {
+                    self.status += &format!(" ({} font file{} embedded)", embedded, if embedded == 1 { "" } else { "s" });
+                }
+                if !warnings.is_empty() {
+                    self.status += &format!(" ({})", warnings.join("; "));
+                }
                 crate::recovery::remember(&mut self.prefs.recent, &path);
                 self.file = Some(path);
             }
@@ -889,10 +934,14 @@ impl EtchRayApp {
             if other.shapes.is_empty() {
                 return Err("the project is empty".into());
             }
+            let font_problems = self.fonts.add_embedded(&other.embedded_fonts);
             self.checkpoint_named(&format!("Import {name}"));
             let ids = edit::merge_project(&mut self.doc, &other);
             self.place_on_bed(&ids);
             self.status = format!("Imported {} shape(s) from {name}", ids.len());
+            if !font_problems.is_empty() {
+                self.status += &format!(" ({})", font_problems.join("; "));
+            }
             self.selection = ids;
             return Ok(());
         }
@@ -1120,11 +1169,15 @@ impl EtchRayApp {
                     == rfd::MessageDialogResult::Yes;
                 match restore.then(|| Document::load(&backup)) {
                     Some(Ok(doc)) => {
+                        let font_problems = self.fonts.add_embedded(&doc.embedded_fonts);
                         self.doc = doc;
                         self.after_load(info.file.clone());
                         // Restored changes aren't saved yet.
                         self.revision += 1;
                         self.status = format!("Restored your design from {}. Save it to keep it.", info.age());
+                        if !font_problems.is_empty() {
+                            self.status += &format!(" ({})", font_problems.join("; "));
+                        }
                     }
                     Some(Err(e)) => {
                         self.error(format!("The backup couldn't be read: {e}"));
@@ -2084,6 +2137,10 @@ impl EtchRayApp {
                 ui.end_row();
                 ui.label("Rulers");
                 ui.checkbox(&mut self.prefs.show_rulers, "Show rulers");
+                ui.end_row();
+                ui.label("Fonts");
+                ui.checkbox(&mut self.prefs.embed_fonts, "Embed fonts used in saved projects")
+                    .on_hover_text("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
                 ui.end_row();
                 ui.label("Colour scheme");
                 egui::ComboBox::from_id_salt("color-scheme")

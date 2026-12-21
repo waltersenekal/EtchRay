@@ -63,6 +63,31 @@ pub fn is_old_default_name(index: usize, name: &str) -> bool {
 /// Project file extension.
 pub const PROJECT_EXTENSION: &str = "etchray";
 
+/// A font file embedded in a project, so text using it can be edited on a PC where the font
+/// isn't installed. It lives only in the project; nothing is installed system-wide.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmbeddedFont {
+    /// The family name the project's text refers to (readable label; the font carries its own names).
+    #[serde(default)]
+    pub family: String,
+    /// The original font file bytes, base64-encoded.
+    pub data: String,
+}
+
+impl EmbeddedFont {
+    /// Encodes a font file for embedding.
+    pub fn from_bytes(family: impl Into<String>, bytes: &[u8]) -> Self {
+        use base64::Engine as _;
+        Self { family: family.into(), data: base64::engine::general_purpose::STANDARD.encode(bytes) }
+    }
+
+    /// The original font file bytes, if the stored data is valid.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.decode(self.data.as_bytes()).ok()
+    }
+}
+
 /// Current project file format version. Version 2 has 255 cut layers (Tool1 and Tool2 after them) and
 /// saves only the layers that differ from their defaults.
 pub const FORMAT_VERSION: u32 = 2;
@@ -743,6 +768,9 @@ pub struct Document {
     /// Named values and locked sizes / distances (parametric design).
     #[serde(default)]
     pub params: constraints::Parametric,
+    /// Font files carried inside the project for editable text on other computers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embedded_fonts: Vec<EmbeddedFont>,
     next_id: u64,
 }
 
@@ -756,6 +784,7 @@ impl Default for Document {
             variables: vars::VariableText::default(),
             guides: Vec::new(),
             params: constraints::Parametric::default(),
+            embedded_fonts: Vec::new(),
             next_id: 1,
         }
     }
