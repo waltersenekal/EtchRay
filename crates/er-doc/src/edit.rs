@@ -133,6 +133,11 @@ pub fn merge_project(doc: &mut Document, other: &Document) -> Selection {
         }
     }
     doc.tool_layers_off();
+    for font in &other.embedded_fonts {
+        if !doc.embedded_fonts.iter().any(|f| f.data == font.data) {
+            doc.embedded_fonts.push(font.clone());
+        }
+    }
     let mut ids: BTreeMap<u64, u64> = BTreeMap::new();
     let mut groups: BTreeMap<u64, u64> = BTreeMap::new();
     for s in &other.shapes {
@@ -1100,6 +1105,16 @@ mod tests {
         assert_eq!(merged, 0);
         assert_eq!(closed, 1);
         assert!(doc.shape(id).expect("still there").is_closed());
+    }
+
+    #[test]
+    fn embedded_fonts_survive_a_project_round_trip() {
+        let mut doc = Document::default();
+        doc.embedded_fonts.push(crate::EmbeddedFont::from_bytes("Test Font", b"not really a font"));
+        let loaded = Document::from_json(&doc.to_json().unwrap()).unwrap();
+        assert_eq!(loaded.embedded_fonts, doc.embedded_fonts);
+        assert_eq!(loaded.embedded_fonts[0].bytes().as_deref(), Some(&b"not really a font"[..]));
+        assert_eq!(loaded.embedded_fonts[0].family, "Test Font");
     }
 
     #[test]

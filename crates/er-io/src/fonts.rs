@@ -1,8 +1,9 @@
 //! System fonts and text-to-outline conversion.
 
 use crate::single_line;
-use er_doc::{TextAlign, TextStyle};
+use er_doc::{EmbeddedFont, TextAlign, TextStyle};
 use er_geom::{Affine, BezPath, Point};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use usvg::fontdb::{Database, Family, Query, Stretch, Style, Weight};
 
@@ -10,6 +11,9 @@ use usvg::fontdb::{Database, Family, Query, Stretch, Style, Weight};
 pub struct FontLibrary {
     db: Arc<Database>,
     families: Vec<String>,
+    /// Hashes of font files already loaded from projects, so opening a project twice doesn't
+    /// add duplicate faces.
+    embedded_loaded: std::collections::HashSet<u64>,
 }
 
 impl FontLibrary {
@@ -44,9 +48,61 @@ impl FontLibrary {
         if !mono.is_empty() {
             db.set_monospace_family(&mono);
         }
+        let mut library = Self { db: Arc::new(db), families: Vec::new(), embedded_loaded: std::collections::HashSet::new() };
+        library.refresh_families();
+        library
+    }
+
+    /// Rebuilds the family list after embedded fonts are added.
+    fn refresh_families(&mut self) {
+        let mut families: Vec<String> = self.db.faces().flat_map(|f| f.families.iter().map(|(name, _)| name.clone())).collect();
+        families.sort_by_key(|f| f.to_lowercase());
+        families.dedup();
+        families.retain(|f| f != single_line::FAMILY);
         // The built-in single-line font comes first.
         families.insert(0, single_line::FAMILY.to_string());
-        Self { db: Arc::new(db), families }
+        self.families = families;
+    }
+
+    /// Loads the fonts embedded in a project into this in-memory database. They are never written
+    /// to the system's font folders. Returns problems with any entries that couldn't be read.
+    pub fn add_embedded(&mut self, fonts: &[EmbeddedFont]) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut added = false;
+        for font in fonts {
+            let label = if font.family.trim().is_empty() { "embedded font" } else { font.family.as_str() };
+            let Some(bytes) = font.bytes() else {
+                problems.push(format!("embedded font \"{label}\" is not valid data"));
+                continue;
+            };
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            bytes.hash(&mut hasher);
+            let key = hasher.finish();
+            if self.embedded_loaded.contains(&key) {
+                continue;
+            }
+            let before = self.db.faces().count();
+            Arc::make_mut(&mut self.db).load_font_data(bytes);
+            if self.db.faces().count() == before {
+                problems.push(format!("embedded font \"{label}\" could not be read"));
+                continue;
+            }
+            self.embedded_loaded.insert(key);
+            added = true;
+        }
+        if added {
+            self.refresh_families();
+        }
+        problems
+    }
+
+    /// The original bytes of the installed font face used for `family`, bold and italic, if found.
+    pub fn font_data(&self, family: &str, bold: bool, italic: bool) -> Option<Vec<u8>> {
+        if family == single_line::FAMILY {
+            return None;
+        }
+        let id = self.find(family, bold, italic)?;
+        self.db.with_face_data(id, |data, _index| data.to_vec())
     }
 
     pub fn database(&self) -> Arc<Database> {
@@ -351,5 +407,23 @@ impl ttf_parser::OutlineBuilder for Builder {
     }
     fn close(&mut self) {
         self.0.close_path();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bad_embedded_fonts_are_reported_not_loaded() {
+        let mut library = FontLibrary::from_database(Database::new());
+        let fonts = [
+            EmbeddedFont::from_bytes("Broken file", b"not a font"),
+            EmbeddedFont { family: "Broken data".into(), data: "%%% not base64 %%%".into() },
+        ];
+        let problems = library.add_embedded(&fonts);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        // The built-in single-line font is compiled in, not read from the font database.
+        assert!(library.font_data(single_line::FAMILY, false, false).is_none());
     }
 }
