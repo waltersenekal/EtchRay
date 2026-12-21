@@ -1829,8 +1829,34 @@ impl Canvas {
         // the width the laser will leave.
         let width = (self.spot_mm.max(0.0) * self.view.zoom as f64).max(0.75) as f32;
         let stroke = Stroke::new(width, color);
+        // Batch the many short scan lines into one mesh: tens of thousands of individual line
+        // shapes are slow to tessellate every frame on a busy fill layer.
+        let half = width * 0.5;
+        let mut mesh = egui::Mesh::default();
+        let mut long_paths: Vec<Vec<Pos2>> = Vec::new();
         for path in fill.paths.iter().filter(|p| !p.is_off() && p.points.len() >= 2) {
-            let points: Vec<Pos2> = path.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
+            if path.points.len() == 2 {
+                let a = self.view.to_screen(origin, path.points[0]);
+                let b = self.view.to_screen(origin, path.points[1]);
+                let d = b - a;
+                let len = d.length();
+                if len <= 1e-6 {
+                    continue;
+                }
+                let n = egui::vec2(-d.y, d.x) / len * half;
+                let idx = mesh.vertices.len() as u32;
+                for pos in [a + n, b + n, b - n, a - n] {
+                    mesh.vertices.push(egui::epaint::Vertex::untextured(pos, color));
+                }
+                mesh.indices.extend([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3]);
+            } else {
+                long_paths.push(path.points.iter().map(|p| self.view.to_screen(origin, *p)).collect());
+            }
+        }
+        if !mesh.indices.is_empty() {
+            painter.add(egui::Shape::mesh(mesh));
+        }
+        for points in long_paths {
             painter.add(egui::Shape::line(points, stroke));
         }
     }

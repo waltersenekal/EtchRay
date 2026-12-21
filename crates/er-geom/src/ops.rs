@@ -5,20 +5,38 @@
 //! back to paths made of closed polylines.
 
 use crate::{flatten, BezPath, Point};
-use geo::{Area, BooleanOps, BoundingRect, Buffer, Coord, LineString, MultiPolygon, Polygon};
+use geo::algorithm::bool_ops::FillRule;
+use geo::{Area, BooleanOps, BoundingRect, Buffer, Contains, Coord, LineString, MultiPolygon, Polygon};
+use rayon::prelude::*;
 
 /// Flattening tolerance for region operations, in mm.
 const TOLERANCE: f64 = 0.01;
 
 /// Filled region of a path (even-odd). Open subpaths are ignored.
 pub fn region(path: &BezPath) -> MultiPolygon<f64> {
-    let mut result = MultiPolygon::new(vec![]);
-    for line in flatten(path, TOLERANCE).into_iter().filter(|l| l.closed && l.points.len() >= 3) {
-        let ring: Vec<Coord<f64>> = line.points.iter().map(|p| Coord { x: p.x, y: p.y }).collect();
-        let poly = MultiPolygon::new(vec![Polygon::new(LineString::new(ring), vec![])]);
-        result = result.xor(&poly);
+    let rings: Vec<LineString<f64>> = flatten(path, TOLERANCE)
+        .into_iter()
+        .filter(|l| l.closed && l.points.len() >= 3)
+        .map(|line| {
+            let mut ring: Vec<Coord<f64>> = line.points.iter().map(|p| Coord { x: p.x, y: p.y }).collect();
+            if let (Some(first), Some(last)) = (ring.first(), ring.last())
+                && first != last
+            {
+                ring.push(*first);
+            }
+            LineString::new(ring)
+        })
+        .collect();
+    match rings.len() {
+        0 => MultiPolygon::new(vec![]),
+        1 => MultiPolygon::new(vec![Polygon::new(rings.into_iter().next().unwrap(), vec![])]),
+        _ => {
+            // One even-odd overlay handles all subpaths at once; a chain of pairwise XORs gets
+            // quadratic on crests and ornaments made of hundreds of small contours.
+            let subject = MultiPolygon::new(rings.into_iter().map(|r| Polygon::new(r, vec![])).collect());
+            subject.boolean_op_with_fill_rule(&MultiPolygon::new(vec![]), geo::OpType::Union, FillRule::EvenOdd)
+        }
     }
-    result
 }
 
 /// Whether a ring is a sliver: average width (2 × area / perimeter) below the flattening tolerance.
@@ -93,7 +111,7 @@ pub fn boolean_polygons(paths: &[BezPath], op: BooleanOp) -> Option<BezPath> {
 /// ring as two separate circles, or the concentric lines of a drawing), and filling means "stop at
 /// the next line", not swallowing it. Shapes that only overlap are merged, not cancelled.
 pub fn fill_region(paths: &[BezPath]) -> MultiPolygon<f64> {
-    let regions: Vec<MultiPolygon<f64>> = paths.iter().map(region).filter(|r| !r.0.is_empty()).collect();
+    let regions: Vec<MultiPolygon<f64>> = paths.par_iter().map(region).filter(|r| !r.0.is_empty()).collect();
     let extents: Vec<Option<(geo::Rect<f64>, f64)>> = regions.iter().map(|r| r.bounding_rect().map(|b| (b, r.unsigned_area()))).collect();
     // Shapes copied exactly (DXF files often repeat an outline per colour or layer) are one
     // boundary, not two: count each distinct region once when working out the nesting.
@@ -124,6 +142,15 @@ pub fn fill_region(paths: &[BezPath]) -> MultiPolygon<f64> {
         if ib.min().x < ob.min().x - e || ib.min().y < ob.min().y - e || ib.max().x > ob.max().x + e || ib.max().y > ob.max().y + e {
             return false;
         }
+        // A bounding-box overlap is common for scattered lettering; checking one point of the
+        // inner outline against the outer polygon is much cheaper than clipping both to find out
+        // they don't nest.
+        let sample = regions[inner].0.first().and_then(|p| p.exterior().0.first()).copied();
+        if let Some(c) = sample
+            && !regions[outer].contains(&geo::Point::new(c.x, c.y))
+        {
+            return false;
+        }
         regions[inner].difference(&regions[outer]).0.is_empty()
     };
     let depth: Vec<usize> = (0..regions.len())
@@ -134,7 +161,8 @@ pub fn fill_region(paths: &[BezPath]) -> MultiPolygon<f64> {
     let max_depth = depth.iter().copied().max().unwrap_or(0);
     let mut filled = MultiPolygon::new(vec![]);
     for d in 0..=max_depth {
-        let level = distinct.iter().filter(|&&i| depth[i] == d).fold(MultiPolygon::new(vec![]), |acc, &i| acc.union(&regions[i]));
+        let level_regions: Vec<&MultiPolygon<f64>> = distinct.iter().filter(|&&i| depth[i] == d).map(|&i| &regions[i]).collect();
+        let level = geo::unary_union(level_regions);
         filled = match d {
             0 => level,
             d if d % 2 == 1 => filled.difference(&level),

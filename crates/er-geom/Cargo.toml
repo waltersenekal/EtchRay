@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 geo = "0.33.1"
+rayon = "1.12.0"
 kurbo = { version = "0.13.1", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 linesweeper = "0.5"
