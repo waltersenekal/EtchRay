@@ -127,10 +127,14 @@ pub struct ViewPrefs {
 }
 
 impl ViewPrefs {
-    /// Moves the old `y_up` preference into `zero_corner`.
+    /// Moves the old `y_up` preference into `zero_corner`. An explicit top-left choice stays
+    /// top-left; the old default (Y up from bottom-left) becomes Machine origin so positions
+    /// follow the selected machine's origin corner.
     fn migrate(&mut self) {
-        if let Some(y_up) = self.legacy_y_up.take() {
-            self.zero_corner = if y_up { ZeroCorner::BottomLeft } else { ZeroCorner::TopLeft };
+        if let Some(y_up) = self.legacy_y_up.take()
+            && !y_up
+        {
+            self.zero_corner = ZeroCorner::TopLeft;
         }
     }
 }
