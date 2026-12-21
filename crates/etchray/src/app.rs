@@ -14,6 +14,7 @@ use er_doc::{Document, History, LayerMode, Shape, ShapeKind, TextStyle, CUT_LAYE
 use er_geom::ops::BooleanOp;
 use er_geom::{Affine, Point, Vec2};
 use er_io::fonts::FontLibrary;
+use er_job::OriginCorner;
 use eframe::egui::{self, Color32, Key};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -63,6 +64,27 @@ impl ColorScheme {
     }
 }
 
+/// The corner of the bed that positions on screen are counted from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ZeroCorner {
+    /// The selected machine's origin.
+    #[default]
+    Machine,
+    BottomLeft,
+    TopLeft,
+}
+
+impl ZeroCorner {
+    /// The corner to use; `machine` is the selected machine's origin, if there is one.
+    pub fn corner(self, machine: Option<OriginCorner>) -> OriginCorner {
+        match self {
+            ZeroCorner::Machine => machine.unwrap_or(OriginCorner::BottomLeft),
+            ZeroCorner::BottomLeft => OriginCorner::BottomLeft,
+            ZeroCorner::TopLeft => OriginCorner::TopLeft,
+        }
+    }
+}
+
 /// Editor preferences, remembered between runs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -87,8 +109,11 @@ pub struct ViewPrefs {
     pub snap_to_objects: bool,
     pub grid_mm: f64,
     pub show_rulers: bool,
-    /// Show Y counted up from the bottom of the bed.
-    pub y_up: bool,
+    /// Where X and Y are counted from on screen.
+    pub zero_corner: ZeroCorner,
+    /// Old Y-up setting from before `zero_corner`; read once to migrate.
+    #[serde(default, rename = "y_up", skip_serializing)]
+    legacy_y_up: Option<bool>,
     /// Selection point used by the edit bar (0..9, row-major from the top-left; 4 = centre).
     pub anchor: usize,
     /// Preview: show rapid moves between cuts.
@@ -99,6 +124,19 @@ pub struct ViewPrefs {
     pub allow_shear: bool,
     /// Material whose recipes are applied when a layer's mode changes (index into the library).
     pub layer_material: usize,
+}
+
+impl ViewPrefs {
+    /// Moves the old `y_up` preference into `zero_corner`. An explicit top-left choice stays
+    /// top-left; the old default (Y up from bottom-left) becomes Machine origin so positions
+    /// follow the selected machine's origin corner.
+    fn migrate(&mut self) {
+        if let Some(y_up) = self.legacy_y_up.take()
+            && !y_up
+        {
+            self.zero_corner = ZeroCorner::TopLeft;
+        }
+    }
 }
 
 impl Default for ViewPrefs {
@@ -118,7 +156,8 @@ impl Default for ViewPrefs {
             snap_to_objects: true,
             grid_mm: 10.0,
             show_rulers: true,
-            y_up: true,
+            zero_corner: ZeroCorner::Machine,
+            legacy_y_up: None,
             anchor: 4,
             preview_show_travel: true,
             allow_move: true,
@@ -218,6 +257,10 @@ pub struct EtchRayApp {
     /// Send to Farm: the window, its settings and the worker that talks to the server.
     pub(crate) farm: FarmDialog,
     remote: Option<crate::remote::RemoteServer>,
+    /// Share to Device: the saved project being offered on the network, while its window is open.
+    device_share: Option<crate::share::DeviceShare>,
+    /// Share to Device: a project just saved, to start sharing on the next frame.
+    share_request: Option<PathBuf>,
     remote_error: Option<String>,
     /// When status and camera were last published (egui time, s).
     remote_published: f64,
@@ -370,6 +413,7 @@ fn readable_text(ctx: &egui::Context) {
 impl EtchRayApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut prefs: ViewPrefs = cc.storage.and_then(|s| eframe::get_value(s, VIEW_KEY)).unwrap_or_default();
+        prefs.migrate();
         apply_color_scheme(&cc.egui_ctx, &prefs);
         crate::diagnostics::log_renderer(cc);
         let settings: Option<LaserSettings> = cc.storage.and_then(|s| eframe::get_value(s, LASER_KEY));
@@ -445,6 +489,8 @@ impl EtchRayApp {
             remote_settings: cc.storage.and_then(|s| eframe::get_value(s, REMOTE_KEY)).unwrap_or_default(),
             farm: FarmDialog::new(cc.storage.and_then(|s| eframe::get_value(s, FARM_SETTINGS_KEY)).unwrap_or_default()),
             remote: None,
+            device_share: None,
+            share_request: None,
             remote_error: None,
             remote_published: f64::NEG_INFINITY,
             remote_camera: f64::NEG_INFINITY,
@@ -724,6 +770,74 @@ impl EtchRayApp {
                 self.file = Some(path);
             }
             Err(e) => self.error(format!("Could not save {}: {e}", path.display())),
+        }
+    }
+
+    /// Saves the project (asking where, the first time), then offers the saved file to a phone or tablet on
+    /// the same network: the window shows a QR code to scan.
+    pub(crate) fn share_to_device(&mut self) {
+        self.device_share = None;
+        self.save(false);
+        // Cancelled, or the save failed (which has already said why).
+        self.share_request = self.file.clone().filter(|_| !self.is_dirty());
+    }
+
+    /// The Share to Device window: the QR code and address, until it's closed or the time is up.
+    fn share_window(&mut self, ctx: &egui::Context) {
+        if let Some(path) = self.share_request.take() {
+            let started = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display())).and_then(|bytes| {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::share::DeviceShare::start(&name, bytes, ctx.clone())
+            });
+            match started {
+                Ok(share) => self.device_share = Some(share),
+                Err(e) => self.error(e),
+            }
+        }
+        let Some(share) = &self.device_share else { return };
+        let Some(left) = share.time_left() else {
+            self.device_share = None;
+            self.status = "Share to Device: the file is no longer shared".into();
+            return;
+        };
+        let mut open = true;
+        let mut stop = false;
+        crate::dialogs::centered(ctx, "Share to Device").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.vertical_centered(|ui| {
+                ui.label(egui::RichText::new(&share.name).strong());
+                ui.add_space(4.0);
+                share.qr_ui(ui, 260.0);
+                ui.add_space(4.0);
+                ui.label("Scan with a phone or tablet camera to download the project.");
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&share.url).small().monospace()).wrap());
+            });
+            ui.horizontal(|ui| {
+                if ui.small_button("Copy link").clicked() {
+                    ui.ctx().copy_text(share.url.clone());
+                }
+                let n = share.downloads();
+                ui.weak(match n {
+                    0 => "Not downloaded yet".to_string(),
+                    1 => "Downloaded once".to_string(),
+                    n => format!("Downloaded {n} times"),
+                });
+            });
+            ui.add_space(4.0);
+            ui.weak(format!(
+                "The phone or tablet must be on the same network as this PC. The file stays available for {} more minute(s), or until this window is closed. If it doesn't load, allow EtchRay through the firewall on private networks.",
+                left.as_secs().div_ceil(60)
+            ));
+            ui.add_space(4.0);
+            stop = ui.button("Stop sharing").clicked();
+        });
+        // Repaint now and then for the countdown.
+        ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        if !open || stop {
+            self.device_share = None;
         }
     }
 
@@ -1615,7 +1729,7 @@ impl EtchRayApp {
         egui::MenuBar::new().ui(ui, |ui| {
             let mut bar = Vec::new();
             bar.push(ui.menu_button("File", |ui| {
-                for c in [New, Open, Save, SaveAs] {
+                for c in [New, Open, Save, SaveAs, ShareToDevice] {
                     self.command_item(ui, c);
                 }
                 ui.separator();
@@ -1945,10 +2059,12 @@ impl EtchRayApp {
                     }
                 });
                 ui.end_row();
-                ui.label("Y axis");
+                ui.label("Count X and Y from");
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.prefs.y_up, true, "Up (origin bottom-left)");
-                    ui.radio_value(&mut self.prefs.y_up, false, "Down (origin top-left)");
+                    let z = &mut self.prefs.zero_corner;
+                    ui.radio_value(z, ZeroCorner::Machine, "Machine origin").on_hover_text("The Origin corner of the selected machine (Devices), so positions match the machine's own");
+                    ui.radio_value(z, ZeroCorner::BottomLeft, "Bottom left");
+                    ui.radio_value(z, ZeroCorner::TopLeft, "Top left");
                 });
                 ui.end_row();
                 ui.label("Grid spacing");
@@ -2101,7 +2217,8 @@ impl EtchRayApp {
             .map_err(|e| e.to_string())
             .and_then(|text| serde_json::from_str::<ViewPrefs>(&text).map_err(|e| e.to_string()));
         match result {
-            Ok(prefs) => {
+            Ok(mut prefs) => {
+                prefs.migrate();
                 self.prefs = prefs;
                 apply_color_scheme(ctx, &self.prefs);
                 self.settings_message = Some(format!("Imported settings from {}", path.display()));
@@ -2882,7 +2999,8 @@ impl EtchRayApp {
             let u = self.prefs.units;
             if let Some(p) = self.cursor {
                 let k = u.mm_per_unit();
-                ui.monospace(format!("x: {:.2}, y: {:.2} {}", p.x / k, self.display_y(p.y) / k, u.suffix().trim()));
+                let (x, y) = self.display_axes().to_machine(p);
+                ui.monospace(format!("x: {:.2}, y: {:.2} {}", x / k, y / k, u.suffix().trim()));
             }
             ui.separator();
             // Outlines that won't close are reported where the eye already is, and repaired or
@@ -2991,12 +3109,12 @@ impl eframe::App for EtchRayApp {
         self.canvas.spot_mm = self.laser.settings.spot_size;
         self.canvas.fill_interval = self.laser.settings.fill_interval();
         self.canvas.units = self.prefs.units;
-        self.canvas.y_up = self.prefs.y_up;
+        self.canvas.axes = self.display_axes();
         self.canvas.allow_move = self.prefs.allow_move;
         self.canvas.allow_size = self.prefs.allow_size;
         self.canvas.allow_rotate = self.prefs.allow_rotate;
         self.canvas.allow_shear = self.prefs.allow_shear;
-        self.canvas.machine_origin = Some(self.laser.machine(self.doc.bed_size).to_design((0.0, 0.0)));
+        self.canvas.machine_origin = self.laser.has_machine().then(|| self.laser.machine(self.doc.bed_size).to_design((0.0, 0.0)));
         // While Trace Image is open, its result shows on the design as it'll be made.
         self.refresh_builder();
         self.refresh_cut_order();
@@ -3060,6 +3178,7 @@ impl eframe::App for EtchRayApp {
         self.material_delete_window(&ctx);
         self.remove_layer_window(&ctx);
         self.settings_window(&ctx);
+        self.share_window(&ctx);
         self.about_window(&ctx);
         self.laser.grbl_config_window(&ctx);
         if self.show_rotary {

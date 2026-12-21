@@ -1937,6 +1937,7 @@ dependencies = [
  "er-raster",
  "er-ruida",
  "image",
+ "qrcode",
  "resvg",
  "rfd",
  "serde",

@@ -72,6 +72,7 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 - **External tools:** **External Tools → boxes.py** opens the public [boxes.py](https://boxes.hackerspace-bamberg.de/) box generator in your browser. EtchRay is not affiliated with boxes.py — we just love what they made and take no credit for their work.
 - **Rotary support:** engrave around tumblers, glasses and other cylinders with a roller or chuck.
 - **Remote monitoring:** watch progress, time left and the camera from your phone, and pause or stop the job.
+- **Share to Device:** save the project and scan a QR code to download it to a phone or tablet on the same network.
 - **Fast and self-contained:** a single native executable with no runtime to install.
 
 ## Supported lasers
@@ -92,7 +93,7 @@ If you run EtchRay on any of the untested controllers, a report of how it went (
 
 ### Design
 
-- **Canvas:** work-area bed with grid and rulers on all four sides, in millimetres or inches. Mouse-wheel zoom, middle/right-drag pan, zoom to fit (Ctrl+0) or to the selection (Ctrl+2). Optional Y-up coordinates.
+- **Canvas:** work-area bed with grid and rulers on all four sides, in millimetres or inches. Mouse-wheel zoom, middle/right-drag pan, zoom to fit (Ctrl+0) or to the selection (Ctrl+2). Positions count from the machine's origin corner.
 - **Drawing tools:** Select, Edit Nodes, Line/Path, Rectangle (with corner radius), Ellipse, Polygon, Star, Text, Measure, and Position Laser (click to move the head). Hold Shift for squares and circles.
 - **Corner, Trim, Knife and Dimension tools:**
   - **Corner:** click corners to round or chamfer each one with its own size. Rounded corners can be changed again, and size 0 makes them sharp.
