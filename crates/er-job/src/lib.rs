@@ -20,7 +20,7 @@ pub mod render;
 pub use raster::{adjustments, auto_threshold, burn_preview, dither_image, fill_paths, photo_lines, scanlines, trace_image, trace_image_with, TraceKind, TraceSettings};
 
 use er_doc::{DitherMode, Document, Layer, LayerMode, Shape, ShapeKind};
-use er_geom::Point;
+use er_geom::{Point, Rect};
 use std::collections::BTreeSet;
 
 /// Curve flattening tolerance for output, in mm.
@@ -267,6 +267,71 @@ impl Job {
         Job { layers, skipped: self.skipped.clone() }
     }
 
+    /// The part of the job inside `area` (design mm), with paths cut at its edges.
+    pub fn clipped_to(&self, area: Rect) -> Job {
+        let clip = |path: &JobPath| -> Vec<JobPath> {
+            let mut out = Vec::new();
+            let mut current: Vec<Point> = Vec::new();
+            for w in path.points.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let (mut t0, mut t1) = (0.0f64, 1.0f64);
+                let mut inside = true;
+                for (p, q) in [(-dx, a.x - area.x0), (dx, area.x1 - a.x), (-dy, a.y - area.y0), (dy, area.y1 - a.y)] {
+                    if p.abs() < 1e-12 {
+                        if q < 0.0 {
+                            inside = false;
+                            break;
+                        }
+                    } else {
+                        let r = q / p;
+                        if p < 0.0 {
+                            t0 = t0.max(r);
+                        } else {
+                            t1 = t1.min(r);
+                        }
+                        if t0 > t1 {
+                            inside = false;
+                            break;
+                        }
+                    }
+                }
+                if !inside {
+                    if current.len() >= 2 {
+                        out.push(JobPath { points: std::mem::take(&mut current), power: path.power });
+                    }
+                    current.clear();
+                    continue;
+                }
+                let (p, q) = (a.lerp(b, t0), a.lerp(b, t1));
+                if current.last().is_none_or(|l| l.distance(p) > 1e-9) {
+                    if current.len() >= 2 {
+                        out.push(JobPath { points: std::mem::take(&mut current), power: path.power });
+                    }
+                    current = vec![p];
+                }
+                current.push(q);
+                if t1 < 1.0 {
+                    if current.len() >= 2 {
+                        out.push(JobPath { points: std::mem::take(&mut current), power: path.power });
+                    }
+                    current.clear();
+                }
+            }
+            if current.len() >= 2 {
+                out.push(JobPath { points: current, power: path.power });
+            }
+            out
+        };
+        let layers = self
+            .layers
+            .iter()
+            .map(|l| JobLayer { index: l.index, settings: l.settings.clone(), paths: l.paths.iter().flat_map(clip).filter(|p| p.length() > 1e-9).collect() })
+            .filter(|l| !l.paths.is_empty())
+            .collect();
+        Job { layers, skipped: self.skipped.clone() }
+    }
+
     /// Bounding box of all motion, including overscan (design mm): (min, max).
     pub fn bounds(&self) -> Option<(Point, Point)> {
         self.layers.iter().flat_map(|l| l.paths.iter().flat_map(|p| &p.points)).fold(None, |acc, p| match acc {
@@ -431,4 +496,28 @@ pub fn build(doc: &Document, only: Option<&BTreeSet<u64>>, options: BuildOptions
         job.layers.push(JobLayer { index, settings: settings.clone(), paths });
     }
     job
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipping_cuts_paths_at_the_workarea() {
+        let paths = vec![
+            JobPath::burn(vec![Point::new(-10.0, 5.0), Point::new(20.0, 5.0)]),
+            JobPath::burn(vec![Point::new(5.0, -10.0), Point::new(5.0, 50.0)]),
+        ];
+        let layer = JobLayer { index: 0, settings: Layer::new(0), paths };
+        let job = Job { layers: vec![layer], skipped: Vec::new() };
+        let clipped = job.clipped_to(Rect::new(0.0, 0.0, 10.0, 20.0));
+        assert_eq!(clipped.layers[0].paths.len(), 2);
+        for (path, expected) in clipped.layers[0].paths.iter().zip([[(0.0, 5.0), (10.0, 5.0)], [(5.0, 0.0), (5.0, 20.0)]]) {
+            let a = path.points.first().unwrap();
+            let b = path.points.last().unwrap();
+            assert!((a.x - expected[0].0).abs() < 1e-9 && (a.y - expected[0].1).abs() < 1e-9, "{a:?}");
+            assert!((b.x - expected[1].0).abs() < 1e-9 && (b.y - expected[1].1).abs() < 1e-9, "{b:?}");
+        }
+    }
 }
