@@ -1,0 +1,991 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EtchRay 0.3.0 User Manual</title>
+<meta name="description" content="The complete EtchRay user manual: install, add your laser, design, layers, rotary, preview, origin, fonts, files and safety.">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<header class="docs-header">
+  <a class="brand" href="index.html">
+    <img src="icon.png" alt="" width="32" height="32">
+    <span>EtchRay</span>
+  </a>
+  <nav class="docs-nav">
+    <a href="index.html">Home</a>
+    <a href="manual.html" aria-current="page">Manual</a>
+    <a href="index.html#features">Features</a>
+    <a href="index.html#download">Download</a>
+    <a href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">Contributing</a>
+    <a href="https://github.com/waltersenekal/EtchRay">GitHub</a>
+  </nav>
+  <button class="menu-toggle" type="button" aria-label="Toggle navigation" onclick="document.body.classList.toggle('nav-open')">☰</button>
+</header>
+<div class="docs-layout">
+  <aside class="sidebar" aria-label="Manual contents">
+    <div class="sidebar-head">
+      <strong>User manual</strong>
+      <span>EtchRay 0.3.0</span>
+      <a class="pdf-link" href="EtchRay-User-Manual.pdf">Download PDF</a>
+    </div>
+    <nav class="toc">
+      <div class="toc-chapter"><a class="chapter" href="#welcome">1. Welcome to EtchRay</a><a class="sub" href="#what-you-can-do-with-it">What you can do with it</a><a class="sub" href="#supported-machines">Supported machines</a></div>
+<div class="toc-chapter"><a class="chapter" href="#install">2. Install and first launch</a><a class="sub" href="#windows">Windows</a><a class="sub" href="#macos">macOS</a><a class="sub" href="#linux">Linux</a><a class="sub" href="#first-launch">First launch</a></div>
+<div class="toc-chapter"><a class="chapter" href="#workspace">3. The workspace</a><a class="sub" href="#the-regions">The regions</a><a class="sub" href="#canvas-gestures">Canvas gestures</a><a class="sub" href="#origin">Positions and the origin</a></div>
+<div class="toc-chapter"><a class="chapter" href="#machines">4. Add and connect your laser</a><a class="sub" href="#open-devices">Open Devices</a><a class="sub" href="#connect">Connect</a><a class="sub" href="#controller-notes">Controller notes</a><a class="sub" href="#machine-settings-grbl">Machine Settings (GRBL)</a><a class="sub" href="#laser-spot-fill-spacing-and-speed-caps">Laser spot, fill spacing and speed caps</a><a class="sub" href="#connection-quick-check">Connection quick check</a></div>
+<div class="toc-chapter"><a class="chapter" href="#designs">5. Create, import and save a design</a><a class="sub" href="#start-a-project">Start a project</a><a class="sub" href="#draw">Draw</a><a class="sub" href="#the-art-tab">The Art tab</a><a class="sub" href="#import-formats">Import formats</a><a class="sub" href="#fonts-and-portability">Fonts and portability</a><a class="sub" href="#save-and-recover">Save and recover</a></div>
+<div class="toc-chapter"><a class="chapter" href="#editing">6. Edit and arrange</a><a class="sub" href="#select-and-transform">Select and transform</a><a class="sub" href="#repair-outlines">Repair outlines</a><a class="sub" href="#node-editing-and-path-tools">Node editing and path tools</a><a class="sub" href="#arrange-and-repeat">Arrange and repeat</a><a class="sub" href="#live-effects-and-parameters">Live effects and parameters</a><a class="sub" href="#groups-layers-and-the-clipboard">Groups, layers and the clipboard</a><a class="sub" href="#snapping-and-guides">Snapping and guides</a><a class="sub" href="#shape-builder-blend-and-clip">Shape Builder, blend and clip</a><a class="sub" href="#the-history-tab">The History tab</a></div>
+<div class="toc-chapter"><a class="chapter" href="#layers">7. Layers and cut settings</a><a class="sub" href="#the-layer-list">The layer list</a><a class="sub" href="#modes">Modes</a><a class="sub" href="#working-with-layers">Working with layers</a><a class="sub" href="#hidden-tool-layers">Hidden tool layers</a><a class="sub" href="#cut-settings-editor">Cut Settings editor</a><a class="sub" href="#material-library-and-test-patterns">Material Library and test patterns</a><a class="sub" href="#fixing-fill-warnings">Fixing fill warnings</a><a class="sub" href="#adding-a-material-and-its-recipes">Adding a material and its recipes</a><a class="sub" href="#getting-useful-test-results">Getting useful test results</a></div>
+<div class="toc-chapter"><a class="chapter" href="#preview">8. Preview before you burn</a><a class="sub" href="#rotary-preview">Rotary preview</a><a class="sub" href="#what-the-preview-shows">What the preview shows</a><a class="sub" href="#controls">Controls</a><a class="sub" href="#check-design">Check Design</a><a class="sub" href="#reading-the-numbers">Reading the numbers</a><a class="sub" href="#when-the-preview-looks-wrong">When the preview looks wrong</a></div>
+<div class="toc-chapter"><a class="chapter" href="#run">9. Run a job</a><a class="sub" href="#rotary">Rotary work area and alignment guides</a><a class="sub" href="#before-you-press-start">Before you press Start</a><a class="sub" href="#frame-and-start">Frame and start</a><a class="sub" href="#send-the-design-to-a-farm-instead">Send the design to a farm instead</a><a class="sub" href="#useful-running-options">Useful running options</a></div>
+<div class="toc-chapter"><a class="chapter" href="#tools">10. Tools and extras</a><a class="sub" href="#makers-and-boxes">Makers and boxes</a><a class="sub" href="#art-and-text">Art and text</a><a class="sub" href="#images-and-tracing">Images and tracing</a><a class="sub" href="#shop-tools">Shop tools</a><a class="sub" href="#camera-and-placement">Camera and placement</a><a class="sub" href="#remote-monitoring">Remote monitoring</a><a class="sub" href="#share-to-device">Share to Device</a><a class="sub" href="#farm-server">Farm server</a><a class="sub" href="#macros-and-custom-commands">Macros and custom commands</a><a class="sub" href="#symmetry">Symmetry</a><a class="sub" href="#three-quick-recipes">Three quick recipes</a></div>
+<div class="toc-chapter"><a class="chapter" href="#files">11. Files, formats and shortcuts</a><a class="sub" href="#saving-and-exporting">Saving and exporting</a><a class="sub" href="#keyboard-shortcuts">Keyboard shortcuts</a></div>
+<div class="toc-chapter"><a class="chapter" href="#troubleshooting">12. Troubleshooting</a><a class="sub" href="#the-program-does-not-start">The program does not start</a><a class="sub" href="#the-machine-is-not-found">The machine is not found</a><a class="sub" href="#the-farm-console">The farm console</a><a class="sub" href="#the-laser-does-not-fire">The laser does not fire</a><a class="sub" href="#fills-are-missing-or-wrong">Fills are missing or wrong</a><a class="sub" href="#the-job-runs-slower-than-the-settings">The job runs slower than the settings</a><a class="sub" href="#the-preview-and-the-result-differ">The preview and the result differ</a><a class="sub" href="#recovering-a-project">Recovering a project</a><a class="sub" href="#reporting-problems">Reporting problems</a><a class="sub" href="#more-quick-checks">More quick checks</a></div>
+<div class="toc-chapter"><a class="chapter" href="#safety">13. Safety</a><a class="sub" href="#before-every-job">Before every job</a><a class="sub" href="#materials">Materials</a><a class="sub" href="#electrical-and-mechanical">Electrical and mechanical</a><a class="sub" href="#if-a-fire-starts">If a fire starts</a></div>
+<div class="toc-chapter"><a class="chapter" href="#license">14. Licence, credits and source</a><a class="sub" href="#etchray">EtchRay</a><a class="sub" href="#this-build">This build</a><a class="sub" href="#boxes-py">boxes.py</a><a class="sub" href="#third-party-software">Third-party software</a></div>
+<div class="toc-chapter"><a class="chapter" href="#farm">Appendix A. EtchRay Farm server</a><a class="sub" href="#what-it-is-for">What it is for</a><a class="sub" href="#setting-it-up">Setting it up</a><a class="sub" href="#using-it-from-the-desktop">Using it from the desktop</a><a class="sub" href="#the-console">The console</a></div>
+<div class="toc-chapter"><a class="chapter" href="#changes">Appendix: recent changes</a><a class="sub" href="#added">Added</a><a class="sub" href="#changed">Changed</a><a class="sub" href="#fixed">Fixed</a></div>
+    </nav>
+  </aside>
+  <main class="docs-content">
+    <div class="manual-banner">
+      <span>EtchRay 0.3.0 · User manual</span>
+      <a href="EtchRay-User-Manual.pdf">PDF version</a>
+    </div>
+    <h1 id="welcome">1. Welcome to EtchRay</h1>
+
+<p class="lead">EtchRay is a desktop application for preparing and running laser cutting and engraving jobs. It brings drawing, importing, layer settings, toolpath preview and machine control together in one window.</p>
+
+<h2 id="what-you-can-do-with-it">What you can do with it</h2>
+<ul class="two-col">
+  <li>Draw shapes, paths, text, barcodes and QR codes.</li>
+  <li>Import SVG, DXF, PDF, images, LightBurn, RDWorks and LaserPecker files.</li>
+  <li>Arrange, align, nest, array, offset, weld and node-edit artwork.</li>
+  <li>Give each colour layer its own speed, power, passes and fill style.</li>
+  <li>Preview every burn and travel move with a time estimate.</li>
+  <li>Frame the outline, then start, pause and stop the machine.</li>
+  <li>Use a camera or a jig to place repeated parts.</li>
+  <li>Keep several machines and material settings.</li>
+</ul>
+
+<h2 id="supported-machines">Supported machines</h2>
+<p>EtchRay talks to several controller families. The connection and the tested status matter more than the brand name on the case.</p>
+
+<table class="compact">
+  <thead><tr><th>Controller</th><th>Connection</th><th>Typical machines</th><th>Status</th></tr></thead>
+  <tbody>
+    <tr><td><b>Ruida</b> RDC644x / 654x, RDC634XG, RDL9635</td><td>Ethernet (UDP) or USB</td><td>Most CO₂ laser cutters</td><td>Ethernet tested on hardware; USB untested</td></tr>
+    <tr><td><b>GRBL</b> 1.1 (M4 or M3 power)</td><td>USB serial</td><td>Diode lasers, hobby CNC lasers</td><td>Tested on hardware</td></tr>
+    <tr><td><b>Marlin</b> (laser feature)</td><td>USB serial</td><td>3D-printer-based lasers</td><td>Untested on hardware</td></tr>
+    <tr><td><b>Smoothieware</b></td><td>USB serial</td><td>K40 upgrades, Smoothieboard machines</td><td>Untested on hardware</td></tr>
+    <tr><td><b>Custom G-code</b></td><td>USB serial</td><td>Any controller with your own commands</td><td>Untested on hardware</td></tr>
+    <tr><td><b>BJJCZ / LMC galvo</b></td><td>USB</td><td>Fibre, UV and CO₂ galvo markers</td><td>Untested on hardware</td></tr>
+    <tr><td><b>LaserPecker 2</b></td><td>USB serial (CH340)</td><td>LaserPecker LP2</td><td>Tested; roller/trolley still need work</td></tr>
+  </tbody>
+</table>
+
+<div class="callout note">
+  <span class="label">If your controller is untested</span>
+  <p>Test with the laser disconnected from the material first, at low power, and be ready to stop the machine. Reports of what worked and what did not are welcome.</p>
+</div>
+
+<!-- ============================== 2. Install ============================== -->
+<h1 id="install">2. Install and first launch</h1>
+
+<p class="lead">EtchRay is a native application. On Windows it is a single executable; on macOS and Linux you build it from source or use a packaged app.</p>
+
+<h2 id="windows">Windows</h2>
+<ol>
+  <li>Download the Windows zip for your build. If you received it with a PDF manual, keep the PDF with the program for reference.</li>
+  <li>Extract the zip to a folder such as <span class="code">C:\Users\you\EtchRay</span>.</li>
+  <li>Run <span class="code">etchray.exe</span>. There is no installer, no Rust runtime and no Visual C++ Redistributable to install.</li>
+</ol>
+<p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The zip contains <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
+
+<h2 id="macos">macOS</h2>
+<p>Build the app from source with the Xcode command-line tools installed, then run <span class="code">sh scripts/macos-app.sh</span>. Drag <span class="code">target/release/EtchRay.app</span> to Applications. The app is signed locally (“ad-hoc”), not with an Apple Developer certificate.</p>
+
+<h2 id="linux">Linux</h2>
+<p>Choose the package that suits your distribution, or build from source:</p>
+<ul>
+  <li><b>Debian / Ubuntu (.deb):</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.deb</span> and install it with <span class="code">sudo apt install ./EtchRay-&lt;version&gt;-linux-x86_64.deb</span> (or <span class="code">sudo dpkg -i</span> followed by <span class="code">sudo apt -f install</span>). It adds the menu entry and system icons.</li>
+  <li><b>AppImage:</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.AppImage</span>, make it executable (<span class="code">chmod +x</span>) and run it. No installation is needed; the app carries its desktop entry and icons.</li>
+  <li><b>Portable archive:</b> the <span class="code">tar.gz</span> contains the executable; run it directly or use the desktop installer below.</li>
+</ul>
+<p>To build from source with the packages listed in the README, then run:</p>
+<pre>cargo run -p etchray --release</pre>
+<p>To add EtchRay to the application menu and install its icon from a source build, run <span class="code">sh scripts/linux-desktop.sh</span>. For USB serial access, add your user to the <span class="code">dialout</span> group and log out and back in.</p>
+
+<h2 id="first-launch">First launch</h2>
+<p>On a first run with no saved machine, the <b>Devices</b> window opens. It says “No machines yet” and offers <b>Find My Laser</b>, <b>Create Manually</b> and <b>Import…</b>. Chapter 4 explains the choices.</p>
+
+<div class="callout tip">
+  <span class="label">Where settings live</span>
+  <p>Windows: <span class="code">%APPDATA%\EtchRay\data</span>. Linux: <span class="code">~/.local/share/etchray</span>. macOS: <span class="code">~/Library/Application Support/EtchRay</span>. The folder contains <span class="code">app.ron</span> (preferences and machines) and <span class="code">crash.log</span> if something goes wrong.</p>
+</div>
+
+
+<!-- ============================== 3. Workspace ============================== -->
+<h1 id="workspace">3. The workspace</h1>
+
+<p class="lead">EtchRay keeps the design, its layer settings and the machine controls visible at the same time. The screenshot below labels the main regions.</p>
+
+<figure class="figure-wide">
+  <img src="assets/workspace-annotated.png" alt="Annotated EtchRay workspace with numbered regions">
+  <figcaption><b>The main window.</b> (1) menu bar, (2) toolbar and properties bar, (3) drawing tools, (4) canvas and rulers, (5) Cuts/Layers panel, (6) Laser panel, (7) ribbon tabs, (8) status bar.</figcaption>
+</figure>
+
+<h2 id="the-regions">The regions</h2>
+<ul class="two-col">
+  <li><b>1. Menu bar</b> — project, edit, arrange, tool and laser commands. Unavailable commands are greyed out.</li>
+  <li><b>2. Toolbar and properties</b> — common actions plus exact position, size, rotation, font and alignment fields.</li>
+  <li><b>3. Drawing tools</b> — select, node edit, line, rectangle, ellipse, polygon, star, text, measure and repair tools.</li>
+  <li><b>4. Canvas</b> — the real-size work area with grid and rulers.</li>
+  <li><b>5. Cuts/Layers</b> — the layer list and the selected layer's mode, speed, power and interval.</li>
+  <li><b>6. Laser</b> — connection, Start, Pause, Stop, Frame, Home, machine selection and preview.</li>
+  <li><b>7. Ribbon tabs</b> — switch the lower panel between Laser, Library, Art, Shape, Variables, Camera and History.</li>
+  <li><b>8. Status bar</b> — cursor position, messages, file name, bed size, zoom and design warnings.</li>
+</ul>
+
+<h2 id="canvas-gestures">Canvas gestures</h2>
+<table class="compact">
+  <thead><tr><th class="k">To…</th><th>Do this</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Select a shape</td><td>Click it. Shift+click adds or removes it from the selection.</td></tr>
+    <tr><td class="k">Select an area</td><td>Drag a box on empty canvas. Dragging left-to-right selects only shapes fully inside; right-to-left also catches shapes the box touches.</td></tr>
+    <tr><td class="k">Move</td><td>Drag the selection. Arrow keys nudge 1&nbsp;mm; Shift = 10&nbsp;mm; Ctrl = 0.1&nbsp;mm.</td></tr>
+    <tr><td class="k">Resize</td><td>Drag a corner handle. The aspect ratio is locked by default; Ctrl stretches freely.</td></tr>
+    <tr><td class="k">Rotate</td><td>Drag the rotate handle. Hold Shift for 15° steps.</td></tr>
+    <tr><td class="k">Pan the view</td><td>Middle-drag or right-drag anywhere on the canvas.</td></tr>
+    <tr><td class="k">Zoom</td><td>Mouse wheel. Ctrl+0 shows the whole bed; Ctrl+2 shows the selection.</td></tr>
+    <tr><td class="k">Open the context menu</td><td>Right-click a shape or empty canvas.</td></tr>
+    <tr><td class="k">Select a joined run</td><td>Double-click a line to take every shape touching it end to end. Shift adds more runs.</td></tr>
+    <tr><td class="k">Close or cancel</td><td>Esc cancels the current operation and returns to the Select tool.</td></tr>
+    <tr><td class="k">Add or remove a guide</td><td>Drag out of a ruler to add one; drag it back to its ruler to remove it.</td></tr>
+    <tr><td class="k">Constrain a new shape</td><td>Hold Shift while drawing a rectangle or ellipse for a square or circle.</td></tr>
+  </tbody>
+</table>
+
+<div class="callout tip">
+  <span class="label">The Tips tab</span>
+  <p>If you are not sure what a tool does, open the <b>Tips</b> tab at the top right. It explains the active tool and the shortcuts that apply to it.</p>
+</div>
+
+<h2 id="origin">Positions and the origin</h2>
+<p>EtchRay counts positions from the selected machine's <b>origin corner</b>, so the numbers in the status bar, rulers, edit bar, grid, movement controls and machine coordinates all agree. Open <b>Settings → Count X and Y from</b> and choose <b>Machine origin</b> (the default), <b>Bottom left</b> or <b>Top left</b>. With a machine whose origin is top-right, (0,0) is the top-right corner, X runs left and Y runs down; placing X 20 and Y 20 puts the selection anchor 20 mm left of and 20 mm below that corner. With a bottom-left origin, X runs right and Y runs up.</p>
+<p><b>Machine origin</b> follows the Origin corner set in <b>Devices</b> for the selected machine. Use Bottom left or Top left when you want the on-screen numbers to stay fixed regardless of the machine profile. Grid snapping, rulers and the origin marker follow the same choice.</p>
+
+<figure class="figure-wide">
+  <img src="assets/settings-origin-fonts.png" alt="Settings window with Count X and Y from set to Machine origin and Embed fonts used in saved projects enabled">
+  <figcaption><b>Settings.</b> Positions can count from the machine origin (the machine's own corner), Bottom left or Top left. The same window carries the font embedding option.</figcaption>
+</figure>
+
+<!-- ============================== 4. Machines ============================== -->
+<h1 id="machines">4. Add and connect your laser</h1>
+
+<p class="lead">A machine profile remembers the controller, port or address, work area, origin, speed limits and macros. Add each physical laser once, then switch profiles from the Laser panel.</p>
+
+<h2 id="open-devices">Open Devices</h2>
+<p>Click <b>Devices</b> at the bottom of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
+<ul>
+  <li><b>Find My Laser</b> scans USB serial ports and recognises common GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices.</li>
+  <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
+  <li><b>Import…</b> loads a LightBurn <span class="code">.lbdev</span> / <span class="code">.lbzip</span> device file or an EtchRay <span class="code">.erdev</span> file. Older <span class="code">.bcdev</span> files still open.</li>
+  <li><b>Edit</b>, <b>Duplicate</b>, <b>Remove</b>, <b>Export…</b>, <b>Export All…</b> and <b>Export Selected…</b> manage the list. Export Selected asks which machines to put in one file, for the farm or another computer.</li>
+</ul>
+
+<figure class="figure-mid">
+  <img src="assets/devices-dialog.png" alt="The Devices window with options to find a laser, create a machine manually or import a profile">
+  <figcaption><b>Devices on a fresh install.</b> Start with <b>Find My Laser</b>; use <b>Create Manually</b> for a network Ruida or a machine that is not detected.</figcaption>
+</figure>
+
+<h2 id="connect">Connect</h2>
+<ol>
+  <li>Select the machine in the Laser panel.</li>
+  <li>Choose the correct port or address.</li>
+  <li>Click <b>Connect</b>. The status changes from “Disconnected”.</li>
+  <li>Click <b>Home</b> if the machine needs to find its origin.</li>
+  <li>Click <b>Frame</b> to trace the job outline with the laser off (or low power, on machines that support it).</li>
+</ol>
+
+<h2 id="controller-notes">Controller notes</h2>
+
+<h3>GRBL, Marlin, Smoothieware and custom G-code</h3>
+<ul>
+  <li>Pick the firmware, serial port and baud rate. 115200 is common.</li>
+  <li>Set the full-power S value: GRBL is usually <span class="code">1000</span> (<span class="code">$30</span>), Marlin <span class="code">255</span>, Smoothieware <span class="code">1</span>.</li>
+  <li>For GRBL, enable laser mode with <span class="code">$32=1</span> so the beam turns off during travel moves.</li>
+  <li>Use <b>Read from machine</b> to fetch the work area from <span class="code">$130</span> and <span class="code">$131</span>.</li>
+  <li>EtchRay reads the controller's maximum speeds from <span class="code">$110</span> and <span class="code">$111</span> where available, and caps layer and test-pattern speeds to them.</li>
+  <li>If the board resets when the port opens, turn DTR off in the machine settings.</li>
+</ul>
+
+<h3>Ruida</h3>
+<ul>
+  <li>Pick the board family; <b>RDC644x / 654x</b> covers most current CO₂ controllers, including the RDC6445G.</li>
+  <li>Ethernet: enter the controller's IP address. Both devices must be on the same network.</li>
+  <li>USB: select the controller's COM port.</li>
+  <li>Set the origin corner to match where the machine homes; many CO₂ cutters home top-right.</li>
+  <li>Connect and read the work area. If your machine supports Z or U axes, enable them in the profile.</li>
+</ul>
+
+<h3>LaserPecker 2 and LightBurn device files</h3>
+<ul>
+  <li>Close the manufacturer's app before connecting; only one program can own the serial port.</li>
+  <li>For an LP2 Plus, import its <span class="code">.lbdev</span> file, then choose your own serial port (the stored port may differ).</li>
+  <li>For an LP2, EtchRay speaks the LaserPecker protocol directly. <b>Find My Laser</b> can recognise it, or create a LaserPecker 2 machine manually.</li>
+  <li>On Windows the LP2 may need the CH340 USB serial driver.</li>
+  <li>Layer speed is shown as <b>depth</b> for the LP2, as in the LaserPecker app. Framing, the roller and the LP2's own settings are described in the Laser panel.</li>
+</ul>
+
+<h3>Galvo (BJJCZ / EZCad2)</h3>
+<ul>
+  <li>On Windows, replace the EZCad driver with WinUSB using Zadig. EZCad will not see the board until you switch the driver back.</li>
+  <li>Choose the source type and lens field size. Set the flip/swap orientation if marks appear mirrored or rotated.</li>
+  <li>Set the pulse frequency per layer in the Cut Settings editor. Frame with the red pointer.</li>
+</ul>
+
+<h2 id="machine-settings-grbl">Machine Settings (GRBL)</h2>
+<p><b>Laser → Machine Settings</b> reads the controller's <span class="code">$$</span> settings with descriptions. Change only the values you understand, then write back the changes. EtchRay sends only what changed. Export the settings to a file before experimenting, so you can restore them.</p>
+<p>Common settings include steps per millimetre, maximum speed, acceleration, travel limits, homing direction and laser mode. Do not copy settings from another machine unless you know its mechanics match.</p>
+
+<div class="callout warning">
+  <span class="label">Before the first connection</span>
+  <p>Know how to stop the machine instantly: the Stop button, the machine's own emergency stop, and the power switch. Remove the material and lower the power for the first test. Never rely on software alone to make a laser safe.</p>
+</div>
+
+<h2 id="laser-spot-fill-spacing-and-speed-caps">Laser spot, fill spacing and speed caps</h2>
+<p>Set <b>Laser spot</b> to the focused beam width. Fill previews use it to draw each scan line or contour at the real burn width. <b>Fill spacing</b> chooses between each layer's line interval and an overlap percentage derived from the spot (25% overlap means spacing is 75% of the spot).</p>
+<p>If a controller reports maximum speeds, the layer and test-pattern editors show the cap and keep requested values within it. A speed above the machine's limit is not a faster job; it is a command the controller may reject or clamp.</p>
+
+<h2 id="connection-quick-check">Connection quick check</h2>
+<table class="compact">
+  <thead><tr><th class="k">Check</th><th>What to look for</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Machine</td><td>Power on, emergency stop released, lid closed and interlocks satisfied.</td></tr>
+    <tr><td class="k">Cable or address</td><td>USB cable seated at both ends, or the Ruida IP address reachable from this PC.</td></tr>
+    <tr><td class="k">Port is free</td><td>Close LightBurn, the manufacturer's app and any serial terminal that may own the port.</td></tr>
+    <tr><td class="k">Profile</td><td>Correct controller, baud rate, full-power S value and origin corner.</td></tr>
+    <tr><td class="k">Work area</td><td>Matches the machine, or use <b>Read from machine</b> on GRBL.</td></tr>
+    <tr><td class="k">Laser mode</td><td>For GRBL, <span class="code">$32=1</span>; otherwise the beam may not switch off during travel.</td></tr>
+    <tr><td class="k">First motion</td><td>Use <b>Home</b> and <b>Frame</b> with the laser off before starting a real job.</td></tr>
+  </tbody>
+</table>
+
+<div class="callout tip">
+  <span class="label">Keep a machine log</span>
+  <p>Write down the controller type, port, baud rate, work area and any changed <span class="code">$$</span> settings. It makes reconnecting after an update or a new PC much faster.</p>
+</div>
+
+
+<!-- ============================== 5. Designs ============================== -->
+<h1 id="designs">5. Create, import and save a design</h1>
+
+<p class="lead">You can start from an empty bed, draw directly in EtchRay, use the built-in Art library, or import existing artwork.</p>
+
+<h2 id="start-a-project">Start a project</h2>
+<ul>
+  <li><b>File → New</b> clears the design and starts a new project.</li>
+  <li><b>File → Open</b> opens a EtchRay project (<span class="code">.etchray</span>), LightBurn project, RDWorks project or LaserPecker project.</li>
+  <li><b>File → Import</b> (<span class="kbd">Ctrl</span>+<span class="kbd">I</span>) places vector art or a picture into the current design.</li>
+  <li>You can also drag files onto the EtchRay window.</li>
+  <li><b>File → Open Recent</b> lists the last ten projects.</li>
+</ul>
+
+<h2 id="draw">Draw</h2>
+<p>Pick a tool from the left strip or use its shortcut: <span class="kbd">R</span> rectangle, <span class="kbd">E</span> ellipse, <span class="kbd">P</span> polygon, <span class="kbd">S</span> star, <span class="kbd">T</span> text, <span class="kbd">L</span> line/path, <span class="kbd">N</span> node edit, <span class="kbd">M</span> measure. Hold <span class="kbd">Shift</span> while dragging a rectangle or ellipse for a square or circle.</p>
+<p>Text uses any installed font, with bold, italic, alignment, letter and line spacing. <b>EtchRay Single Line</b> is a built-in stroke font for quick engraving. Text can be welded, split into individual letters, placed on a path, or turned into a monogram.</p>
+
+<h2 id="the-art-tab">The Art tab</h2>
+<p>The Art tab is a library of ready-made shapes and templates: coasters, tags, keychains, plaques, more than a hundred shapes in ten groups, repeating borders and product outlines. Set the size, then click a shape to place it on the bed.</p>
+
+<figure class="figure-half">
+  <img src="assets/art-panel.png" alt="The Art tab with square, rectangle and other ready-made shape categories">
+  <figcaption><b>The Art tab.</b> Choose a category, set the size, and click a thumbnail. The tab also contains borders, product templates and blank shapes.</figcaption>
+</figure>
+
+<h2 id="import-formats">Import formats</h2>
+<table class="compact">
+  <thead><tr><th class="k">Format</th><th>What EtchRay reads</th></tr></thead>
+  <tbody>
+    <tr><td class="k">SVG</td><td>Colours map to layers; text becomes outlines. <b>File → Export SVG</b> writes the design back as SVG.</td></tr>
+    <tr><td class="k">DXF</td><td>Lines, polylines with arcs, circles, arcs, ellipses and splines. Units are honoured. Export writes polylines in millimetres, one DXF layer per EtchRay layer.</td></tr>
+    <tr><td class="k">PDF / Illustrator</td><td>Vector paths from the first page. Text and images are reported rather than imported. Modern <span class="code">.ai</span> files that are PDF-compatible work the same way.</td></tr>
+    <tr><td class="k">LightBurn</td><td><span class="code">.lbrn2</span> / <span class="code">.lbrn</span> projects with layers, shapes, groups, images and editable text; <span class="code">.lbdev</span> / <span class="code">.lbzip</span> machine profiles.</td></tr>
+    <tr><td class="k">RDWorks</td><td><span class="code">.rld</span> projects with layers, speeds, power, output, scan interval, lines, curves, text and pictures.</td></tr>
+    <tr><td class="k">LaserPecker</td><td><span class="code">.lp2</span> projects with Fill, Picture, Line and Cut layers, shapes, text, images and groups.</td></tr>
+    <tr><td class="k">Images</td><td>PNG, JPG, BMP, GIF, TIFF, TGA, WebP and Photoshop documents (flattened). Importing asks whether to engrave the picture, engrave and cut around it, or cut its outline.</td></tr>
+    <tr><td class="k">Other</td><td>EPS/PostScript, legacy PostScript <span class="code">.ai</span>, EMF/WMF, HPGL (<span class="code">.hpgl</span>/<span class="code">.plt</span>), G-code and Ruida <span class="code">.rd</span> jobs can be imported as lines.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="fonts-and-portability">Fonts and portability</h2>
+<p>A text shape stores its text, font name and rendered outline, so the design displays and cuts correctly even on a PC where the original font is not installed. To keep the text <b>editable</b> on another computer, enable <b>Settings → Fonts → Embed fonts used in saved projects</b>. When the project is saved, the font files used by its text shapes (including bold and italic variants) are embedded in the <span class="code">.etchray</span> file.</p>
+<p>When that project is opened elsewhere, EtchRay loads the embedded fonts into its own in-memory font database only: nothing is written to the system font folders and no system-wide installation is needed. Standard TrueType and OpenType fonts work across Windows, Linux and macOS. Only embed fonts whose licence allows redistribution; embedding system fonts can make projects much larger.</p>
+
+<h2 id="save-and-recover">Save and recover</h2>
+<p><b>File → Save</b> (<span class="kbd">Ctrl</span>+<span class="kbd">S</span>) writes a <span class="code">.etchray</span> project, including embedded pictures. <b>Save As</b> is <span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">S</span>. Unsaved changes are backed up every minute, and saves are written atomically; if EtchRay closes unexpectedly, it offers to restore the backup on the next start.</p>
+
+<div class="callout tip">
+  <span class="label">Import first, then set the bed</span>
+  <p>Imported artwork is placed on the current work area. If the design is much larger than the bed, EtchRay frames it and the status bar shows the design size. You can then scale it, tile it, or change the work area in <b>View</b>.</p>
+</div>
+
+<!-- ============================== 6. Editing ============================== -->
+<h1 id="editing">6. Edit and arrange</h1>
+
+<p class="lead">EtchRay is also a vector editor. The tools below are enough to clean up imported files and prepare production-ready artwork.</p>
+
+<h2 id="select-and-transform">Select and transform</h2>
+<ul>
+  <li>Click to select; <span class="kbd">Shift</span>+click to add or remove; drag a box to select.</li>
+  <li>Drag to move. Use the arrow keys to nudge 1&nbsp;mm, <span class="kbd">Shift</span> for 10&nbsp;mm, <span class="kbd">Ctrl</span> for 0.1&nbsp;mm.</li>
+  <li>Type exact X, Y, width, height and rotation in the properties bar. Lock the aspect ratio when resizing.</li>
+  <li>Use the corner handles to resize and the rotate handle to turn. <span class="kbd">Shift</span> rotates in 15° steps.</li>
+  <li>Lock a shape against moving, resizing or rotating when it must stay put.</li>
+</ul>
+
+<h2 id="repair-outlines">Repair outlines</h2>
+<p>Imported cut lines are often separate segments. <b>Close Shape</b> joins the lines that touch end to end and bridges a gap with a straight line. Double-click a line to select the whole run that touches it, then right-click and choose <b>Close Shape</b>, or use <b>Tools → Close Shape</b>.</p>
+<p>The status bar and the <b>Check Design</b> window report open outlines, duplicates, shared edges and tiny leftovers. Fill layers cannot fill a shape that is not closed; use the fix offered there before blaming the fill settings.</p>
+
+<h2 id="node-editing-and-path-tools">Node editing and path tools</h2>
+<ul>
+  <li><b>Node edit</b> (<span class="kbd">N</span>): drag points and Bézier handles, double-click an edge to add a point, delete points, round corners, and close paths.</li>
+  <li><b>Corner</b> rounds or chamfers individual corners; size 0 makes them sharp again.</li>
+  <li><b>Trim</b> removes a piece of outline back to crossing lines; <b>Knife</b> splits a shape along a dragged line.</li>
+  <li><b>Weld</b>, <b>Subtract</b> and <b>Intersect</b> combine shapes while keeping curves smooth.</li>
+  <li><b>Offset</b> creates an inward or outward outline; useful for kerf, inlays and contour cuts.</li>
+  <li><b>Break Apart</b>, <b>Auto Join</b>, <b>Close Paths</b>, <b>Reverse Path</b>, <b>Simplify</b> and <b>Smooth</b> clean up imported geometry.</li>
+  <li><b>Delete Duplicates</b> removes coincident copies that would otherwise burn twice.</li>
+</ul>
+
+<h2 id="arrange-and-repeat">Arrange and repeat</h2>
+<ul>
+  <li><b>Align</b> and <b>Distribute</b> line up edges and centres.</li>
+  <li><b>Order</b> moves shapes forwards or backwards; <b>Make Same Width/Height</b> matches sizes.</li>
+  <li><b>Grid Array</b> and <b>Circular Array</b> repeat a selection.</li>
+  <li><b>Nest</b> packs true shapes into the bed, including parts inside holes.</li>
+  <li><b>Place on Each Slot</b> repeats a design on a jig, either marked slots or items found by the camera.</li>
+  <li><b>Fit Into Box</b> scales a design into a shape; <b>Split into Tiles</b> cuts oversize work into joined tiles.</li>
+</ul>
+
+<h2 id="live-effects-and-parameters">Live effects and parameters</h2>
+<p>The <b>Shape</b> tab can keep Offset, Round Corners, Warp, Simplify and Smooth as live effects: adjust or remove them until you apply them. <b>Arrange → Parameters &amp; Constraints</b> adds named values and formulas such as <span class="code">thickness = 3</span> and <span class="code">slot = thickness + 0.2</span>, and can lock widths, heights and distances between shapes.</p>
+
+<h2 id="groups-layers-and-the-clipboard">Groups, layers and the clipboard</h2>
+<p>Group with <span class="kbd">Ctrl</span>+<span class="kbd">G</span>, ungroup with <span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">G</span>. Groups can be nested: grouping an existing group inside a larger group keeps the earlier grouping, and ungrouping the outer combination restores it. The Group and Ungroup icons in the icon bar stay visible and light up when they apply. Cut, copy, paste, paste in place and duplicate work as expected. Move the selection to another layer from the right-click menu or by clicking a palette colour.</p>
+
+<h2 id="snapping-and-guides">Snapping and guides</h2>
+<p>Smart guides snap a moving shape into line with other shapes' edges and centres, the bed and the ruler guides. Grid snapping and object snapping can be switched independently in <b>View</b>. Drag a guide out of a ruler and drag it back to remove it. Guides are saved with the project.</p>
+
+<h2 id="shape-builder-blend-and-clip">Shape Builder, blend and clip</h2>
+<ul>
+  <li><b>Shape Builder</b>: click or drag across the areas where selected shapes overlap to merge them. Hold <span class="kbd">Alt</span> to delete an area instead.</li>
+  <li><b>Blend</b> morphs one shape into another in steps; <b>Clip to Shape</b> trims artwork to a boundary.</li>
+  <li><b>Copy Along Path</b> repeats objects around a path, optionally rotating each copy to follow it.</li>
+  <li><b>Symmetry</b> (View menu) repeats new shapes as you draw them, mirrored or radially around a centre.</li>
+</ul>
+
+<h2 id="the-history-tab">The History tab</h2>
+<p>Every edit is a step in the <b>History</b> tab. Click a step to go back to it, then carry on from there. Undo and redo are also on <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> and <span class="kbd">Ctrl</span>+<span class="kbd">Y</span>.</p>
+
+<!-- ============================== 7. Layers ============================== -->
+<h1 id="layers">7. Layers and cut settings</h1>
+
+<p class="lead">Every shape belongs to a colour layer. The layer decides how the machine treats that shape: cut along the outline, fill the inside, do both, or engrave a picture.</p>
+
+<h2 id="the-layer-list">The layer list</h2>
+<p>The top-right <b>Cuts / Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer and drag the rows to change their order. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
+
+<h2 id="modes">Modes</h2>
+<table class="compact">
+  <thead><tr><th class="k">Mode</th><th>What the laser does</th><th>Typical use</th></tr></thead>
+  <tbody>
+    <tr><td class="k"><b>Line</b></td><td>Cuts or scores along the outlines. Holes are cut before the outer shape, and parts are ordered nearest-next.</td><td>Cut-outs, score lines, outlines.</td></tr>
+    <tr><td class="k"><b>Fill</b></td><td>Raster-fills closed shapes. Holes and nested outlines stay empty, so a fill stops at the next line inside it.</td><td>Engraved lettering, areas, images made of vector shapes.</td></tr>
+    <tr><td class="k"><b>Fill + Line</b></td><td>Engraves the inside, then cuts the outline.</td><td>Engraved badges that must also be cut free.</td></tr>
+    <tr><td class="k"><b>Image</b></td><td>Raster-engraves a picture with a choice of dithering or grayscale power.</td><td>Photographs and shaded artwork.</td></tr>
+  </tbody>
+</table>
+
+<p><b>Offset fill</b> traces rings inward from the outline instead of scanning line by line. It is much faster for thin text and outlines. Cross-hatching and a scan angle are available for Fill layers; edge contours add a cut or score line around filled areas.</p>
+
+<h2 id="working-with-layers">Working with layers</h2>
+<ul>
+  <li>Click a layer row to edit it; click the palette colour to make it the current layer.</li>
+  <li>Select shapes and choose <b>Move to Layer</b> from the right-click menu, or click a palette colour with the selection active. The <b>Move to Layer</b> menu also has <b>New layer</b>, which creates a layer and moves the selection onto it.</li>
+  <li><b>Output</b> sends the layer; turn it off for construction lines and notes. <b>Show</b> controls canvas visibility; <b>Air</b> enables air assist for that layer.</li>
+  <li>Hidden tool layers (dimensions, jig slots and camera detections) are never sent to the laser.</li>
+</ul>
+
+<h2 id="hidden-tool-layers">Hidden tool layers</h2>
+<p>Dimensions, <b>Mark as Jig Slots</b> outlines and items detected by the camera go on hidden tool layers. They are useful references on screen but remain out of the job. If a layer seems to be missing from the Preview, check whether it is a tool layer or has <b>Output</b> switched off.</p>
+
+<h2 id="cut-settings-editor">Cut Settings editor</h2>
+<p>Click <b>Edit cut settings…</b> under the layer list, or the layer's settings button, to open the full editor.</p>
+
+<figure class="figure-mid">
+  <img src="assets/cut-settings-dialog.png" alt="The Cut Settings editor showing speed, power, passes, interval and advanced cut options">
+  <figcaption><b>Cut Settings editor.</b> Speed, power, passes and interval are the everyday controls; kerf, tabs, lead-in, overcut and delays are under the same window.</figcaption>
+</figure>
+
+<h3>Everyday settings</h3>
+<ul>
+  <li><b>Speed</b> — how fast the head moves. The machine's reported maximum is enforced where EtchRay knows it.</li>
+  <li><b>Max power / min power</b> — the power range for the layer. For GRBL, this maps to the controller's S value; for Ruida, to its power scale.</li>
+  <li><b>Pass count</b> — repeat the same path. More passes at lower power can cut thick material more cleanly than one hot pass.</li>
+  <li><b>Interval</b> — the spacing between fill scan lines. A smaller interval is darker but slower.</li>
+  <li><b>Fill spacing</b> — choose the layer interval or an overlap based on the laser spot. The overlap setting is convenient when you change lenses or focus spots.</li>
+  <li><b>Output / Show / Air</b> — send the layer to the machine, display it on the canvas, and enable air assist for that layer.</li>
+</ul>
+
+<h3>Cut and fill options</h3>
+<ul>
+  <li><b>Kerf offset</b> — compensate for material removed by the beam, so joints fit.</li>
+  <li><b>Tabs per shape, tab size, skip inner shapes</b> — leave bridges that hold parts in the sheet.</li>
+  <li><b>Lead-in, overcut</b> — start in scrap and finish past the start point for clean drop-out.</li>
+  <li><b>Laser on/off delay</b> — pierce thick material before moving.</li>
+  <li><b>Scan angle, cross-hatch, edge contour</b> — control the fill pattern and whether its edge is also cut.</li>
+  <li><b>Frequency</b> — galvo pulse frequency.</li>
+  <li><b>Perforation</b> — dashed cutting with a cut length and gap.</li>
+</ul>
+
+<div class="callout warning">
+  <span class="label">Settings are material- and machine-specific</span>
+  <p>There are no universal speed and power numbers. Two “3&nbsp;mm plywood” sheets can need very different settings. Start with a test pattern on scrap of the same material, and record what works.</p>
+</div>
+
+<h2 id="material-library-and-test-patterns">Material Library and test patterns</h2>
+<p>The <b>Library</b> tab keeps a library of materials, for example <span class="code">MDF 3 mm</span>, <span class="code">MDF 16 mm</span>, <span class="code">Glass</span> and <span class="code">Aluminium</span>. Each material can carry four recipes: <b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> and <b>Image</b>. A material may opt out of any recipe; that mode then uses the settings from the <b>Default</b> material, which is always first in the list and can be edited like any other material. The <b>Import…</b> and <b>Export…</b> buttons move materials to and from a JSON file, and <b>Add</b> asks for a name and opens the material editor. Double-click a material to make it active (a single click does not); right-click it for <b>Edit</b>, <b>Copy</b> and <b>Delete</b>. The <b>Tools → Material Test</b> window makes a speed × power grid, line-interval squares, a focus ramp and a kerf strip. The speed × power grid always fills its squares, because an outline pass at a different speed would measure the wrong thing.</p>
+
+<figure class="figure-half">
+  <img src="assets/test-patterns-dialog.png" alt="The Test patterns window with speed and power, line interval, focus and kerf tabs">
+  <figcaption><b>Test patterns.</b> Cut a test on scrap, label it, and keep it with the material. The speed × power grid can include a heading and a border, and its speeds obey the machine cap.</figcaption>
+</figure>
+
+<h2 id="fixing-fill-warnings">Fixing fill warnings</h2>
+<p>A red <b>!</b> next to a layer means some outlines cannot be filled or cut cleanly. Click it to read the problem and use <b>Show</b> to zoom to the exact spot. The usual fix is <b>Join</b> for lines that meet end to end, or <b>Close</b> to bridge a gap. A Fill layer with open shapes is not a software failure; the shape has no inside.</p>
+
+<h2 id="adding-a-material-and-its-recipes">Adding a material and its recipes</h2>
+<ol>
+  <li>Open the <b>Library</b> tab at the right.</li>
+  <li>Click <b>Add</b>, type a name that includes the material and thickness where it matters (for example <span class="code">MDF 3 mm</span>), and confirm.</li>
+  <li>The material editor opens. Pick a mode tab (<b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> or <b>Image</b>).</li>
+  <li>A new material starts with a copy of the Default recipe. Change its speed, power, passes and interval, or tick <b>Use the Default material for this mode</b> to fall back to the Default recipe for that mode.</li>
+  <li>Repeat for the modes the material needs, then click <b>OK</b>. Modes that are not configured keep using the Default recipe.</li>
+  <li>To use a material, pick it from the drop-down in the <b>Cuts / Layers</b> heading (or select it in the Library). It applies that material's recipe to every cutting layer straight away, each according to its own mode, and new layers start with the material's Line recipe. Changing a layer's <b>Mode</b> applies the recipe for the chosen mode (Line, Fill scan, Fill contour, the fill-plus-line combinations, or Image).</li>
+  <li>Right-click a material to <b>Edit</b>, <b>Copy</b> or <b>Delete</b> it. Copy asks for a new name before opening the editor with the original's recipes.</li>
+</ol>
+
+<h2 id="getting-useful-test-results">Getting useful test results</h2>
+<ul>
+  <li>Use the same material, thickness and focus as the real job.</li>
+  <li>Label each square with its power and speed before removing it from the machine.</li>
+  <li>Record the result: cut through, engraved, charred or untouched. A photo is easier than memory.</li>
+  <li>Keep the test piece with the material; the next sheet may be different.</li>
+</ul>
+
+<!-- ============================== 8. Preview ============================== -->
+<h1 id="preview">8. Preview before you burn</h1>
+
+<p class="lead">The Preview shows the actual toolpath, not an approximation of the drawing. Check it before every job, especially after changing layers or importing artwork.</p>
+
+<p>Press <span class="kbd">Alt</span>+<span class="kbd">P</span> or choose <b>Laser → Preview</b>. The window opens at 100% with the simulation stopped.</p>
+
+<figure class="figure-preview">
+  <img src="assets/preview.png" alt="The Preview window showing a simulated laser job with a time estimate and playback controls">
+  <figcaption><b>Preview.</b> The toolbar shows the estimated burn and travel time; the white sheet is the machine bed. Play the job to watch the head, or scrub to any point.</figcaption>
+</figure>
+
+<h2 id="rotary-preview">Rotary preview</h2>
+<figure class="figure-preview">
+  <img src="assets/rotary-preview.png" alt="Preview showing the design wrapped around a turning cylinder with rotary controls and dimensions">
+  <figcaption><b>Rotary preview.</b> The job is shown on a cylinder that turns with playback. Only the rotary work area is previewed, and the laser output is clipped to the same area.</figcaption>
+</figure>
+<p>When <b>Rotary</b> is enabled, Preview draws the job on a cylinder instead of a flat bed. The burned result follows the cylinder as it turns during playback or scrubbing, in both Lines and Realistic modes. Only the rotary work area is shown and anything outside it is left out of the preview and the job, so it cannot be burned. <b>Left-drag</b> turns the cylinder by hand, <b>right-drag</b> moves the view, the mouse wheel zooms, and double-click or <b>Fit view</b> resets both. The header shows the workpiece diameter, circumference, height and orientation.</p>
+
+<h2 id="what-the-preview-shows">What the preview shows</h2>
+<ul>
+  <li><b>Burn moves</b> at each layer's power and speed, with fill lines drawn at the laser spot width.</li>
+  <li><b>Travel moves</b> between cuts, when <b>Show travel</b> is ticked.</li>
+  <li><b>Overscan</b> at the ends of fill lines, and the head position during playback.</li>
+  <li><b>Estimated time</b>, based on the toolpath, acceleration and rapid speed.</li>
+  <li><b>Warnings</b> such as open shapes that cannot be filled, or a layer with nothing to send.</li>
+</ul>
+
+<h2 id="controls">Controls</h2>
+<ul>
+  <li><b>Play / Stop</b> simulates the job; the speed selector goes from 1× to 100×.</li>
+  <li>Drag the progress bar to inspect any point. <b>Finished</b> jumps to the end.</li>
+  <li><b>Fill window</b> enlarges the preview to the whole EtchRay window. Untick it to put the preview back where it was, at its previous size.</li>
+  <li>Scroll to zoom; drag to pan; <b>Fit view</b> (or double-click) shows the whole job.</li>
+  <li><b>Lines</b> and <b>Realistic</b> switch between a clean toolpath and a simulated burn on a material.</li>
+</ul>
+
+<div class="callout tip">
+  <span class="label">Use the time estimate</span>
+  <p>A surprisingly long estimate usually means a tiny interval, too many passes, unnecessary travel or a fill on a huge area. Fix the cause before sending the job.</p>
+</div>
+
+<h2 id="check-design">Check Design</h2>
+<p><b>Laser → Check Design</b> looks for broken outlines, duplicates, shared edges, tiny leftovers and shapes outside the bed. Each problem can be selected and zoomed to. Double-click a problem in the list or the status-bar warning to jump to it, then step through the rest.</p>
+
+<h2 id="reading-the-numbers">Reading the numbers</h2>
+<table class="compact">
+  <thead><tr><th class="k">Figure</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Burn time</td><td>Time with the laser on: cutting, filling and engraving.</td></tr>
+    <tr><td class="k">Travel time</td><td>Time moving between shapes and passes with the laser off.</td></tr>
+    <tr><td class="k">Total</td><td>Both together, plus the controller's acceleration and rapid moves.</td></tr>
+    <tr><td class="k">Speed selector</td><td>Playback speed only. It does not change the machine's cutting speed.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="when-the-preview-looks-wrong">When the preview looks wrong</h2>
+<ul>
+  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Cut Selected Graphics</b>, and whether the shapes are on a hidden layer.</li>
+  <li>Open shapes on a Fill layer: the preview explains it. Repair them before running the job.</li>
+  <li>A huge estimate: check the interval, passes and whether a large area is being filled unnecessarily.</li>
+  <li>Travel lines everywhere: turn off <b>Show travel</b> for a cleaner view, or fix the cut order.</li>
+</ul>
+
+<!-- ============================== 9. Run ============================== -->
+<h1 id="run">9. Run a job</h1>
+
+<p class="lead">Running a laser is the part where software mistakes become physical. Work through this checklist every time.</p>
+
+<h2 id="rotary">Rotary work area and alignment guides</h2>
+<figure class="figure-wide">
+  <img src="assets/rotary-workspace.png" alt="EtchRay canvas showing the shrunk rotary work area with dotted centre and quarter guides and the rotary setup fields in the Laser panel">
+  <figcaption><b>Rotary work area.</b> Ticking Rotary opens its quick setup below the checkbox. The canvas shows only the unwrapped workpiece area, with light dotted centre and quarter lines for aligning artwork.</figcaption>
+</figure>
+<p>When <b>Rotary</b> is ticked in the Laser panel, the <b>Rotary work area</b> section appears below it. Set the workpiece <b>diameter</b> or <b>circumference</b> (editing either updates the other automatically), the <b>workpiece height</b> along the rotary axis, the <b>direction</b> (Horizontal or Vertical) and one of the two <b>orientations</b> for that direction: left to right or right to left when horizontal, top to bottom or bottom to top when vertical.</p>
+<p>The canvas always shrinks to this rotary work area: Horizontal shows the workpiece height across and the circumference vertically; Vertical swaps them. Light dotted lines mark the centre (50%) and quarter (25% and 75%) positions on both axes, so images and lettering can be aligned against them. The job, <b>Frame</b> and saved G-code are clipped to the rotary work area, so nothing outside it is burned.</p>
+<p>Use <b>Laser → Rotary Setup</b> (<span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">R</span>) for the rotary type, calibration, controller axis and <b>Rotate once</b> test. Galvos and the LaserPecker 2 do not offer rotary.</p>
+
+<h2 id="before-you-press-start">Before you press Start</h2>
+<ul class="checklist">
+  <li>The correct machine profile is selected and connected.</li>
+  <li>The material is flat, secured and suitable for laser cutting. You know what it is and that it is safe to burn.</li>
+  <li>Focus is set for the material thickness.</li>
+  <li>Air assist and extraction are on, if the material and machine use them.</li>
+  <li>The design is inside the bed and the origin corner matches the machine.</li>
+  <li>Layer modes, speed, power, passes and interval have been checked.</li>
+  <li>Preview shows the expected toolpath and a sensible time.</li>
+  <li>You have framed the job with the laser off and the outline is on the material.</li>
+  <li>The lid/interlocks are closed and everyone nearby knows the laser is about to fire.</li>
+</ul>
+
+<h2 id="frame-and-start">Frame and start</h2>
+<ol>
+  <li>Click <b>Frame</b> in the Laser panel. The head traces the job outline with the laser off (or at low power on supported machines).</li>
+  <li>Adjust the material or origin if the frame is wrong. Frame again.</li>
+  <li>Click <b>Start</b>. Confirm the job when asked.</li>
+  <li>Watch the machine. Use <b>Pause</b> for a short interruption and <b>Stop</b> to cancel. Know where the physical emergency stop is.</li>
+</ol>
+
+<div class="callout warning">
+  <span class="label">Never leave it alone</span>
+  <p>Laser cutting can produce flames, toxic fumes and invisible infrared light. Stay with the machine, keep the lid closed and keep suitable firefighting equipment within reach. If anything looks wrong, stop the job first and investigate afterwards.</p>
+</div>
+
+<h2 id="send-the-design-to-a-farm-instead">Send the design to a farm instead</h2>
+<p>When an EtchRay Farm server is configured in <b>Settings → Farm server</b>, the Laser panel shows <b>Send to Farm…</b> next to <b>Start</b>. The server builds and plans the job for each machine you tick, shows fit, estimate and a preview, and queues it once you confirm. This computer does not need a laser connected; the farm is the machine owner. Continue in Appendix A.</p>
+
+<h2 id="useful-running-options">Useful running options</h2>
+<ul>
+  <li><b>Cut Selected Graphics</b> sends only the selection; leave it off to send the whole design.</li>
+  <li><b>Run in Sections</b> splits a design taller than the bed into bands and moves each band to the top for a pass-through machine.</li>
+  <li><b>Production Queue</b> runs several designs in order, with a number of copies for each.</li>
+  <li><b>Rotary Setup</b> wraps a job around a cylinder on a roller or chuck. It is not available for galvos.</li>
+  <li><b>Remote monitoring</b> (off by default, PIN-protected) shows progress and the camera on a phone and can pause or stop the job.</li>
+</ul>
+
+<!-- ============================== 10. Tools ============================== -->
+<h1 id="tools">10. Tools and extras</h1>
+
+<p class="lead">EtchRay includes production helpers that would otherwise need separate programs. They all add ordinary editable shapes to the design, so you can adjust them before cutting.</p>
+
+<h2 id="makers-and-boxes">Makers and boxes</h2>
+<ul>
+  <li><b>Box Generator</b> makes finger-jointed boxes, open-top boxes, living hinges and other box variants from material thickness and dimensions.</li>
+  <li><b>External Tools → boxes.py</b> opens the public <a href="https://boxes.hackerspace-bamberg.de/">boxes.py</a> generator in your browser. EtchRay is not affiliated with boxes.py; we are fans of their work and take no credit for it. Download the SVG and import it with <b>File → Import</b>.</li>
+  <li><b>Signs &amp; plaques</b>, <b>gears</b>, <b>puzzles</b>, <b>packaging</b>, <b>tuck-end boxes</b> and <b>envelopes</b> are available from the box/maker tools.</li>
+</ul>
+
+<h2 id="art-and-text">Art and text</h2>
+<ul>
+  <li><b>Barcodes:</b> QR codes (with an optional centre clear for a logo) and Code 128.</li>
+  <li><b>Monogram:</b> a large initial between smaller initials, with an optional frame.</li>
+  <li><b>Variable text:</b> <span class="code">{serial}</span>, <span class="code">{serial:0000}</span>, <span class="code">{date}</span>, <span class="code">{time}</span>, <span class="code">{row}</span> and CSV columns such as <span class="code">{Name}</span>. Use it for batches of tags and name plates.</li>
+  <li><b>Text on a curve</b> and <b>Warp</b> bend lettering or artwork into arcs, flags, waves and other shapes.</li>
+</ul>
+
+<h2 id="images-and-tracing">Images and tracing</h2>
+<ul>
+  <li><b>Trace Image</b> turns a bitmap into smooth vector curves or single-stroke centre lines. Choose dark areas or an object on a plain background.</li>
+  <li><b>Photo to Lines</b> redraws a photo as a spiral, waves or stippled dots.</li>
+  <li><b>PixScan</b> places a photo of an object at true size using a printed marker sheet.</li>
+  <li><b>Shadow Box</b> splits a picture into 2–8 stacked plates by brightness.</li>
+  <li><b>Burn Preview</b> dithers pictures on the canvas at the layer's line interval, so you can see what the laser will burn.</li>
+</ul>
+
+<h2 id="shop-tools">Shop tools</h2>
+<ul>
+  <li><b>Stencil bridges</b> keep the middles of letters attached.</li>
+  <li><b>Inlay</b> creates a pocket and a matching insert, with kerf compensation and an optional mirrored insert.</li>
+  <li><b>Rubber stamp</b> mirrors and inverts the design, adds a half-power shoulder and a cut line.</li>
+  <li><b>Contour cut line</b> adds an outline around shapes, text or images for stickers, magnets and badges.</li>
+  <li><b>Rhinestones</b>, <b>Lattice</b>, <b>Knockout</b>, <b>Hatch Fill</b>, <b>Pierce Points</b> and <b>Shadow/3D</b> add production details.</li>
+</ul>
+
+<h2 id="camera-and-placement">Camera and placement</h2>
+<ul>
+  <li>The <b>Camera</b> tab shows a live overlay on the bed.</li>
+  <li>Align it with a four-point target or the built-in alignment target.</li>
+  <li><b>Detect items</b> finds items on the bed and outlines them as slots for <b>Place on Each Slot</b>.</li>
+  <li>Use the camera for jigs, repeated parts and checking placement without burning a test.</li>
+</ul>
+
+<h2 id="remote-monitoring">Remote monitoring</h2>
+<p>Enable <b>Settings → Remote monitoring</b> to watch the job from a phone or another computer on the same network. The page shows the machine, progress, elapsed and remaining time, position and the live camera. It is PIN-protected and off by default. Pause, Resume and Stop are available there; the page beeps and vibrates when a job finishes.</p>
+
+<h2 id="share-to-device">Share to Device</h2>
+<p><b>File → Share to Device…</b> saves the project and opens a QR code for a phone or tablet on the same network. Scanning it downloads the saved project over the local network. Sharing uses a random address, stops after 15 minutes or when the window is closed, and never uploads the file to the internet. If the phone cannot connect, allow EtchRay through the computer's firewall on private networks.</p>
+
+<h2 id="farm-server">Farm server</h2>
+<p><b>Settings → Farm server</b> stores the address and API token of an EtchRay Farm server, used by <b>Send to Farm</b>. Create the token under <b>Account</b> in the farm console. Tick the box if the farm uses HTTPS with a self-signed certificate. The address and token stay on this computer with the app settings.</p>
+
+<h2 id="macros-and-custom-commands">Macros and custom commands</h2>
+<p>Macros are one-click buttons that send your own G-code, for example a laser pointer, an electric stand or a custom air command. Add them to a G-code machine profile. The <b>Console</b> tab sends raw commands and shows the controller's replies.</p>
+
+<h2 id="symmetry">Symmetry</h2>
+<p><b>View → Symmetry</b> repeats new shapes as you draw: mirrored left–right, top–bottom or four ways, or repeated around a centre like a mandala. Set the centre on the bed or on a selected shape.</p>
+
+<h2 id="three-quick-recipes">Three quick recipes</h2>
+<h3>A simple engraved sign</h3>
+<ol>
+  <li>Place a blank or rectangle at the required size, then add text with a font and height. Use EtchRay Single Line for a quick score.</li>
+  <li>Put the outline on a Line layer and the text on a Fill or Fill + Line layer.</li>
+  <li>Set the material, preview, frame and cut.</li>
+</ol>
+<h3>A finger-jointed box</h3>
+<ol>
+  <li>Choose the box type and enter dimensions, material thickness, finger width and kerf.</li>
+  <li>Generate the box and check the finger joints in the preview, then cut.</li>
+</ol>
+<h3>Batch engraving on a jig</h3>
+<ol>
+  <li>Draw slots on a hidden tool layer or let the camera detect the items, then use <b>Mark as Jig Slots</b>.</li>
+  <li>Select the design and choose <b>Place on Each Slot</b>; check the rotation and fit.</li>
+  <li>Preview and frame before starting.</li>
+</ol>
+
+<!-- ============================== 11. Files ============================== -->
+<h1 id="files">11. Files, formats and shortcuts</h1>
+
+<h2 id="saving-and-exporting">Saving and exporting</h2>
+<table class="compact">
+  <thead><tr><th class="k">Command</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td class="k">File → Save / Save As</td><td>EtchRay project <span class="code">.etchray</span>, with images and layer settings saved. Enable <b>Embed fonts used in saved projects</b> in Settings to carry the fonts used by text too.</td></tr>
+    <tr><td class="k">File → Share to Device…</td><td>Shows a QR code to download the saved project to a phone or tablet on the same network.</td></tr>
+    <tr><td class="k">File → Export SVG</td><td>Vector SVG of the design.</td></tr>
+    <tr><td class="k">File → Export DXF</td><td>Polylines in millimetres, one DXF layer per EtchRay layer, in the layer colour.</td></tr>
+    <tr><td class="k">File → Save G-code</td><td>G-code for a G-code machine, using the current layer settings.</td></tr>
+    <tr><td class="k">Devices → Export</td><td>EtchRay device file <span class="code">.erdev</span>: the selected machine, a ticked subset, or the whole device list.</td></tr>
+  </tbody>
+</table>
+
+<div class="callout note">
+  <span class="label">Your work is backed up</span>
+  <p>Autosave runs every minute while there are unsaved changes. Saves are atomic. Closing with unsaved changes asks first, and a crash-recovery file is offered on the next start.</p>
+</div>
+
+<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
+<table class="compact">
+  <thead><tr><th>Action</th><th class="k">Shortcut</th><th>Action</th><th class="k">Shortcut</th></tr></thead>
+  <tbody>
+    <tr><td>New / Open / Save</td><td class="k">Ctrl+N / O / S</td><td>Select tool</td><td class="k">Esc</td></tr>
+    <tr><td>Save as</td><td class="k">Ctrl+Shift+S</td><td>Edit nodes</td><td class="k">N</td></tr>
+    <tr><td>Import</td><td class="k">Ctrl+I</td><td>Line / path</td><td class="k">L</td></tr>
+    <tr><td>Undo / Redo</td><td class="k">Ctrl+Z / Y</td><td>Rectangle</td><td class="k">R</td></tr>
+    <tr><td>Cut / Copy / Paste</td><td class="k">Ctrl+X / C / V</td><td>Ellipse</td><td class="k">E</td></tr>
+    <tr><td>Paste in place</td><td class="k">Ctrl+Shift+V</td><td>Polygon</td><td class="k">P</td></tr>
+    <tr><td>Duplicate</td><td class="k">Ctrl+D</td><td>Star</td><td class="k">S</td></tr>
+    <tr><td>Select all / Invert</td><td class="k">Ctrl+A / Shift+I</td><td>Text</td><td class="k">T</td></tr>
+    <tr><td>Group / Ungroup</td><td class="k">Ctrl+G / Shift+G</td><td>Measure</td><td class="k">M</td></tr>
+    <tr><td>Weld (union)</td><td class="k">Ctrl+W</td><td>Nudge 1&nbsp;mm</td><td class="k">Arrow keys</td></tr>
+    <tr><td>Offset</td><td class="k">Alt+O</td><td>Delete</td><td class="k">Del</td></tr>
+    <tr><td>Preview</td><td class="k">Alt+P</td><td>Zoom to bed</td><td class="k">Ctrl+0</td></tr>
+    <tr><td>Rotary setup</td><td class="k">Ctrl+Shift+R</td><td>Zoom to selection</td><td class="k">Ctrl+2</td></tr>
+  </tbody>
+</table>
+<p class="small">The built-in Help tab and the project README list additional shortcuts and details.</p>
+
+<!-- ============================== 12. Troubleshooting ============================== -->
+<h1 id="troubleshooting">12. Troubleshooting</h1>
+
+<h2 id="the-program-does-not-start">The program does not start</h2>
+<ul>
+  <li>On Windows, check that the zip was fully extracted and that <span class="code">etchray.exe</span> is not still inside the compressed folder.</li>
+  <li>If the window never appears, read <span class="code">crash.log</span> in the app data folder. The path is shown in the error dialog.</li>
+  <li>If the graphics driver cannot start, EtchRay tries OpenGL automatically. To force it, set the environment variable <span class="code">ETCHRAY_RENDERER=gl</span> before launching.</li>
+  <li>Update the graphics driver. EtchRay needs DirectX 12, Vulkan or OpenGL 2 or newer.</li>
+  <li>Note the branch and commit shown in <b>Help → About EtchRay</b> and report them with the problem.</li>
+</ul>
+
+<h2 id="the-machine-is-not-found">The machine is not found</h2>
+<ul>
+  <li>Close the manufacturer's app, LightBurn and any other program that may own the serial port.</li>
+  <li>Check the USB cable and port. Try another cable; charge-only cables do not work.</li>
+  <li>On Linux, add your user to <span class="code">dialout</span> and log out and back in. Check that the port appears under <span class="code">/dev/ttyUSB*</span> or <span class="code">/dev/ttyACM*</span>.</li>
+  <li>On Windows, install the correct USB serial driver (CH340 for many LP2 and clone boards).</li>
+  <li>For Ruida Ethernet, check the controller's IP address and that the PC is on the same subnet.</li>
+  <li>Use <b>Create Manually</b> if automatic detection fails; choose the port yourself.</li>
+</ul>
+
+<h2 id="the-farm-console">The farm console</h2>
+<ul>
+  <li><b>HTTP works but HTTPS shows SSL_ERROR_RX_RECORD_TOO_LONG.</b> HTTPS is being sent to the daemon's plain HTTP port. Open <span class="code">https://host/</span> without <span class="code">:8788</span>; that port never serves TLS.</li>
+  <li><b>Ruida: “UDP port 40200 is in use”.</b> Close LightBurn, RDWorks or another EtchRay on the farm PC. Only one process can receive Ruida replies.</li>
+  <li><b>A GRBL machine is offline with “No such file or directory”.</b> The serial device is not inside the container. Map it with <span class="code">devices:</span> and enter the path the container sees.</li>
+  <li><b>Locked out of the console.</b> Stop the container and run <span class="code">etchrayd --reset-admin &lt;username&gt;</span> with the data volume mounted; it prints a new password.</li>
+  <li><b>Certificate warning.</b> The farm's certificate is self-signed. Accept it once per device, or give the farm a hostname your devices trust.</li>
+</ul>
+
+<h2 id="the-laser-does-not-fire">The laser does not fire</h2>
+<ul>
+  <li>Check the lid/interlock, water chiller, air pressure and the machine's own enable state.</li>
+  <li>For GRBL, set <span class="code">$32=1</span>; otherwise the laser may stay off during moves.</li>
+  <li>For a diode LaserPecker LP2 Plus, powers below about 51% may not mark at all.</li>
+  <li>Check focus and the material. Some materials need several passes at low power rather than one high-power pass.</li>
+  <li>Use the material test pattern instead of guessing.</li>
+</ul>
+
+<h2 id="fills-are-missing-or-wrong">Fills are missing or wrong</h2>
+<ul>
+  <li>A Fill layer with open shapes cannot fill. Look for the red <b>!</b> and use <b>Close Shape</b> or <b>Join</b>.</li>
+  <li>Check that the layer is set to Fill or Fill + Line, not Line.</li>
+  <li>Check the interval and fill spacing. A very small interval takes much longer; a huge interval looks striped.</li>
+  <li>Check the laser spot setting; fill previews use it to draw the real burn width.</li>
+  <li>If a shape has a line inside it, that inner line is treated as a hole. Remove or move the line if it should not stop the fill.</li>
+</ul>
+
+<h2 id="the-job-runs-slower-than-the-settings">The job runs slower than the settings</h2>
+<ul>
+  <li>EtchRay caps speed to the controller's reported maximum. Check the cap shown in the layer editor.</li>
+  <li>The estimate includes acceleration, overscan and travel; a long estimate is not necessarily a bug.</li>
+  <li>Fill jobs are much slower than line jobs. Offset fill can be faster for text and thin outlines.</li>
+</ul>
+
+<h2 id="the-preview-and-the-result-differ">The preview and the result differ</h2>
+<ul>
+  <li>Check the laser spot and layer power/speed; the preview approximates the material, not the final burn.</li>
+  <li>Focus, air assist, material variation and the machine's actual speed all change the result. Cut a test pattern on the same material.</li>
+  <li>Check that the Preview is showing the same job you are sending (selection, layer output, cut selected).</li>
+</ul>
+
+<h2 id="recovering-a-project">Recovering a project</h2>
+<p>If EtchRay closes unexpectedly, start it again. If a recovery file exists, EtchRay offers to restore it. The recovery files are in the app data folder under <span class="code">recovery</span>. Do not delete them before deciding whether the newer work is worth keeping.</p>
+
+<h2 id="reporting-problems">Reporting problems</h2>
+<p>Include the version, the fork, the branch and commit from <b>Help → About EtchRay</b>, the machine/controller, what you expected and what happened, and any message from <span class="code">crash.log</span>. A photo of the material and the Preview screenshot are often useful.</p>
+
+<h2 id="more-quick-checks">More quick checks</h2>
+<ul>
+  <li><b>Imported design looks wrong:</b> check the layer colours, page/artboard size and units. Text in a PDF or bitmap is not imported as editable outlines.</li>
+  <li><b>Job is offset on the material:</b> check the origin corner in the machine profile and frame the job again before starting.</li>
+  <li><b>Homing goes the wrong way:</b> the machine's homing direction and origin are machine settings, not layer settings. Change them only with the manufacturer's values.</li>
+  <li><b>EtchRay feels slow:</b> large image files, Burn Preview and dense fills are expensive. Close the Preview while editing, or simplify traced artwork.</li>
+</ul>
+
+<!-- ============================== 13. Safety ============================== -->
+<h1 id="safety">13. Safety</h1>
+
+<div class="callout warning">
+  <span class="label">This is not optional</span>
+  <p>Laser cutters and engravers can blind you, burn you and set a room on fire. The software cannot make an unsafe machine or material safe. Read the machine manual, follow local rules and use the correct personal protective equipment.</p>
+</div>
+
+<h2 id="before-every-job">Before every job</h2>
+<ul>
+  <li>Know the laser class and the wavelengths your machine emits. Use the eye protection specified for that wavelength; ordinary sunglasses are not laser safety glasses.</li>
+  <li>Keep the lid and interlocks closed while the laser can fire. Never bypass an interlock.</li>
+  <li>Use adequate extraction for the material. Some plastics and coatings release toxic or corrosive fumes; some are not safe to laser at all.</li>
+  <li>Keep a fire extinguisher suitable for electrical and material fires within reach. Know how to use it.</li>
+  <li>Remove loose material, paper, solvents and clutter from the bed and the beam path.</li>
+  <li>Secure the material flat. A warped sheet can hit the head or reflect the beam.</li>
+  <li>Focus correctly. A defocused beam is wider and less predictable, not automatically safer.</li>
+  <li>Set a sensible power for the material and test on scrap.</li>
+  <li>Never leave a job unattended, even a short one. Fires can start in seconds.</li>
+</ul>
+
+<h2 id="materials">Materials</h2>
+<p>Do not cut or engrave PVC, polycarbonate, ABS or any material that releases chlorine or other hazardous fumes unless you have a properly designed extraction system and know it is safe. Avoid coated, glued or composite materials with unknown contents. When in doubt, do not burn it.</p>
+
+<h2 id="electrical-and-mechanical">Electrical and mechanical</h2>
+<ul>
+  <li>Keep liquids away from the machine and its electronics.</li>
+  <li>Do not reach into the machine while it is powered or while the laser can fire.</li>
+  <li>Use the machine's emergency stop if the motion, air, water or extraction fails.</li>
+  <li>Maintain the optics, belts, mirrors and extraction as the manufacturer requires.</li>
+</ul>
+
+<h2 id="if-a-fire-starts">If a fire starts</h2>
+<ol>
+  <li>Stop the job with <b>Stop</b> or the emergency stop.</li>
+  <li>If it is safe, turn off the power; otherwise follow the machine's fire procedure.</li>
+  <li>Use the correct extinguisher. Do not open the lid if that feeds oxygen to the fire.</li>
+  <li>Evacuate and call the emergency services if the fire is not immediately controlled.</li>
+</ul>
+
+<!-- ============================== 14. Licence ============================== -->
+<h1 id="license">14. Licence, credits and source</h1>
+
+<h2 id="etchray">EtchRay</h2>
+<p>EtchRay is free software: you can redistribute it and/or modify it under the terms of the <b>GNU General Public License, version 3 or later</b>. It comes with no warranty, including without the implied warranty of merchantability or fitness for a particular purpose. See <span class="code">LICENSE</span> in the source tree.</p>
+
+<h2 id="this-build">This build</h2>
+<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About EtchRay</b> and in <span class="code">BUILD-INFO.txt</span> in the Windows zip.</p>
+<p>No warranty is offered. If you distribute a modified build, keep the GPL notices, make the corresponding source available, and do not imply that it is the original project.</p>
+
+<figure class="figure-small">
+  <img src="assets/about-dialog.png" alt="The About EtchRay window showing the version, branch, commit and original project link">
+  <figcaption><b>Help → About EtchRay.</b> A build says exactly where it came from. The exact wording depends on the branch and commit it was compiled from.</figcaption>
+</figure>
+
+
+<h2 id="boxes-py">boxes.py</h2>
+<p><b>External Tools → boxes.py</b> opens the public <a href="https://boxes.hackerspace-bamberg.de/">boxes.py</a> site. boxes.py is a separate project by Florian Festi and contributors, licensed GPL-3.0-or-later. EtchRay is not affiliated with boxes.py, bundles none of its code and takes no credit for its work. Import the SVG you generate there with <b>File → Import</b>.</p>
+
+<h2 id="third-party-software">Third-party software</h2>
+<p>EtchRay uses Rust crates from crates.io under their own licences, all compatible with GPL-3.0. The full list and notices are in <span class="code">NOTICE</span> and the dependency metadata. The application icon and the screenshots in this manual are part of the EtchRay project.</p>
+
+<!-- ============================== Appendix ============================== -->
+<h1 id="farm">Appendix A. EtchRay Farm server</h1>
+
+<p class="lead">The farm is the separate server for running several lasers from one always-on computer: it owns the machines, the queues and the jobs, and a browser is its console. The desktop app stays the place where you design. Full setup instructions are in <span class="code">docs/farm-getting-started.md</span> in the source tree.</p>
+
+<h2 id="what-it-is-for">What it is for</h2>
+<ul>
+  <li>One server next to the machines, so a laptop can close or lose Wi-Fi without stopping a cut.</li>
+  <li>Several lasers — GRBL serial (including the GRBL-M3, Smoothieware and Marlin dialects), Ruida over Ethernet or USB, galvo and LaserPecker 2 — with one queue per machine.</li>
+  <li>A browser console on any phone, tablet or computer on the network.</li>
+  <li>Jobs that never start on their own: a queued job waits for a person to press Start.</li>
+</ul>
+
+<h2 id="setting-it-up">Setting it up</h2>
+<ol>
+  <li>Use a Linux PC, mini-PC or VM with Docker on the same wired network as the lasers.</li>
+  <li>Start the preview build:
+    <pre>git clone -b 'feature/#6_docker_web_ui' https://github.com/waltersenekal/EtchRay.git etchray
+cd etchray
+docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</pre>
+  </li>
+  <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
+  <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL and the LaserPecker 2 by the serial path <i>inside the container</i>, and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
+  <li>Create accounts under <b>Users</b>. Admins manage users, machines, access and the audit; users run the machines. Each person can make an API token under <b>Account</b> for the desktop.</li>
+  <li>Under <b>Access</b>, choose HTTP and/or HTTPS and their ports. HTTPS uses a self-signed certificate, so each browser warns once.</li>
+</ol>
+
+<h2 id="using-it-from-the-desktop">Using it from the desktop</h2>
+<ol>
+  <li><b>Settings → Farm server</b>: enter the farm address and an API token; allow the self-signed certificate if needed.</li>
+  <li>In the Laser panel, click <b>Send to Farm…</b> next to <b>Start</b> (or <b>Farm → Send to Farm…</b>).</li>
+  <li>Tick the machines, set the job name, press <b>Plan</b> and review fit, estimate, warnings and the preview.</li>
+  <li>Press <b>Queue</b>. In the console the job waits for someone to load the material and press Start.</li>
+</ol>
+
+<h2 id="the-console">The console</h2>
+<ul>
+  <li><b>Farm</b> — machine cards with state, the current design and a preview. Tick machines for bulk <b>Clear beds</b>, <b>Start next</b> or <b>Stop</b>.</li>
+  <li><b>Machine page</b> — bed view with the live head, jogging, connect/disconnect, the job on the bed, the queue (reorder with ↑/↓) and the history with the time each job actually ran.</li>
+  <li><b>Machines</b> — add, edit, remove and import machines; only while a machine is idle with an empty queue. <b>Start authority</b> can be <span class="code">any</span>, <span class="code">button</span> (the console refuses; a hardware button is expected) or <span class="code">local</span> (reserved for a kiosk; without one it behaves like <span class="code">any</span>).</li>
+  <li><b>Users</b>, <b>Account</b> and <b>Audit</b> — accounts, password changes, API tokens, and the record of who did what from where.</li>
+  <li><b>Access</b> — HTTP/HTTPS switches and ports, with the self-signed certificate.</li>
+</ul>
+
+<div class="callout warning">
+  <span class="label">Preview build</span>
+  <p>The farm is on a test branch. Queues, history and plans are stored in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+</div>
+
+<h1 id="changes">Appendix: recent changes</h1>
+
+<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes include:</p>
+
+<h2 id="added">Added</h2>
+<ul>
+  <li>Machine profiles with fill spot size, interval/overlap fill spacing, GRBL maximum-speed limits and a material library.</li>
+  <li>Preview improvements: zoom and pan, fill-window mode, remembered travel setting, opening at 100% stopped, and a hidden head marker at the start and end.</li>
+  <li>A <b>Close Shape</b> repair for outlines that arrived as separate segments.</li>
+  <li>External Tools → boxes.py, with clear attribution and no bundled boxes.py code.</li>
+  <li>An About window with the version, branch, commit and original project link.</li>
+  <li>This PDF user manual and a project changelog.</li>
+  <li><b>EtchRay Farm server</b> (preview): a Docker-hosted server and browser console that own several machines, with per-machine queues, a human Start gate, bulk actions and job history.</li>
+  <li>Farm drivers for all four controller families: GRBL serial (GRBL-M3, Smoothieware and Marlin dialects), Ruida Ethernet or USB, galvo (BJJCZ) and LaserPecker 2.</li>
+  <li>SQLite persistence for the farm: queues, built jobs, history and plans survive a restart, and an interrupted cut is left for a person to clear instead of being resumed.</li>
+  <li>Accounts with <b>admin</b>/<b>user</b> roles, first-run setup, per-user API tokens, login lockout and an append-only audit trail.</li>
+  <li>HTTP and HTTPS in front of the farm through Caddy, on configurable ports, with a self-signed certificate.</li>
+  <li><b>Send to Farm</b> in the desktop: plan a design on the server (fit, estimate, preview) and queue it on the chosen machines. The farm address and token live in Settings.</li>
+  <li>EtchRay device files are now <span class="code">.erdev</span> (older <span class="code">.bcdev</span> files still open), with <b>Export Selected…</b> for a ticked subset.</li>
+  <li><b>Rotary work area:</b> diameter/circumference quick setup, workpiece height, Horizontal/Vertical direction with two orientations each, a canvas that shrinks to the work area, dotted centre and quarter alignment guides, and a turning cylinder Preview. Jobs and framing are clipped to the rotary area.</li>
+  <li><b>Origin-aware positions:</b> count X and Y from Machine origin, Bottom left or Top left in Settings; rulers, grid snapping, status, edit bar and Move tab follow the choice.</li>
+  <li><b>Embed fonts in projects:</b> optional Settings checkbox stores the font files used by text inside the <span class="code">.etchray</span> file so text stays editable on another PC without installing the font.</li>
+  <li><b>Nested grouping:</b> grouping an existing group inside a larger group keeps the inner group, and ungrouping restores it; Group/Ungroup toolbar icons appear enabled only when applicable.</li>
+  <li><b>Share to Device:</b> save the project and scan a QR code on the same local network to download it.</li>
+  <li>Linux <span class="code">.deb</span> and AppImage packages alongside the portable archive.</li>
+</ul>
+
+<h2 id="changed">Changed</h2>
+<ul>
+  <li>Canvas fills now draw the real toolpaths at the machine spot width instead of a raster approximation, including edge contours.</li>
+  <li>Nested outlines are treated as holes and duplicate outlines count once.</li>
+  <li>Offset fills step inward from the previous ring, avoiding stalls on complex artwork.</li>
+  <li>SVG text uses installed fonts for generic families such as <span class="code">sans-serif</span>, instead of silently dropping text.</li>
+  <li>Imported designs are framed on the canvas; curve flattening matches the Preview's quality more closely.</li>
+  <li>Complex vector and SVG fills are much faster: parallel region conversion, faster union and scan-line generation, and batched canvas fill drawing.</li>
+</ul>
+
+<h2 id="fixed">Fixed</h2>
+<ul>
+  <li>Missing top and bottom edges on mirrored box walls caused by collinear points in egui's miter joins.</li>
+  <li>Offset-fill freezes on dense or nested shapes.</li>
+  <li>SVG labels disappearing when the generic font family pointed at a missing Arial.</li>
+  <li>Preview panning, zoom and travel settings not being remembered.</li>
+</ul>
+
+
+
+
+    <footer class="docs-footer">
+      <p><strong>EtchRay</strong> is free software under the <a href="https://github.com/waltersenekal/EtchRay/blob/main/LICENSE">GNU GPL v3.0 or later</a>, with no warranty. Anyone can use it and contribute; there are no accounts, paid tiers, sponsors or donations.</p>
+      <p>EtchRay is an independent fork of <a href="https://github.com/DnG-Crafts/BurnCraft">BurnCraft</a> by DnG-Crafts and contributors. Original code and copyright remain with them.</p>
+      <p><a href="index.html">Home</a> · <a href="https://github.com/waltersenekal/EtchRay">Source</a> · <a href="https://github.com/waltersenekal/EtchRay/issues">Issues</a> · <a href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">Contributing</a></p>
+    </footer>
+  </main>
+</div>
+<script>
+// Highlight the current chapter in the sidebar and open the menu on narrow screens.
+(function () {
+  const links = [...document.querySelectorAll('.sidebar a[href^="#"]')];
+  const targets = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const update = () => {
+    let current = targets[0];
+    for (const el of targets) {
+      if (el.getBoundingClientRect().top <= 120) current = el;
+    }
+    links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + current?.id));
+  };
+  addEventListener('scroll', update, { passive: true });
+  update();
+  document.querySelectorAll('.sidebar a').forEach(a => a.addEventListener('click', () => document.body.classList.remove('nav-open')));
+})();
+</script>
+</body>
+</html>

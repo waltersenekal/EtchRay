@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EtchRay — laser cutting and engraving software</title>
+<title>EtchRay — free laser cutting and engraving software</title>
 <meta name="description" content="EtchRay is free, open-source software for laser cutters and engravers: design, prepare and run jobs on Ruida, G-code and galvo machines.">
-<meta property="og:title" content="EtchRay — laser cutting and engraving software">
-<meta property="og:description" content="Design, prepare and run jobs on laser cutters and engravers. Free, fast, and written in Rust.">
+<meta property="og:title" content="EtchRay — free laser cutting and engraving software">
+<meta property="og:description" content="Design, prepare and run jobs on laser cutters and engravers. Free and open source, fast, and written in Rust.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://etchray.com/">
 <meta property="og:image" content="https://etchray.com/icon.png">
@@ -16,14 +16,15 @@
 <body>
 
 <header class="site-header">
-  <a class="brand" href="/">
+  <a class="brand" href="index.html">
     <img src="icon.png" alt="" width="36" height="36">
     <span>EtchRay</span>
   </a>
   <nav>
+    <a href="manual.html">Manual</a>
     <a href="#features">Features</a>
     <a href="#download">Download</a>
-    <a href="https://github.com/waltersenekal/EtchRay/releases/latest">Releases</a>
+    <a href="#contribute">Contributing</a>
     <a href="https://github.com/waltersenekal/EtchRay">GitHub</a>
   </nav>
 </header>
@@ -33,53 +34,116 @@
     <img class="hero-icon" src="icon.png" alt="EtchRay icon" width="128" height="128">
     <h1>Laser cutting and engraving,<br>in one window.</h1>
     <p class="lede">
-      Draw or import a design, set cut, fill and image settings by layer, preview the
-      toolpath with a time estimate, then frame and run the job on your machine.
+      Design or import artwork, set cut, fill and image settings by layer, preview the job
+      including rotary work on a turning cylinder, then frame and run it on your machine.
+      Free and open source — no accounts, paid tiers, sponsors or telemetry.
     </p>
     <div class="actions">
       <a class="button primary" href="https://github.com/waltersenekal/EtchRay/releases/latest">Download</a>
+      <a class="button" href="manual.html">Read the manual</a>
       <a class="button" href="https://github.com/waltersenekal/EtchRay">Source code</a>
-      <a class="button" href="https://github.com/waltersenekal/EtchRay/blob/main/docs/manual/EtchRay-User-Manual.pdf">User manual</a>
     </div>
-    <p class="meta">Free and open source · GPL-3.0 · Windows, macOS and Linux · Written in Rust</p>
+    <p class="meta">Free software · GPL-3.0-or-later · Windows, Linux and macOS · Written in Rust</p>
     <p class="notice">
       EtchRay is in early development. Ruida over Ethernet has been run on real hardware;
       other drivers are tested against simulated controllers. Always supervise a running job.
     </p>
+    <div class="hero-shot">
+      <img src="assets/rotary-workspace.png" alt="EtchRay showing a rotary work area with centre and quarter alignment guides, rotary setup fields and a design on layers">
+    </div>
   </section>
 
-  <section id="features" class="features">
-    <h2>Everything in one place</h2>
+  <section id="new">
+    <div class="section-head">
+      <h2>Rotary, origin and fonts</h2>
+      <p>New in this release: a rotary work area you can see, a turning cylinder preview, coordinates counted from the machine’s own origin, and optional font embedding for portable projects.</p>
+    </div>
+    <div class="showcase-grid">
+      <article class="showcase-card">
+        <img src="assets/rotary-workspace.png" alt="Rotary work area on the canvas with centre and quarter guides">
+        <div>
+          <h3>Rotary work area</h3>
+          <p>Set workpiece diameter or circumference, height, direction and orientation. The canvas shrinks to the unwrapped workpiece with dotted centre and quarter guides for alignment.</p>
+        </div>
+      </article>
+      <article class="showcase-card">
+        <img src="assets/rotary-preview.png" alt="Preview of a design wrapped around a turning cylinder">
+        <div>
+          <h3>Turning cylinder preview</h3>
+          <p>Preview the job wrapped around a cylinder that turns with playback. Left-drag turns it, right-drag moves the view, and jobs are clipped to the rotary area.</p>
+        </div>
+      </article>
+      <article class="showcase-card">
+        <img src="assets/settings-origin-fonts.png" alt="Settings with machine origin coordinates and embedded fonts options">
+        <div>
+          <h3>Machine origin &amp; embedded fonts</h3>
+          <p>Positions match the machine’s origin corner across rulers, grid, edit bar and movement controls. Optionally embed the fonts used by text inside projects so they stay editable on other PCs.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>Positions that match your machine</h2>
+      <p class="lede" style="margin-left:0;text-align:left;">
+        Choose <strong>Machine origin</strong>, <strong>Bottom left</strong> or <strong>Top left</strong> in Settings.
+        EtchRay uses the same corner in the status bar, rulers, grid snapping, edit bar and Move tab.
+      </p>
+      <ul>
+        <li><strong>Top-right origin:</strong> (0,0) is the top-right corner; X counts left and Y counts down.</li>
+        <li><strong>Bottom-left origin:</strong> (0,0) is the bottom-left corner; X counts right and Y counts up.</li>
+        <li><strong>Machine origin</strong> follows the selected machine profile automatically.</li>
+      </ul>
+      <div class="actions" style="justify-content:flex-start;">
+        <a class="button" href="manual.html#origin">Read about origin</a>
+        <a class="button" href="manual.html#rotary">Read about rotary</a>
+      </div>
+    </div>
+    <img src="assets/rotary-workspace.png" alt="EtchRay canvas showing a rotary work area and alignment guides">
+  </section>
+
+  <section id="features">
+    <div class="section-head">
+      <h2>Everything in one place</h2>
+      <p>A complete desktop workflow for laser cutters and engravers.</p>
+    </div>
     <div class="grid">
       <article>
         <h3>Design and arrange</h3>
-        <p>Shapes, paths, node editing, text in any installed font, booleans, offsets,
-           arrays, nesting, barcodes and QR codes, and image tracing.</p>
+        <p>Shapes, paths, node editing, text, booleans, offsets, arrays, nesting, barcodes, QR codes, image tracing, live effects and parametric constraints.</p>
       </article>
       <article>
         <h3>Bring your work</h3>
-        <p>Open LightBurn projects and device profiles, RDWorks projects, LaserPecker
-           Design Space files, plus SVG, DXF, PDF, AI, EPS and EMF.</p>
+        <p>Open LightBurn projects and device profiles, RDWorks projects, LaserPecker Design Space files, plus SVG, DXF, PDF, AI, EPS and EMF.</p>
       </article>
       <article>
-        <h3>Preview before you cut</h3>
-        <p>Simulate the job with a time estimate and playback controls, and run design
-           checks that find broken outlines, duplicates and shapes off the bed.</p>
+        <h3>Preview and simulate</h3>
+        <p>See every burn, overscan and travel move with a time estimate, playback and realistic materials. Rotary jobs preview on a turning cylinder.</p>
       </article>
       <article>
-        <h3>Layers that make sense</h3>
-        <p>Cut, fill, line and picture layers with speed, power, passes, interval and
-           kerf, saved with the project.</p>
+        <h3>Layers and materials</h3>
+        <p>Cut, fill, line and image layers with speed, power, passes, interval, kerf, tabs and lead-ins, saved in a material library.</p>
       </article>
       <article>
-        <h3>Camera overlay</h3>
-        <p>Line up designs on the material using a webcam over the bed, and batch
-           engrave on jigs by marking slots.</p>
+        <h3>Camera and jigs</h3>
+        <p>Line up designs on the material with a webcam overlay, detect items on the bed, and batch engrave on marked jig slots.</p>
       </article>
       <article>
-        <h3>Know your machine</h3>
-        <p>Test patterns for speed and power, rotary setup by chuck circumference, and
-           a work area read straight from GRBL.</p>
+        <h3>Many machines</h3>
+        <p>Ruida, GRBL/Marlin/Smoothieware/custom G-code, BJJCZ galvo and LaserPecker 2, with machine profiles, device import/export and GRBL machine settings.</p>
+      </article>
+      <article>
+        <h3>Make and produce</h3>
+        <p>Boxes, gears, puzzles, packaging, signs, inlays, stencils, rubber stamps, rhinestones, lattice, shadow boxes and production queues.</p>
+      </article>
+      <article>
+        <h3>Share and manage</h3>
+        <p>Variable text, remote monitoring from a phone, Share to Device by QR code, embedded project fonts and the optional EtchRay Farm server.</p>
+      </article>
+      <article>
+        <h3>Fast and portable</h3>
+        <p>A single native executable with no runtime to install. Windows zip, Linux tar.gz, .deb and AppImage packages, and a macOS app built from source.</p>
       </article>
     </div>
   </section>
@@ -89,22 +153,39 @@
     <p>
       <strong>Ruida</strong> DSP controllers (most CO₂ lasers, over Ethernet or USB),
       <strong>G-code</strong> machines (GRBL, Marlin, Smoothieware, and diode lasers such as
-      the LaserPecker LP2 Plus), and <strong>galvo</strong> fiber, UV and CO₂ markers.
+      the LaserPecker LP2 Plus), and <strong>galvo</strong> fibre, UV and CO₂ markers.
     </p>
   </section>
 
   <section id="download" class="download">
-    <h2>Download</h2>
-    <p>Builds are published on the releases page:</p>
+    <div class="section-head">
+      <h2>Download</h2>
+      <p>Builds are published on the GitHub releases page. The source is available under the GPL.</p>
+    </div>
     <ul class="downloads">
-      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Windows (64-bit zip)</a></li>
-      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Linux (x86_64 tar.gz)</a></li>
-      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">macOS (universal app)</a></li>
+      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Windows 64-bit</a><span>Portable <code>.zip</code>; unsigned, so SmartScreen may ask once.</span></li>
+      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Linux</a><span>Portable <code>.tar.gz</code>, Debian/Ubuntu <code>.deb</code>, or <code>.AppImage</code>.</span></li>
+      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">macOS</a><span>Build from source with <code>scripts/macos-app.sh</code>.</span></li>
+      <li><a href="manual.html">Documentation</a><span>Online manual with navigation, or the illustrated PDF.</span></li>
     </ul>
-    <p class="meta">
-      The builds are unsigned, so Windows SmartScreen may warn on first run.
-      Each release includes the illustrated PDF manual and build information.
-    </p>
+    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/waltersenekal/EtchRay/releases/latest">Go to releases</a>
+      <a class="button" href="manual.html">Open the manual</a>
+    </div>
+  </section>
+
+  <section id="contribute" class="contrib">
+    <div class="section-head">
+      <h2>Free software for everyone</h2>
+      <p>EtchRay is GPL-3.0-or-later. It is free to use, study, modify and share. There are no accounts, paid tiers, advertising, sponsors or donation requests.</p>
+    </div>
+    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">How to contribute</a>
+      <a class="button" href="https://github.com/waltersenekal/EtchRay/issues">Issues &amp; ideas</a>
+      <a class="button" href="https://github.com/waltersenekal/EtchRay">Source code</a>
+    </div>
   </section>
 </main>
 
@@ -121,8 +202,10 @@
     remain with them.
   </p>
   <p class="links">
+    <a href="manual.html">Manual</a> ·
     <a href="https://github.com/waltersenekal/EtchRay">Code</a> ·
     <a href="https://github.com/waltersenekal/EtchRay/issues">Issues</a> ·
+    <a href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">Contributing</a> ·
     <a href="https://github.com/waltersenekal/EtchRay/blob/main/PRIVACY.md">Privacy</a>
   </p>
 </footer>

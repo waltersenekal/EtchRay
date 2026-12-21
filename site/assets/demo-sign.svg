@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EtchRay demonstration sign — A5 landscape, 210 x 148 mm.
+
+  Colours are layers in EtchRay:
+    #e53935  cut     — outer shape and four mounting holes (0.3 mm)
+    #111111  engrave — wordmark, tagline, URL and the bracket motif
+    #2fc4ff  line    — kerf lines from the icon
+    #e75fd8  fill    — the beam spark
+
+  The bracket, kerf and spark geometry is the app icon motif, scaled to 60 mm wide.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="148mm" viewBox="0 0 210 148">
+
+  <!-- Cut: outer shape and mounting holes -->
+  <g fill="none" stroke="#e53935" stroke-width="0.3">
+    <rect x="6" y="6" width="198" height="136" rx="8"/>
+    <circle cx="18" cy="18" r="2.4"/>
+    <circle cx="192" cy="18" r="2.4"/>
+    <circle cx="18" cy="130" r="2.4"/>
+    <circle cx="192" cy="130" r="2.4"/>
+  </g>
+
+  <!-- Engrave: icon motif, brackets only -->
+  <g transform="translate(39.732,-16.307) scale(0.126)" fill="none"
+     stroke="#111111" stroke-width="3.2" stroke-linecap="butt" stroke-linejoin="miter">
+    <path d="M756 277 H390 L362 378"/>
+    <path d="M714 322 H422 L408 376"/>
+    <path d="M664 366 H460 L450 388"/>
+    <path d="M320 574 L280 712 H590"/>
+    <path d="M356 596 L340 665 H632"/>
+    <path d="M400 592 L394 620 H668"/>
+  </g>
+
+  <!-- Line: kerf lines from the icon -->
+  <g transform="translate(39.732,-16.307) scale(0.126)" fill="none"
+     stroke="#2fc4ff" stroke-width="3.2" stroke-linecap="butt">
+    <path d="M497 441 H640"/>
+    <path d="M420 481 H602"/>
+    <path d="M456 517 H570"/>
+  </g>
+
+  <!-- Fill: beam spark -->
+  <g transform="translate(39.732,-16.307) scale(0.126)">
+    <polygon fill="#e75fd8" points="236,488 330,468 296,445 362,462 318,400 386,452 392,378 416,462 410,490 414,508 376,586 392,522 318,552 360,512 298,516 345,500"/>
+  </g>
+
+  <!-- Engrave: wordmark and details -->
+  <g fill="#111111" font-family="DejaVu Sans" text-anchor="middle">
+    <text x="105" y="99" font-size="26" font-weight="bold">EtchRay</text>
+    <text x="105" y="112" font-size="7" letter-spacing="1.8">LASER CUT &amp; ENGRAVED</text>
+    <text x="105" y="122" font-size="6.5" letter-spacing="1.2">etchray.com</text>
+  </g>
+
+  <!-- Line: kerf rule under the details -->
+  <path d="M75 126 H135" fill="none" stroke="#2fc4ff" stroke-width="0.3" stroke-linecap="round"/>
+
+</svg>

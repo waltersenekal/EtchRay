@@ -8,6 +8,45 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Rotary work area and cylinder preview:** ticking **Rotary** opens quick settings for workpiece
+  diameter or circumference (auto-updating), workpiece height, direction (Horizontal/Vertical) and
+  two orientations per direction. The canvas always shrinks to the rotary work area with dotted
+  centre and 25/75% alignment guides. Preview shows the job on a turning cylinder (left-drag turns
+  it, right-drag pans) and jobs, framing and G-code export are clipped to the rotary work area.
+- **Positions count from the machine origin:** Settings offers Machine origin, Bottom left or Top
+  left. Status bar, rulers, grid snapping, edit bar, Move tab and origin marker follow the chosen
+  corner. Existing `y_up` preferences migrate automatically.
+- **Embed fonts in saved projects:** optional Settings checkbox stores the font files used by text
+  shapes inside the `.etchray` file. Opening a project loads them into EtchRay's memory only;
+  nothing is installed system-wide. Standard TrueType/OpenType fonts work on Windows, Linux and
+  macOS.
+- **Nested groups:** grouping an existing group inside another keeps the earlier grouping, so
+  ungrouping the outer combination restores the inner groups. Group and Ungroup toolbar icons stay
+  visible and light up when applicable; they use refreshed artwork.
+- **Share to Device:** save a project and show a QR code to download it to a phone or tablet on the
+  same network for 15 minutes.
+- **Linux packages:** `.deb` and AppImage builds alongside the portable Linux archive, with desktop
+  entry, icons and documentation.
+- **Updated documentation and website:** new screenshots for rotary, preview and settings; README
+  notes for rotary, origin and embedded fonts; a navigable online user manual at etchray.com.
+
+### Changed
+
+- **Faster complex vector and SVG fills:** parallel region conversion with rayon, a single
+  even-odd overlay for multi-subpath shapes, unary unions, a quicker nesting test, active-edge
+  scan lines and batched canvas fill drawing. Dense designs now preview and edit smoothly.
+- README and user manual are updated for the new rotary, origin, font-embedding and packaging
+  features.
+
+### Fixed
+
+- Grouping a group inside another no longer discards the inner group when the outer group is
+  ungrouped.
+
 ## [0.3.0] — 2026-12-05
 
 ### Added

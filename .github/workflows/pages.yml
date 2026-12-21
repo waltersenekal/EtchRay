@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "docs/manual/**"
+      - "scripts/build-site-manual.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,6 +28,9 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+
+      - name: Build the online manual
+        run: python3 scripts/build-site-manual.py
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

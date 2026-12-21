@@ -5,7 +5,7 @@
 <h1 align="center">EtchRay</h1>
 
 <p align="center">
-  <b>Design, prepare and run jobs on laser cutters and engravers. Free, fast, and written in Rust.</b>
+  <b>Design, prepare and run jobs on laser cutters and engravers.<br>Free and open source, fast, and written in Rust.</b>
 </p>
 
 <p align="center">
@@ -16,12 +16,15 @@
 </p>
 
 <p align="center">
-  <a href="https://etchray.com">etchray.com</a> · <a href="https://code.etchray.com">code.etchray.com</a>
+  <a href="https://etchray.com">Website</a> ·
+  <a href="https://etchray.com/manual.html">Online manual</a> ·
+  <a href="https://github.com/waltersenekal/EtchRay">Source code</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 ![EtchRay: a design on four colour layers, the layer list, and the Art tab's shape library](assets/screenshots/main-window.png)
 
-EtchRay is a desktop app for laser cutters and engravers. It covers the whole workflow in one window: draw or import a design, assign cut, fill and image settings by layer, preview the toolpath with a time estimate, then frame and run the job on the machine.
+EtchRay is a desktop app for laser cutters and engravers. It covers the whole workflow in one window: draw or import a design, assign cut, fill and image settings by layer, preview the toolpath with a time estimate, then frame and run the job on the machine. It is free software under the GPL, with no accounts, paid tiers, telemetry or advertising, and anyone is welcome to use it and contribute to it.
 
 It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL, Marlin, Smoothieware, plus diode lasers like the LaserPecker LP2 Plus) and **galvo** fiber/UV/CO2 markers. It also opens **LightBurn** project files and device profiles, **RDWorks** projects and **LaserPecker Design Space** projects, so you can bring your existing work with you.
 
@@ -29,7 +32,7 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 > EtchRay is in early development. Ruida over Ethernet has been run on real hardware (RDC6445G). The other drivers are tested against simulated controllers only. Lasers are dangerous: always supervise a running job, keep the lid closed, and keep a fire extinguisher nearby. See [Safety](#safety).
 
 > [!TIP]
-> **New to EtchRay?** The [Help guide](../../wiki) explains every feature step by step, from adding your laser to running your first job.
+> **New to EtchRay?** Read the [online user manual](https://etchray.com/manual.html) or the [PDF manual](docs/manual/EtchRay-User-Manual.pdf) for a step-by-step walkthrough, from adding your laser to running your first job.
 
 > [!NOTE]
 > **Lineage:** EtchRay began as a fork of [BurnCraft](https://github.com/DnG-Crafts/BurnCraft) by DnG-Crafts and continues as an independent project. The original code and copyright remain with its authors under the GPL-3.0; see [NOTICE](NOTICE).
@@ -42,6 +45,7 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 - [Supported lasers](#supported-lasers)
 - [Features](#features)
 - [Help](#help)
+- [Origin and coordinates](#origin-and-coordinates)
 - [Getting started](#getting-started)
 - [Connecting your laser](#connecting-your-laser)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -51,6 +55,38 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 - [Safety](#safety)
 - [Acknowledgements](#acknowledgements)
 - [License](#license)
+
+---
+
+## New in this release
+
+### Rotary work area and cylinder preview
+
+Rotary jobs now have a real work area on the canvas and a cylinder in Preview. Tick **Rotary** in the Laser panel to set the workpiece diameter or circumference (they update each other), work area height, direction and orientation. The canvas shrinks to the unwrapped workpiece with dotted centre and quarter guides for alignment. Preview displays the burn on a cylinder that turns with playback; left-drag turns it, right-drag moves the view. Jobs, framing and G-code are clipped to the rotary work area so nothing outside it is burned.
+
+<p align="center">
+  <img src="assets/screenshots/rotary-workspace.png" alt="Rotary work area on the canvas with centre and quarter alignment guides and the rotary quick settings in the Laser panel" width="49%">
+  <img src="assets/screenshots/rotary-preview.png" alt="Rotary Preview showing the design on a turning cylinder" width="49%">
+</p>
+
+### Positions count from the machine origin
+
+Choose **Settings → Count X and Y from → Machine origin** (the default), **Bottom left** or **Top left**. The status bar, rulers, edit bar, grid snapping and Move tab all follow the same corner, so the numbers in EtchRay match the machine's own coordinates. With a top-right origin, `(0, 0)` is the top-right corner, X counts left and Y counts down.
+
+### Embed fonts in projects
+
+Text already keeps its rendered outline, so it displays and cuts without the font installed. Enable **Settings → Fonts → Embed fonts used in saved projects** to also carry the font files used by editable text inside the `.etchray` file. They load into EtchRay's memory only — nothing is installed system-wide — and standard TrueType/OpenType fonts work across Windows, Linux and macOS.
+
+<p align="center">
+  <img src="assets/screenshots/settings-origin-fonts.png" alt="EtchRay Settings showing Count X and Y from Machine origin and Embed fonts used in saved projects" width="70%">
+</p>
+
+### More new features
+
+- **Nested groups:** grouping an existing group inside a larger group keeps the inner group; ungrouping the outer combination restores it. Group/Ungroup icons in the icon bar stay visible and light up when they apply.
+- **Share to Device:** save the project and scan a QR code on the same local network to download it to a phone or tablet.
+- **Faster complex artwork:** SVG and vector fills use parallel geometry operations and batched canvas drawing, so dense designs preview and edit smoothly.
+- **Linux packages:** `.deb` and AppImage packages are built alongside the portable Linux archive.
 
 ---
 
@@ -64,15 +100,16 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 - **Opens LightBurn files:** `.lbrn2` / `.lbrn` projects open with their layers, shapes, groups, images and editable text.
 - **Opens RDWorks files:** `.rld` projects saved by RDWorks V8 open with their layers (colour, mode, speed, power, output), lines and curves, text, pictures and groups.
 - **Opens LaserPecker Design Space files:** `.lp2` projects open with their shapes, text, pictures and groups on Fill, Picture, Line and Cut layers, with each layer's depth, power, passes and resolution.
-- **Accurate preview:** see every burn, overscan and travel move with a scrubber and a time estimate before you fire the laser, or play the job as a simulation.
+- **Accurate preview:** see every burn, overscan and travel move with a scrubber and a time estimate before you fire the laser, or play the job as a simulation. With rotary enabled, Preview shows the job on a turning cylinder instead of a flat bed.
 - **Check Design:** finds broken outlines, duplicates, shared edges, tiny leftovers and shapes off the bed before a job, with one-click fixes. Each broken outline is reported on its own — an open line, a gap, or lines that meet end to end but were never joined — with the exact spot to zoom to and a safe **Join** or **Close** repair. Double-click a problem (in the check window, or the warning in the status bar) to jump to it and again to step through the rest.
 - **Variable text:** serial numbers, dates and CSV merge for batches of tags, labels and name plates.
 - **Camera overlay:** line up designs on the material using a webcam over the bed.
 - **Box generator:** finger-jointed boxes and living hinges, sized by inside or outside dimensions, with kerf compensation.
 - **External tools:** **External Tools → boxes.py** opens the public [boxes.py](https://boxes.hackerspace-bamberg.de/) box generator in your browser. EtchRay is not affiliated with boxes.py — we just love what they made and take no credit for their work.
-- **Rotary support:** engrave around tumblers, glasses and other cylinders with a roller or chuck.
+- **Rotary support:** engrave around tumblers, glasses and other cylinders with a roller or chuck. Set diameter/circumference, workpiece height, direction and orientation; see the work area on the canvas with centre/quarter guides and preview it on a turning cylinder; jobs are clipped to the rotary area.
 - **Remote monitoring:** watch progress, time left and the camera from your phone, and pause or stop the job.
 - **Share to Device:** save the project and scan a QR code to download it to a phone or tablet on the same network.
+- **Portable text:** text stores its outline, and fonts used by text can optionally be embedded in the project for editing on other computers.
 - **Fast and self-contained:** a single native executable with no runtime to install.
 
 ## Supported lasers
@@ -132,7 +169,8 @@ If you run EtchRay on any of the untested controllers, a report of how it went (
   - Constraints show on the canvas as blue dimensions (View → Show Constraints).
 - **Path tools:** weld/union, subtract, intersect, offset inward or outward, break apart, auto-join, close paths, reverse direction, delete duplicates, convert to path. Select open shapes, select the current layer, or invert the selection.
 - **Text:**
-  - Any installed font, with bold, italic and multi-line text.
+  - Any installed font, with bold, italic and multi-line text. Text stores its rendered outline, so it displays and cuts correctly even without the font installed.
+  - **Embed fonts in projects** (Settings → Fonts): optionally carry the font files used by text inside the `.etchray` file so text stays editable on Windows, Linux or macOS without installing the font. Fonts are loaded into EtchRay's memory only; only embed fonts whose licence allows redistribution.
   - Left/centre/right alignment, letter and line spacing, upper case.
   - Weld overlapping letters into one outline for script fonts.
   - Pair kerning (widen or tighten the gap between any two letters), a grid of every character the font has, and splitting text into one editable text per letter.
@@ -173,6 +211,18 @@ If you run EtchRay on any of the untested controllers, a report of how it went (
   - A browsable, searchable folder of your own SVG, DXF, LightBurn and image files, with previews.
 - **Editing:** cut, copy, paste at the cursor, paste in place, duplicate, group/ungroup, and full undo/redo with a clickable history list.
 
+### Origin and coordinates
+
+<a id="origin-and-coordinates"></a>
+
+Positions are counted from the selected machine's **origin corner**, so the numbers in EtchRay match the machine's own coordinate system.
+
+- **Settings → Count X and Y from** offers **Machine origin** (default), **Bottom left** and **Top left**.
+- **Machine origin** follows the Origin corner in the selected machine's profile in **Devices**. A top-right origin (common on Ruida CO₂ machines) puts `(0, 0)` at the top-right corner: X counts left and Y counts down. A bottom-left origin puts `(0, 0)` at the bottom-left: X counts right and Y counts up.
+- The cursor readout, rulers, grid, grid snapping, edit bar, selection origin marker and Move tab all use the same corner.
+- Choosing Bottom left or Top left overrides the machine corner when you want fixed screen coordinates.
+- The old Y-up setting is migrated automatically: explicit Top left stays Top left, and the default follows the machine origin.
+
 ### Layers and cut settings
 
 - **Up to 255 colour layers.** Dimensions, jig slots and detected items go on hidden tool layers that are never sent to the laser, even in imported projects.
@@ -192,6 +242,7 @@ If you run EtchRay on any of the untested controllers, a report of how it went (
 ### Preview and running jobs
 
 - **Preview** (Alt+P): every burn, overscan and travel move drawn on the bed, with a progress scrubber and an estimated job time. **Play** simulates the job at 1× to 100× speed, showing the head, elapsed time and what it's doing. Scroll to zoom, drag to move around, and double-click (or **Fit view**) to show the whole job; tick **Fill window** to make the preview cover the whole EtchRay window.
+- **Rotary preview:** with Rotary enabled, the job is shown wrapped around a cylinder that turns with playback and scrubbing. Left-drag turns the cylinder, right-drag pans the view, wheel zooms. Only the rotary work area is previewed. Works in Lines and Realistic modes.
 - **Show Cut Order** (View menu): each cut numbered on the design in the order it runs, with its start point, an arrow for its direction and the moves between cuts. The **Cut start** tool sets where a shape's cut starts (click its outline) and which way it runs (Shift+click).
 - **Realistic preview:** the job burned into birch plywood, walnut, slate, black anodised or acrylic, clear acrylic, leather or cardboard. Darkness follows each layer's power, speed and passes.
 - **Frame** the job's outline with the laser off. On machines that support it, you can also frame with the laser on at very low power. Galvos frame with the red pointer.
@@ -203,11 +254,14 @@ If you run EtchRay on any of the untested controllers, a report of how it went (
 - **Production queue**: several designs, each with a number of copies, burned one after another.
 - **Machine Settings** (GRBL): read the controller's `$$` settings with descriptions, edit them, write back only what changed, and export or import them as a file.
 - **Macros:** one-click buttons that send your own G-code, for example LaserPecker's red-dot and electric-stand commands.
-- **Rotary** (Laser → Rotary Setup, Ctrl+Shift+R):
+- **Rotary** (Laser panel checkbox; detailed setup in Laser → Rotary Setup, Ctrl+Shift+R):
+  - Check **Rotary** to open the quick **Rotary work area** section: workpiece diameter or circumference (auto-updating), workpiece height, direction (Horizontal/Vertical) and two orientations per direction (Left to right/Right to left, Top to bottom/Bottom to top).
+  - The canvas always shrinks to the rotary work area: Horizontal shows workpiece height across and circumference vertically; Vertical swaps them. Light dotted centre and quarter lines help align images and text.
+  - **Preview** shows a turning cylinder with the burned result; left-drag turns it, right-drag moves the view. Jobs, framing and saved G-code are clipped to the work area so nothing outside is burned.
   - Roller or chuck rotaries that replace the Y axis; jobs and framing are scaled so the design wraps the object at true size.
   - A-axis output for 4-axis GRBL boards, or Z-axis output for rotaries wired to the controller's Z stepper (common for chucks on diode lasers).
   - "Rotate once" for calibration, plus a warning when a design is taller than the object's circumference.
-  - Not available for galvos yet.
+  - Not available for galvos or the LaserPecker 2 yet.
 - **Remote monitoring** (Settings → Remote monitoring): a page for any phone or computer on your network.
   - Shows the machine, job progress, elapsed and remaining time, position and the live camera.
   - Pause, Resume and Stop buttons.
@@ -260,17 +314,15 @@ You can also drag files onto the window to import them.
 
 ## Help
 
-- **[User manual (PDF)](docs/manual/EtchRay-User-Manual.pdf)** — the full illustrated guide, included with the Windows zip and the macOS app.
+- **[Online user manual](https://etchray.com/manual.html)** — browsable guide with every chapter and feature, including rotary, origin and fonts.
+- **[User manual (PDF)](docs/manual/EtchRay-User-Manual.pdf)** — the same illustrated guide for offline reading, included with the Windows zip and the macOS app.
 - **[Changelog](CHANGELOG.md)** — what changed in each version.
-- The [EtchRay wiki](../../wiki) has additional articles:
-  - [Getting Started](../../wiki/Getting-Started): install, add your laser and run a first job
-  - [The Workspace](../../wiki/The-Workspace): every menu, tool and panel
-  - [Layers and Cut Settings](../../wiki/Layers-and-Cut-Settings) and [Running Jobs](../../wiki/Running-Jobs)
-  - [Keyboard Shortcuts](../../wiki/Keyboard-Shortcuts) and [Troubleshooting and FAQ](../../wiki/Troubleshooting-and-FAQ)
+- **[Contributing](CONTRIBUTING.md)** — branch workflow, coding expectations and how to send changes.
+- **[Issues](https://github.com/waltersenekal/EtchRay/issues)** — bug reports and feature requests.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](../../releases/latest). macOS is temporarily built from source with `scripts/macos-app.sh`; the source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb` and an AppImage. macOS is temporarily built from source with `scripts/macos-app.sh`; the source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 ### Requirements
 
@@ -314,6 +366,16 @@ sh scripts/windows-zip.sh
 On Linux or macOS it cross-compiles with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which needs clang and downloads the Microsoft C runtime and Windows SDK on the first run; on Windows it uses a normal `cargo build`. The zip ends up in `dist/EtchRay-<version>-windows-x86_64.zip`, with `etchray.exe`, the README, licence and build information.
 
 The zip is unsigned, so Windows SmartScreen may warn on first run.
+
+**Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb` or AppImage:
+
+```bash
+python3 scripts/package.py --platform linux --version "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" --binary target/release/etchray
+sh scripts/linux-deb.sh
+sh scripts/linux-appimage.sh
+```
+
+The `.deb` installs `etchray` with its desktop entry, icons and documentation; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
 
 EtchRay has no telemetry and does not contact a EtchRay server. It uses the network only for a laser controller the user configures (for example Ruida over Ethernet) and for the optional remote-monitoring page on the local network. See [PRIVACY.md](PRIVACY.md) for the details.
 
@@ -399,7 +461,7 @@ The LP2 doesn't speak G-code, so it has its own controller type instead of a dev
 
 ## Keyboard shortcuts
 
-The most used shortcuts are below; see [Keyboard Shortcuts](../../wiki/Keyboard-Shortcuts) in the wiki for the full list.
+The most used shortcuts are below; the full list is in the [online manual](https://etchray.com/manual.html#files).
 
 | Action | Shortcut |  | Action | Shortcut |
 |---|---|---|---|---|
@@ -424,17 +486,18 @@ EtchRay is a Cargo workspace. Everything except the app itself is a standalone l
 
 | Crate | Purpose |
 |---|---|
-| [`bc-geom`](crates/bc-geom) | Geometry on top of `kurbo`: outlines, flattening, hit testing, booleans and offsets (via `geo`), node editing, fillets |
-| [`bc-doc`](crates/bc-doc) | Document model: shapes, layers, groups, undo history, project files, editing operations, nesting, variable text, and finding or repairing outlines that won't close |
-| [`bc-raster`](crates/bc-raster) | Image decoding, adjustments, resampling, dithering, tracing |
-| [`bc-io`](crates/bc-io) | LightBurn / RDWorks / LaserPecker / SVG / DXF / image import, `.lbdev` device files, SVG export, fonts and text outlines, barcodes, CSV |
-| [`bc-job`](crates/bc-job) | Job builder: kerf, tabs, lead-ins, ordering, fills, overscan, image rasterising, grayscale, time estimates |
-| [`bc-ruida`](crates/bc-ruida) | Ruida driver: per-model byte scrambling, job encoding, UDP and USB links, machine control |
-| [`bc-grbl`](crates/bc-grbl) | G-code driver: generation for each dialect, response parsing, streaming, machine control |
-| [`bc-galvo`](crates/bc-galvo) | Galvo (BJJCZ/LMC) driver: command lists, job encoding, USB, machine control |
-| [`bc-lp2`](crates/bc-lp2) | LaserPecker 2 driver: framing, job files (G-code and bitmap), upload, preview, status |
-| [`bc-camera`](crates/bc-camera) | Webcam capture and perspective alignment |
+| [`er-geom`](crates/er-geom) | Geometry on top of `kurbo`: outlines, flattening, hit testing, booleans and offsets (via `geo`), node editing, fillets |
+| [`er-doc`](crates/er-doc) | Document model: shapes, layers, groups, undo history, project files, editing operations, nesting, variable text, and finding or repairing outlines that won't close |
+| [`er-raster`](crates/er-raster) | Image decoding, adjustments, resampling, dithering, tracing |
+| [`er-io`](crates/er-io) | LightBurn / RDWorks / LaserPecker / SVG / DXF / image import, `.lbdev` device files, SVG export, fonts and text outlines, barcodes, CSV |
+| [`er-job`](crates/er-job) | Job builder: kerf, tabs, lead-ins, ordering, fills, overscan, image rasterising, grayscale, time estimates |
+| [`er-ruida`](crates/er-ruida) | Ruida driver: per-model byte scrambling, job encoding, UDP and USB links, machine control |
+| [`er-grbl`](crates/er-grbl) | G-code driver: generation for each dialect, response parsing, streaming, machine control |
+| [`er-galvo`](crates/er-galvo) | Galvo (BJJCZ/LMC) driver: command lists, job encoding, USB, machine control |
+| [`er-lp2`](crates/er-lp2) | LaserPecker 2 driver: framing, job files (G-code and bitmap), upload, preview, status |
+| [`er-camera`](crates/er-camera) | Webcam capture and perspective alignment |
 | [`etchray`](crates/etchray) | The desktop app (egui / eframe) |
+| [`etchrayd`](crates/etchrayd) | EtchRay Farm server and browser console backend |
 
 ## Development
 
@@ -449,12 +512,12 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_0`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_1`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_0`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_1`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux, and publishes the GitHub release with
 the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
 release-branch pull request beforehand, so no automation commits to `main`. macOS is temporarily
@@ -476,6 +539,7 @@ settings it needs.
 - [ ] Print-and-cut
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
+- [x] Linux `.deb` and AppImage packages alongside the portable archive
 - [ ] Prebuilt macOS downloads (temporarily disabled; build from source with `scripts/macos-app.sh`)
 - [ ] More controllers (Trocen, TopWisdom, EZCad3, BSL), if their protocols become publicly documented
 
