@@ -10,12 +10,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [0.3.1] — 2026-12-21
 
-### Changed
-
-- Automated release build. See the GitHub release notes for the changes in this version.
-
-## [Unreleased]
-
 ### Added
 
 - **Rotary work area and cylinder preview:** ticking **Rotary** opens quick settings for workpiece
