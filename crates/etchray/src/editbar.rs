@@ -34,7 +34,7 @@ impl EtchRayApp {
     /// How positions are shown: `to_machine` turns a document point into the X and Y on screen
     /// (counted from the corner set in Settings, usually the machine's origin), `to_design` back.
     pub(crate) fn display_axes(&self) -> MachineConfig {
-        let bed = self.doc.bed_size;
+        let bed = self.canvas.workarea.unwrap_or(self.doc.bed_size);
         let machine = self.laser.machine(bed);
         MachineConfig { bed, origin: self.prefs.zero_corner.corner(self.laser.has_machine().then_some(machine.origin)), ..machine }
     }

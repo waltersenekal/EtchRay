@@ -1357,6 +1357,9 @@ impl EtchRayApp {
         }
         let mut job = er_job::build(&self.evaluated_doc()?, only, self.laser.build_options());
         self.cap_job_speed(&mut job);
+        if let Some((w, h)) = self.laser.rotary_workarea() {
+            job = job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h));
+        }
         Ok(job)
     }
 
@@ -1627,7 +1630,9 @@ impl EtchRayApp {
         let bed = self.doc.bed_size;
         let result = self.design_job().and_then(|job| match action {
             LaserAction::Preview => {
-                self.preview = Some(Preview::new(job, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel));
+                let mut preview = Preview::new(job, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                preview.set_rotary(self.laser.rotary_preview());
+                self.preview = Some(preview);
                 Ok(())
             }
             LaserAction::Frame | LaserAction::Lp2Frame(_) => {
@@ -3109,12 +3114,18 @@ impl eframe::App for EtchRayApp {
         self.canvas.spot_mm = self.laser.settings.spot_size;
         self.canvas.fill_interval = self.laser.settings.fill_interval();
         self.canvas.units = self.prefs.units;
+        let rotary_area = self.laser.rotary_workarea();
+        if self.canvas.workarea != rotary_area {
+            self.canvas.workarea = rotary_area;
+            self.canvas.request_fit();
+        }
         self.canvas.axes = self.display_axes();
         self.canvas.allow_move = self.prefs.allow_move;
         self.canvas.allow_size = self.prefs.allow_size;
         self.canvas.allow_rotate = self.prefs.allow_rotate;
         self.canvas.allow_shear = self.prefs.allow_shear;
-        self.canvas.machine_origin = self.laser.has_machine().then(|| self.laser.machine(self.doc.bed_size).to_design((0.0, 0.0)));
+        let shown_bed = self.canvas.workarea.unwrap_or(self.doc.bed_size);
+        self.canvas.machine_origin = self.laser.has_machine().then(|| self.laser.machine(shown_bed).to_design((0.0, 0.0)));
         // While Trace Image is open, its result shows on the design as it'll be made.
         self.refresh_builder();
         self.refresh_cut_order();

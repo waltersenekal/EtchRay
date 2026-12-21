@@ -1353,6 +1353,25 @@ fn screen_rect(area: er_geom::Rect, origin: egui::Pos2, scale: f32) -> egui::Rec
     )
 }
 
+/// Rotary preview settings: the cylinder to draw and which way it is turned.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotaryPreview {
+    pub diameter: f64,
+    pub circumference: f64,
+    pub workpiece_height: f64,
+    pub horizontal: bool,
+    pub reversed: bool,
+}
+
+impl RotaryPreview {
+    /// The design-space work area: (width, height) in mm.
+    pub fn workarea(self) -> (f64, f64) {
+        let circumference = self.circumference.max(0.1);
+        let height = self.workpiece_height.max(0.1);
+        if self.horizontal { (height, circumference) } else { (circumference, height) }
+    }
+}
+
 pub struct Preview {
     pub job: Job,
     pub title: String,
@@ -1375,6 +1394,12 @@ pub struct Preview {
     picture: Option<(er_job::render::Material, u32, er_geom::Rect, [usize; 2], egui::TextureHandle)>,
     /// The last Lines picture: (progress key, show travel, area it covers, size in px, texture).
     lines: Option<(u32, bool, er_geom::Rect, [usize; 2], egui::TextureHandle)>,
+    /// Rotary preview, when the laser has rotary enabled.
+    rotary: Option<RotaryPreview>,
+    /// Extra turn of the cylinder from middle-dragging the preview (radians).
+    rotary_turn: f32,
+    /// The rotary surface texture: (progress key, realistic, material, show travel, texture).
+    rotary_tex: Option<(u32, bool, er_job::render::Material, bool, egui::TextureHandle)>,
     /// Zoom and pan of the picture: zoom is relative to the fitted view (1 = fit), pan in screen points.
     view: PreviewView,
     /// When the picture was last drawn (UI time) and how long that took (s), to keep playback
@@ -1404,10 +1429,20 @@ impl Preview {
             fill_window: false,
             picture: None,
             lines: None,
+            rotary: None,
+            rotary_turn: 0.0,
+            rotary_tex: None,
             view: PreviewView::default(),
             drawn_at: f64::NEG_INFINITY,
             draw_cost: 0.0,
         }
+    }
+
+    /// Shows this preview on a turning cylinder when the laser's rotary is enabled.
+    pub fn set_rotary(&mut self, rotary: Option<RotaryPreview>) {
+        self.rotary = rotary;
+        self.rotary_turn = 0.0;
+        self.rotary_tex = None;
     }
 
     /// The progress as a key for redrawing (pictures are redrawn when it changes).
@@ -1511,10 +1546,28 @@ impl Preview {
                 ui.separator();
                 ui.label(self.status(&moment, speed));
             });
+            if let Some(r) = self.rotary {
+                ui.weak(format!(
+                    "Rotary preview: Ø {:.1} mm · circumference {:.1} mm · workpiece height {:.1} mm · {}",
+                    r.diameter,
+                    r.circumference,
+                    r.workpiece_height,
+                    if r.horizontal { if r.reversed { "horizontal, right to left" } else { "horizontal, left to right" } } else if r.reversed { "vertical, bottom to top" } else { "vertical, top to bottom" }
+                ));
+            }
             let size = ui.available_size() - egui::vec2(0.0, 36.0);
             let (rect, response) = ui.allocate_exact_size(size.max(egui::vec2(200.0, 150.0)), egui::Sense::click_and_drag());
-            // Move the picture with a drag. Wheel zooms about the pointer; double-click fits it again.
-            if response.dragged() {
+            // Wheel zooms about the pointer; double-click fits it again. In a rotary preview,
+            // left-dragging turns the cylinder and right-dragging moves the picture; otherwise
+            // dragging moves the picture.
+            let left = response.dragged_by(egui::PointerButton::Primary);
+            let right = response.dragged_by(egui::PointerButton::Secondary);
+            if left && self.rotary.is_some() {
+                let delta = response.drag_delta();
+                let d = if delta.x.abs() > delta.y.abs() { delta.x } else { delta.y };
+                self.rotary_turn -= d * 0.012;
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if right || (left && self.rotary.is_none()) || response.dragged_by(egui::PointerButton::Middle) {
                 self.view.pan += response.drag_delta();
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             } else if response.hovered() {
@@ -1531,8 +1584,11 @@ impl Preview {
             }
             if response.double_clicked() {
                 self.view = PreviewView::default();
+                self.rotary_turn = 0.0;
             }
-            if self.realistic {
+            if self.rotary.is_some() {
+                self.draw_rotary(ui, rect, scrubbing, &moment, now);
+            } else if self.realistic {
                 self.draw_realistic(ui, rect, scrubbing, &moment, now);
             } else {
                 self.draw_lines(ui, rect, bed, scrubbing, &moment, now);
@@ -1540,8 +1596,13 @@ impl Preview {
             ui.horizontal(|ui| {
                 if ui.button("Fit view").on_hover_text("Show the whole job (or double-click the picture)").clicked() {
                     self.view = PreviewView::default();
+                    self.rotary_turn = 0.0;
                 }
-                ui.weak("Scroll to zoom · drag to move");
+                if self.rotary.is_some() {
+                    ui.weak("Scroll to zoom · left-drag to turn the cylinder · right-drag to move");
+                } else {
+                    ui.weak("Scroll to zoom · drag to move");
+                }
                 ui.separator();
                 if ui.add_enabled(connected, egui::Button::new("Frame")).clicked() { out = Some(PreviewAction::Frame); }
                 if ui.add_enabled(connected, egui::Button::new("Start")).clicked() { out = Some(PreviewAction::Start); }
@@ -1567,6 +1628,143 @@ impl Preview {
         let what = if m.along.is_some() { "cutting" } else { "moving" };
         let s = &layer.settings;
         format!("Layer {} {what} · {} · {:.0}%", er_doc::layer_label(layer.index), speed.format(s.speed), s.max_power)
+    }
+
+    /// The job on a turning cylinder, showing only the rotary work area.
+    fn draw_rotary(&mut self, ui: &egui::Ui, rect: egui::Rect, scrubbing: bool, moment: &er_job::Moment, now: f64) {
+        let Some(rot) = self.rotary else { return };
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, Color32::from_gray(34));
+        let (ww, wh) = rot.workarea();
+        let content = er_geom::Rect::new(0.0, 0.0, ww, wh);
+        let key = self.key();
+        let stale = self.rotary_tex.as_ref().is_none_or(|(k, r, m, t, _)| *k != key || *r != self.realistic || *m != self.material || *t != self.show_travel);
+        if stale && (!scrubbing || self.rotary_tex.is_none()) && self.may_draw(now) {
+            let started = std::time::Instant::now();
+            let k = (1024.0 / ww.max(wh).max(1.0)).clamp(0.05, 12.0);
+            let pic = if self.realistic {
+                er_job::render::render(&self.job, content, k, self.material, moment)
+            } else {
+                er_job::render::render_lines(&self.job, content, k, moment, self.show_travel)
+            };
+            let image = egui::ColorImage::from_rgb([pic.width, pic.height], &pic.rgb);
+            let tex = ui.ctx().load_texture("rotary-preview", image, egui::TextureOptions::LINEAR_REPEAT);
+            self.rotary_tex = Some((key, self.realistic, self.material, self.show_travel, tex));
+            (self.drawn_at, self.draw_cost) = (now, started.elapsed().as_secs_f64());
+        }
+        let Some((_, _, _, _, tex)) = &self.rotary_tex else { return };
+        let tex_id = tex.id();
+
+        let circ = rot.circumference.max(0.1) as f32;
+        let length = rot.workpiece_height.max(0.1) as f32;
+        let radius = circ / (2.0 * std::f32::consts::TAU);
+        let tilt = 0.30f32;
+        let (st, ct) = tilt.sin_cos();
+        let sign = if rot.reversed { -1.0f32 } else { 1.0 };
+        let wrap_norm = if rot.horizontal { (moment.head.y as f32 / circ).rem_euclid(1.0) } else { (moment.head.x as f32 / circ).rem_euclid(1.0) };
+        let turn = self.rotary_turn / std::f32::consts::TAU;
+
+        // Projects a point on the cylinder (axis position s, angle phi) to screen-mm offsets
+        // around the cylinder centre, with its depth and lighting shade.
+        let project = |s: f32, phi: f32| -> (egui::Vec2, f32, f32) {
+            let (sp, cp) = phi.sin_cos();
+            if rot.horizontal {
+                let (x, y, z) = (s, radius * sp, radius * cp);
+                let x3 = x * ct + z * st;
+                let z3 = -x * st + z * ct;
+                let (nx, ny, nz) = (cp * st, sp, cp * ct);
+                let dot = (nx * -0.35 + ny * -0.45 + nz * 0.82).max(0.0);
+                (egui::vec2(x3, y), z3, (0.42 + 0.58 * dot).clamp(0.25, 1.0))
+            } else {
+                let (x, y, z) = (radius * sp, s, radius * cp);
+                let y3 = y * ct - z * st;
+                let z3 = y * st + z * ct;
+                let (nx, ny, nz) = (sp, -cp * st, cp * ct);
+                let dot = (nx * -0.35 + ny * -0.45 + nz * 0.82).max(0.0);
+                (egui::vec2(x, y3), z3, (0.42 + 0.58 * dot).clamp(0.25, 1.0))
+            }
+        };
+
+        // Fit the whole cylinder in the picture, whatever the zoom and pan.
+        let (mut minx, mut miny, mut maxx, mut maxy) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for i in 0..=64 {
+            let phi = -std::f32::consts::PI + std::f32::consts::TAU * i as f32 / 64.0;
+            for s in [-length / 2.0, length / 2.0] {
+                let (xy, _, _) = project(s, phi);
+                minx = minx.min(xy.x);
+                miny = miny.min(xy.y);
+                maxx = maxx.max(xy.x);
+                maxy = maxy.max(xy.y);
+            }
+        }
+        let margin = 36.0;
+        let base_scale = ((rect.width() - 2.0 * margin) / (maxx - minx).max(1e-3)).min((rect.height() - 2.0 * margin) / (maxy - miny).max(1e-3)).max(0.001);
+        let scale = base_scale * self.view.zoom.clamp(0.05, 40.0);
+        let centre = rect.center() + self.view.pan - egui::vec2((minx + maxx) / 2.0, (miny + maxy) / 2.0) * scale;
+
+        // End caps, drawn behind and in front of the curved surface.
+        let cap_depth = |s: f32| if rot.horizontal { -s * st } else { s * st };
+        let mut cap_ends = [-length / 2.0, length / 2.0];
+        cap_ends.sort_by(|a, b| cap_depth(*a).total_cmp(&cap_depth(*b)));
+        let cap_fill = if self.realistic {
+            let [r, g, b] = self.material.surface_rgb();
+            Color32::from_rgb(r, g, b)
+        } else {
+            Color32::from_gray(242)
+        };
+        let cap_stroke = if self.realistic { Color32::from_black_alpha(90) } else { Color32::from_gray(130) };
+        let cap_polygon = |s: f32| -> Vec<egui::Pos2> {
+            (0..=64)
+                .map(|i| {
+                    let phi = std::f32::consts::TAU * i as f32 / 64.0;
+                    let (xy, _, _) = project(s, phi);
+                    centre + xy * scale
+                })
+                .collect()
+        };
+        painter.add(egui::Shape::convex_polygon(cap_polygon(cap_ends[0]), cap_fill, egui::Stroke::new(1.0, cap_stroke)));
+
+        // The curved surface, mapped around the cylinder. Texture coordinates are continuous and
+        // wrapped by the repeat sampler, so scrolling the surface as it turns is seamless.
+        let (phi_steps, s_steps) = (72usize, 2usize);
+        let mut mesh = egui::Mesh::with_texture(tex_id);
+        for i in 0..=phi_steps {
+            let phi = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / phi_steps as f32;
+            for j in 0..=s_steps {
+                let t_axis = j as f32 / s_steps as f32;
+                let s = -length / 2.0 + length * t_axis;
+                let (xy, _, shade) = project(s, phi);
+                let axis_tex = if rot.reversed { 1.0 - t_axis } else { t_axis };
+                let wrap_tex = wrap_norm + turn + sign * phi / std::f32::consts::TAU;
+                let uv = if rot.horizontal { egui::pos2(axis_tex, wrap_tex) } else { egui::pos2(wrap_tex, axis_tex) };
+                let g = (shade * 255.0).round().clamp(0.0, 255.0) as u8;
+                mesh.vertices.push(egui::epaint::Vertex { pos: centre + xy * scale, uv, color: Color32::from_gray(g) });
+            }
+        }
+        let row = s_steps + 1;
+        for i in 0..phi_steps {
+            for j in 0..s_steps {
+                let a = (i * row + j) as u32;
+                let b = a + 1;
+                let c = a + row as u32;
+                let d = c + 1;
+                mesh.indices.extend([a, b, c, b, d, c]);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        painter.add(egui::Shape::convex_polygon(cap_polygon(cap_ends[1]), cap_fill, egui::Stroke::new(1.0, cap_stroke)));
+
+        // The head marker at the front of the cylinder, where the laser is working.
+        if self.progress > 0.0 && self.progress < 1.0 {
+            let along = if rot.horizontal { moment.head.x } else { moment.head.y } as f32;
+            let t = (along / length).clamp(0.0, 1.0);
+            let s = (if rot.reversed { 1.0 - t } else { t } - 0.5) * length;
+            let (xy, _, _) = project(s, 0.0);
+            painter.circle_stroke(centre + xy * scale, 4.5, egui::Stroke::new(1.5, Color32::from_rgb(230, 30, 30)));
+        }
+        if stale && scrubbing {
+            painter.text(rect.left_top() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "release to update", egui::FontId::proportional(12.0), Color32::WHITE);
+        }
     }
 
     /// The job burned into the chosen material, at the current zoom and pan. Redrawn when the
