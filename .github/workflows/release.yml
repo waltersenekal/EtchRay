@@ -107,14 +107,14 @@ jobs:
             Automated release for EtchRay ${{ needs.prepare.outputs.version }}.
 
             - **Windows:** `EtchRay-*-windows-x86_64.zip`
-            - **Linux:** `EtchRay-*-linux-x86_64.tar.gz`
+            - **Linux:** `EtchRay-*-linux-x86_64.tar.gz`, `EtchRay-*-linux-x86_64.deb` and `EtchRay-*-linux-x86_64.AppImage`
 
             Each archive includes the illustrated PDF user manual, README, changelog, licence and
             build information. The exact branch and commit are in **Help → About EtchRay**.
 
             Full changelog: https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md
 
-            Linux packages are built on Ubuntu 22.04. The Windows executable is not code-signed;
+            Linux packages are built on Ubuntu 22.04 (the `.deb` installs with `sudo apt install ./EtchRay-*-linux-x86_64.deb`; the AppImage runs without installation). The Windows executable is not code-signed;
             Windows may ask for confirmation on first launch.
 
             macOS builds are temporarily disabled. macOS users can build from source with

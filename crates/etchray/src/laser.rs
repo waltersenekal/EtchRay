@@ -280,6 +280,36 @@ pub enum RotaryKind {
     Chuck,
 }
 
+/// Which way the rotary attachment is laid out on the bed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RotaryFacing {
+    /// The cylinder lies left to right (its length is the X dimension).
+    #[default]
+    Horizontal,
+    /// The cylinder lies front to back (its length is the Y dimension).
+    Vertical,
+}
+
+impl RotaryFacing {
+    pub const ALL: [RotaryFacing; 2] = [RotaryFacing::Horizontal, RotaryFacing::Vertical];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RotaryFacing::Horizontal => "Horizontal",
+            RotaryFacing::Vertical => "Vertical",
+        }
+    }
+}
+
+/// The two ways a rotary attachment can be placed for each facing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RotaryOrientation {
+    #[default]
+    Forward,
+    Reverse,
+}
+
+
 /// A rotary attachment in place of the Y axis (or on a 4th "A" axis or the Z output).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(from = "RotarySaved")]
@@ -294,11 +324,27 @@ pub struct Rotary {
     pub object_diameter: f64,
     /// Which axis the rotary is wired to.
     pub axis: RotaryAxis,
+    /// Workpiece length along the rotary axis (mm), used for the work area preview.
+    pub workpiece_height: f64,
+    /// Which way the rotary attachment is set up on the bed.
+    pub facing: RotaryFacing,
+    /// Which of the two orientations for this facing is used.
+    pub orientation: RotaryOrientation,
 }
 
 impl Default for Rotary {
     fn default() -> Self {
-        Self { enabled: false, kind: RotaryKind::Roller, travel_per_rotation: 100.0, roller_diameter: 30.0, object_diameter: 80.0, axis: RotaryAxis::Y }
+        Self {
+            enabled: false,
+            kind: RotaryKind::Roller,
+            travel_per_rotation: 100.0,
+            roller_diameter: 30.0,
+            object_diameter: 80.0,
+            axis: RotaryAxis::Y,
+            workpiece_height: 100.0,
+            facing: RotaryFacing::Horizontal,
+            orientation: RotaryOrientation::Forward,
+        }
     }
 }
 
@@ -316,12 +362,26 @@ struct RotarySaved {
     axis: RotaryAxis,
     /// Old settings: true meant the rotary was on the A axis.
     a_axis: bool,
+    workpiece_height: f64,
+    facing: RotaryFacing,
+    orientation: RotaryOrientation,
 }
 
 impl Default for RotarySaved {
     fn default() -> Self {
         let r = Rotary::default();
-        Self { enabled: r.enabled, kind: r.kind, travel_per_rotation: r.travel_per_rotation, roller_diameter: r.roller_diameter, object_diameter: r.object_diameter, axis: r.axis, a_axis: false }
+        Self {
+            enabled: r.enabled,
+            kind: r.kind,
+            travel_per_rotation: r.travel_per_rotation,
+            roller_diameter: r.roller_diameter,
+            object_diameter: r.object_diameter,
+            axis: r.axis,
+            a_axis: false,
+            workpiece_height: r.workpiece_height,
+            facing: r.facing,
+            orientation: r.orientation,
+        }
     }
 }
 
@@ -329,7 +389,17 @@ impl From<RotarySaved> for Rotary {
     fn from(s: RotarySaved) -> Self {
         // Old settings have no `axis`, so an A-axis choice from them shows up in `a_axis`.
         let axis = if s.axis == RotaryAxis::Y && s.a_axis { RotaryAxis::A } else { s.axis };
-        Self { enabled: s.enabled, kind: s.kind, travel_per_rotation: s.travel_per_rotation, roller_diameter: s.roller_diameter, object_diameter: s.object_diameter, axis }
+        Self {
+            enabled: s.enabled,
+            kind: s.kind,
+            travel_per_rotation: s.travel_per_rotation,
+            roller_diameter: s.roller_diameter,
+            object_diameter: s.object_diameter,
+            axis,
+            workpiece_height: s.workpiece_height,
+            facing: s.facing,
+            orientation: s.orientation,
+        }
     }
 }
 
@@ -345,6 +415,17 @@ impl Rotary {
     /// Machine "Y" mm per design mm around the object.
     pub fn scale(&self) -> f64 {
         self.travel_per_rotation / self.surface_per_turn().max(0.01)
+    }
+
+    /// The unwrapped workpiece size on screen: (width, height) in mm.
+    /// Horizontal puts the workpiece height along X and the circumference along Y; vertical swaps them.
+    pub fn workarea(&self) -> (f64, f64) {
+        let circumference = std::f64::consts::PI * self.object_diameter.max(0.1);
+        let height = self.workpiece_height.max(0.1);
+        match self.facing {
+            RotaryFacing::Horizontal => (height, circumference),
+            RotaryFacing::Vertical => (circumference, height),
+        }
     }
 }
 
@@ -381,9 +462,11 @@ pub struct DeviceStore {
     pub active: usize,
 }
 
-/// EtchRay's own device file (`.bcdev`): one or more machines exactly as EtchRay keeps them,
+/// EtchRay's own device file (`.erdev`): one or more machines exactly as EtchRay keeps them,
 /// as JSON, for moving machines between computers or keeping a backup.
-pub const DEVICE_EXTENSION: &str = "bcdev";
+pub const DEVICE_EXTENSION: &str = "erdev";
+/// BurnCraft's extension for the same format, still opened on import so old files keep working.
+pub const LEGACY_DEVICE_EXTENSION: &str = "bcdev";
 const DEVICE_FORMAT: &str = "EtchRay device file";
 
 #[derive(Serialize, Deserialize)]
@@ -401,7 +484,7 @@ pub fn device_file(profiles: &[DeviceProfile]) -> String {
     serde_json::to_string_pretty(&file).expect("device profiles serialize")
 }
 
-/// Machines from a device file: EtchRay's `.bcdev`, a LightBurn `.lbdev`, or a LightBurn
+/// Machines from a device file: EtchRay's `.erdev` (or the older `.bcdev`), a LightBurn `.lbdev`, or a LightBurn
 /// `.lbzip` bundle (every device file inside). Returns the machines and notes about any that
 /// couldn't be used.
 pub fn devices_from_file(file_name: &str, bytes: &[u8]) -> Result<(Vec<DeviceProfile>, Vec<String>), String> {
@@ -422,7 +505,7 @@ pub fn devices_from_file(file_name: &str, bytes: &[u8]) -> Result<(Vec<DevicePro
         for (_, data) in er_io::lbzip::device_files(bytes)? {
             from_lightburn(&data, &mut devices)?;
         }
-    } else if ext == DEVICE_EXTENSION || (ext != er_io::lbdev::EXTENSION && serde_json::from_slice::<DeviceFile>(bytes).is_ok()) {
+    } else if ext == DEVICE_EXTENSION || ext == LEGACY_DEVICE_EXTENSION || (ext != er_io::lbdev::EXTENSION && serde_json::from_slice::<DeviceFile>(bytes).is_ok()) {
         let file: DeviceFile = serde_json::from_slice(bytes).map_err(|e| format!("not a EtchRay device file: {e}"))?;
         if file.format != DEVICE_FORMAT {
             return Err("not a EtchRay device file".into());
@@ -559,6 +642,8 @@ pub enum LaserAction {
     /// Trace the job's outline (convex box) with the laser on at very low power.
     FrameOutline,
     Start,
+    /// Hand the design to the farm server instead of cutting it here.
+    SendToFarm,
     Preview,
 }
 
@@ -584,6 +669,8 @@ pub struct Laser {
     goto: (f64, f64),
     /// Devices window: the detailed settings of the selected machine are shown.
     editing: bool,
+    /// While the export-selection window is open: one flag per machine.
+    export_pick: Option<Vec<bool>>,
     wizard: Option<Wizard>,
     finder: Option<Finder>,
     /// Display units, for the device summaries.
@@ -603,7 +690,7 @@ impl Laser {
         let store = store.unwrap_or_else(|| DeviceStore { profiles: legacy.into_iter().map(|settings| DeviceProfile { name: "My laser".into(), settings }).collect(), active: 0 });
         let active = store.active.min(store.profiles.len().saturating_sub(1));
         let settings = store.profiles.get(active).map(|p| p.settings.clone()).unwrap_or_default();
-        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false }
+        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
     }
 
     /// The device list for saving.
@@ -653,10 +740,10 @@ impl Laser {
 
     /// Imports machines from a device file (EtchRay or LightBurn); returns a message.
     fn import_devices(&mut self) -> String {
-        let all = [DEVICE_EXTENSION, er_io::lbdev::EXTENSION, er_io::lbzip::EXTENSION];
+        let all = [DEVICE_EXTENSION, LEGACY_DEVICE_EXTENSION, er_io::lbdev::EXTENSION, er_io::lbzip::EXTENSION];
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Device files", &all)
-            .add_filter("EtchRay device", &[DEVICE_EXTENSION])
+            .add_filter("EtchRay device", &[DEVICE_EXTENSION, LEGACY_DEVICE_EXTENSION])
             .add_filter("LightBurn device or bundle", &[er_io::lbdev::EXTENSION, er_io::lbzip::EXTENSION])
             .pick_file()
         else {
@@ -693,6 +780,23 @@ impl Laser {
         self.keep_settings();
         let profiles: Vec<DeviceProfile> = if all { self.profiles.clone() } else { vec![self.profiles[self.active].clone()] };
         let suggested: String = if all { "EtchRay devices".into() } else { self.profile_name().chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect() };
+        self.save_devices(profiles, suggested)
+    }
+
+    /// Saves only the machines the user ticked in the export window.
+    fn export_selected(&mut self, indices: &[usize]) -> String {
+        if indices.is_empty() {
+            return String::new();
+        }
+        self.keep_settings();
+        let profiles: Vec<DeviceProfile> = indices.iter().filter_map(|i| self.profiles.get(*i).cloned()).collect();
+        if profiles.is_empty() {
+            return String::new();
+        }
+        self.save_devices(profiles, "EtchRay machines".into())
+    }
+
+    fn save_devices(&mut self, profiles: Vec<DeviceProfile>, suggested: String) -> String {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("EtchRay device", &[DEVICE_EXTENSION])
             .set_file_name(format!("{}.{DEVICE_EXTENSION}", suggested.trim()))
@@ -703,6 +807,48 @@ impl Laser {
         match std::fs::write(&path, device_file(&profiles)) {
             Ok(()) => format!("Saved {} machine(s) to {}", profiles.len(), path.display()),
             Err(e) => format!("Could not save {}: {e}", path.display()),
+        }
+    }
+
+    /// The "which machines go in the file" window. Drawn every frame while it is open.
+    fn export_window(&mut self, ctx: &egui::Context) {
+        let Some(mut pick) = self.export_pick.take() else { return };
+        pick.resize(self.profiles.len(), true);
+        let names: Vec<String> = self.profiles.iter().map(|p| p.name.clone()).collect();
+        let mut chosen: Option<Vec<usize>> = None;
+        let mut cancel = false;
+        let mut open = true;
+        egui::Window::new("Export machines").collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+            ui.label("Choose the machines to put in one file.");
+            ui.horizontal(|ui| {
+                if ui.small_button("All").clicked() {
+                    pick.iter_mut().for_each(|v| *v = true);
+                }
+                if ui.small_button("None").clicked() {
+                    pick.iter_mut().for_each(|v| *v = false);
+                }
+            });
+            for (i, name) in names.iter().enumerate() {
+                ui.checkbox(&mut pick[i], name);
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                let count = pick.iter().filter(|v| **v).count();
+                if ui.add_enabled(count > 0, egui::Button::new(format!("Export {count}"))).clicked() {
+                    chosen = Some(pick.iter().enumerate().filter(|(_, v)| **v).map(|(i, _)| i).collect());
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if let Some(indices) = chosen {
+            let msg = self.export_selected(&indices);
+            if !msg.is_empty() {
+                self.device.message = Some(msg);
+            }
+        } else if open && !cancel {
+            self.export_pick = Some(pick);
         }
     }
 
@@ -816,13 +962,66 @@ impl Laser {
         self.rotary_axis() != RotaryAxis::Y
     }
 
+    /// The work area to show for the rotary attachment, if it is enabled.
+    pub fn rotary_workarea(&self) -> Option<(f64, f64)> {
+        let r = &self.settings.rotary;
+        let supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
+        (supported && r.enabled).then(|| r.workarea())
+    }
+
+    /// The cylinder view for the preview, when rotary is enabled.
+    pub fn rotary_preview(&self) -> Option<crate::dialogs::RotaryPreview> {
+        self.rotary_workarea().map(|_| {
+            let r = &self.settings.rotary;
+            crate::dialogs::RotaryPreview {
+                diameter: r.object_diameter,
+                circumference: std::f64::consts::PI * r.object_diameter,
+                workpiece_height: r.workpiece_height,
+                horizontal: matches!(r.facing, RotaryFacing::Horizontal),
+                reversed: r.orientation == RotaryOrientation::Reverse,
+            }
+        })
+    }
+
+    /// The job clipped to the rotary work area, when rotary is enabled.
+    fn rotary_clipped(&self, job: &Job) -> Job {
+        match self.rotary_workarea() {
+            Some((w, h)) => job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h)),
+            None => job.clone(),
+        }
+    }
+
+    /// The axes mapping for `bed`: when rotary is enabled, the work area is the cylinder's
+    /// unrolled surface (workpiece length × circumference) and vertical rotary swaps the axes.
+    fn job_config(&self, bed: (f64, f64)) -> (MachineConfig, bool) {
+        let base = self.machine(bed);
+        if self.rotary_workarea().is_some() {
+            let r = &self.settings.rotary;
+            let length = r.workpiece_height.max(0.1);
+            let circumference = std::f64::consts::PI * r.object_diameter.max(0.1);
+            (MachineConfig { bed: (length, circumference), origin: base.origin, rapid_speed: base.rapid_speed }, matches!(r.facing, RotaryFacing::Vertical))
+        } else {
+            (base, false)
+        }
+    }
+
+    fn to_machine_point(cfg: &MachineConfig, swapped: bool, p: Point) -> (f64, f64) {
+        if swapped { cfg.to_machine(Point::new(p.y, p.x)) } else { cfg.to_machine(p) }
+    }
+
+    fn to_design_point(cfg: &MachineConfig, swapped: bool, xy: (f64, f64)) -> Point {
+        let p = cfg.to_design(xy);
+        if swapped { Point::new(p.y, p.x) } else { p }
+    }
+
     /// Design → machine coordinates for `job`, including the rotary stretch about the job's top edge.
     /// Design point → machine position for a job, including where Start From puts it.
     fn job_mapper(&self, job: &Job, bed: (f64, f64)) -> Result<impl Fn(Point) -> (f64, f64) + use<>, String> {
-        let cfg = self.machine(bed);
-        let rotary = self.rotary_scale().zip(job.bounds()).map(|(k, (top_left, _))| (k, cfg.to_machine(top_left).1));
+        let (cfg, swapped) = self.job_config(bed);
+        let to_machine = move |p: Point| Self::to_machine_point(&cfg, swapped, p);
+        let rotary = self.rotary_scale().zip(job.bounds()).map(|(k, (top_left, _))| (k, to_machine(top_left).1));
         let base = move |p: Point| {
-            let (x, y) = cfg.to_machine(p);
+            let (x, y) = to_machine(p);
             match rotary {
                 Some((k, y_ref)) => (x, y_ref + (y - y_ref) * k),
                 None => (x, y),
@@ -870,8 +1069,9 @@ impl Laser {
 
     /// The job as G-code for the selected dialect (for File > Save G-code).
     pub fn gcode(&self, job: &Job, bed: (f64, f64)) -> Result<String, String> {
-        self.check_placed(job, bed)?;
-        let layers = crate::device::to_gcode_layers(to_machine_job(job, self.job_mapper(job, bed)?));
+        let job = self.rotary_clipped(job);
+        self.check_placed(&job, bed)?;
+        let layers = crate::device::to_gcode_layers(to_machine_job(&job, self.job_mapper(&job, bed)?));
         let mut text = er_grbl::generate(&layers, &self.gcode_options()).join("\n");
         text.push('\n');
         Ok(text)
@@ -892,7 +1092,8 @@ impl Laser {
 
     /// Head position in design coordinates, if known.
     pub fn head_position(&self, bed: (f64, f64)) -> Option<Point> {
-        self.device.state.as_ref().map(|s| self.machine(bed).to_design((s.x, s.y)))
+        let (cfg, swapped) = self.job_config(bed);
+        self.device.state.as_ref().map(|s| Self::to_design_point(&cfg, swapped, (s.x, s.y)))
     }
 
     /// Checks that a job is non-empty and inside the bed.
@@ -916,9 +1117,10 @@ impl Laser {
 
     /// Traces the job's bounding box with the laser off.
     pub fn frame(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
-        self.check_placed(job, bed)?;
+        let job = self.rotary_clipped(job);
+        self.check_placed(&job, bed)?;
         let (a, b) = job.bounds().expect("checked");
-        let map = self.job_mapper(job, bed)?;
+        let map = self.job_mapper(&job, bed)?;
         let (p, q) = (map(a), map(b));
         let (min, max) = ((p.0.min(q.0), p.1.min(q.1)), (p.0.max(q.0), p.1.max(q.1)));
         if self.rotary_off_y() {
@@ -945,7 +1147,8 @@ impl Laser {
 
     /// Traces the job's bounding box with the laser on at the (very low) frame power, as a job.
     pub fn frame_with_laser(&self, job: &Job, bed: (f64, f64)) -> Result<bool, String> {
-        self.check_placed(job, bed)?;
+        let job = self.rotary_clipped(job);
+        self.check_placed(&job, bed)?;
         let (a, b) = job.bounds().expect("checked");
         let mut settings = Layer::new(0);
         settings.speed = self.settings.rapid_speed.min(100.0);
@@ -959,8 +1162,9 @@ impl Laser {
 
     /// Asks for confirmation, then sends the job. Returns whether it was sent.
     pub fn start(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
-        self.check_placed(job, bed)?;
-        let map = self.job_mapper(job, bed)?;
+        let job = self.rotary_clipped(job);
+        self.check_placed(&job, bed)?;
+        let map = self.job_mapper(&job, bed)?;
         let cfg = self.machine(bed);
         let start = self.head_position(bed).unwrap_or(Point::ORIGIN);
         let stats = job.stats(start, cfg.rapid_speed);
@@ -1001,7 +1205,7 @@ impl Laser {
         let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
             == rfd::MessageDialogResult::Ok;
         if confirmed {
-            self.device.send(DeviceCmd::Run(to_machine_job(job, map)));
+            self.device.send(DeviceCmd::Run(to_machine_job(&job, map)));
             self.job_estimate.set(Some(stats.seconds));
         }
         Ok(confirmed)
@@ -1010,7 +1214,8 @@ impl Laser {
     /// Moves the head (laser off) to a design point, or as near as the work area allows. Returns
     /// false if the point was outside it, so the head stopped at the edge.
     pub fn move_to_design(&self, bed: (f64, f64), p: Point) -> bool {
-        let wanted = self.machine(bed).to_machine(p);
+        let (cfg, swapped) = self.job_config(bed);
+        let wanted = Self::to_machine_point(&cfg, swapped, p);
         let (x, y) = self.inside_bed(bed, wanted);
         self.device.send(DeviceCmd::MoveTo(x, y, self.settings.rapid_speed));
         (x, y) == wanted
@@ -1061,8 +1266,8 @@ impl Laser {
     /// Jog by a design-space offset (mm), converted to the machine's axis directions. When the
     /// head's position is known, the move stops at the edge of the work area.
     fn jog(&self, bed: (f64, f64), dx: f64, dy: f64) {
-        let cfg = self.machine(bed);
-        let (a, b) = (cfg.to_machine(Point::ORIGIN), cfg.to_machine(Point::new(dx, dy)));
+        let (cfg, swapped) = self.job_config(bed);
+        let (a, b) = (Self::to_machine_point(&cfg, swapped, Point::ORIGIN), Self::to_machine_point(&cfg, swapped, Point::new(dx, dy)));
         let (mut dx, mut dy) = (b.0 - a.0, b.1 - a.1);
         if let Some(s) = &self.device.state {
             let (x, y) = self.inside_bed(bed, (s.x + dx, s.y + dy));
@@ -1130,8 +1335,78 @@ impl Laser {
         }
     }
 
+    /// Quick rotary fields shown below the Rotary checkbox in the Laser tab.
+    fn rotary_quick_edit(&mut self, ui: &mut egui::Ui, units: Units) {
+        let r = &mut self.settings.rotary;
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.label(egui::RichText::new("Rotary work area").strong());
+            egui::Grid::new("rotary-quick").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                let k = units.mm_per_unit();
+                ui.label("Workpiece diameter");
+                let mut d = r.object_diameter / k;
+                if ui
+                    .add(egui::DragValue::new(&mut d).range(1.0 / k..=1000.0 / k).speed(0.5 / k).fixed_decimals(units.decimals()).suffix(units.suffix()))
+                    .on_hover_text("The workpiece's diameter. Setting this or the circumference updates the other.")
+                    .changed()
+                {
+                    r.object_diameter = (d * k).clamp(1.0, 1000.0);
+                }
+                ui.end_row();
+                ui.label("Circumference");
+                let mut c = r.object_diameter * std::f64::consts::PI / k;
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut c)
+                            .range(std::f64::consts::PI / k..=1000.0 * std::f64::consts::PI / k)
+                            .speed(0.5 * std::f64::consts::PI / k)
+                            .fixed_decimals(units.decimals())
+                            .suffix(units.suffix()),
+                    )
+                    .on_hover_text("The distance around the workpiece. Setting this or the diameter updates the other.")
+                    .changed()
+                {
+                    r.object_diameter = (c * k / std::f64::consts::PI).clamp(1.0, 1000.0);
+                }
+                ui.end_row();
+                ui.label("Workpiece height");
+                let mut h = r.workpiece_height / k;
+                if ui
+                    .add(egui::DragValue::new(&mut h).range(1.0 / k..=5000.0 / k).speed(0.5 / k).fixed_decimals(units.decimals()).suffix(units.suffix()))
+                    .on_hover_text("The workpiece's length along the rotary axis")
+                    .changed()
+                {
+                    r.workpiece_height = (h * k).clamp(1.0, 5000.0);
+                }
+                ui.end_row();
+                ui.label("Direction");
+                ui.horizontal(|ui| {
+                    for facing in RotaryFacing::ALL {
+                        let tip = match facing {
+                            RotaryFacing::Horizontal => "Rotary axis left to right: work area width is the workpiece height",
+                            RotaryFacing::Vertical => "Rotary axis front to back: work area height is the workpiece height",
+                        };
+                        ui.radio_value(&mut r.facing, facing, facing.label()).on_hover_text(tip);
+                    }
+                });
+                ui.end_row();
+                ui.label("Orientation");
+                ui.horizontal(|ui| {
+                    let labels = match r.facing {
+                        RotaryFacing::Horizontal => ["Left to right", "Right to left"],
+                        RotaryFacing::Vertical => ["Top to bottom", "Bottom to top"],
+                    };
+                    ui.radio_value(&mut r.orientation, RotaryOrientation::Forward, labels[0]);
+                    ui.radio_value(&mut r.orientation, RotaryOrientation::Reverse, labels[1]);
+                });
+                ui.end_row();
+            });
+            let (w, h) = r.workarea();
+            ui.weak(format!("Work area: {} × {}", units.format(w), units.format(h)));
+        });
+    }
+
     /// The main Laser tab. Returns an action for the app, and whether "Devices…" was clicked.
-    pub fn panel(&mut self, ui: &mut egui::Ui) -> (Option<LaserAction>, bool) {
+    pub fn panel(&mut self, ui: &mut egui::Ui, farm_configured: bool, units: Units) -> (Option<LaserAction>, bool) {
         let mut action = None;
         let mut open_devices = false;
         let connected = self.device.connected;
@@ -1158,9 +1433,16 @@ impl Laser {
         });
         ui.horizontal(|ui| {
             // The full row, lining up with the button pair above; a muted green beside Stop's red.
-            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(ui.available_width(), 30.0));
+            // With a farm configured, the same design can also be sent there instead.
+            let send_width = if farm_configured { 138.0 } else { 0.0 };
+            let gap = if farm_configured { 8.0 } else { 0.0 };
+            let start_width = (ui.available_width() - send_width - gap).max(80.0);
+            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(start_width, 30.0));
             if ui.add_enabled(connected, start).clicked() {
                 action = Some(LaserAction::Start);
+            }
+            if farm_configured && ui.add(egui::Button::new("Send to Farm…").min_size(egui::vec2(send_width, 30.0))).on_hover_text("Plan and queue this design on the farm server").clicked() {
+                action = Some(LaserAction::SendToFarm);
             }
         });
         ui.horizontal(|ui| {
@@ -1203,12 +1485,16 @@ impl Laser {
         });
         self.start_from_ui(ui);
         ui.add_space(4.0);
+        let rotary_supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.settings.cut_selected, "Cut Selected Graphics");
-            if matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl) {
+            if rotary_supported {
                 ui.checkbox(&mut self.settings.rotary.enabled, "Rotary").on_hover_text("Wrap jobs around a roller or chuck (set it up under Laser > Rotary Setup)");
             }
         });
+        if rotary_supported && self.settings.rotary.enabled {
+            self.rotary_quick_edit(ui, units);
+        }
         ui.horizontal(|ui| {
             if ui.button("Preview").clicked() {
                 action = Some(LaserAction::Preview);
@@ -1339,12 +1625,13 @@ impl Laser {
         }
     }
 
-    pub fn move_panel(&mut self, ui: &mut egui::Ui, bed: (f64, f64), units: Units, y_up: bool) {
+    /// `axes` is how positions are shown (see `EtchRayApp::display_axes`).
+    pub fn move_panel(&mut self, ui: &mut egui::Ui, bed: (f64, f64), units: Units, axes: MachineConfig) {
         let connected = self.device.connected;
         if let Some(s) = &self.device.state {
-            let p = self.machine(bed).to_design((s.x, s.y));
-            let y = if y_up { bed.1 - p.y } else { p.y };
-            ui.monospace(format!("X {}  Y {}   {}", units.format(p.x), units.format(y), s.state));
+            let (cfg, swapped) = self.job_config(bed);
+            let (x, y) = axes.to_machine(Self::to_design_point(&cfg, swapped, (s.x, s.y)));
+            ui.monospace(format!("X {}  Y {}   {}", units.format(x), units.format(y), s.state));
         } else {
             ui.weak("Position unknown");
         }
@@ -1377,11 +1664,8 @@ impl Laser {
                 units.drag(ui, &mut self.goto.0, -5000.0..=5000.0);
                 ui.label("Y");
                 units.drag(ui, &mut self.goto.1, -5000.0..=5000.0);
-                if ui.button("Go").clicked() {
-                    let y = if y_up { bed.1 - self.goto.1 } else { self.goto.1 };
-                    if !self.move_to_design(bed, Point::new(self.goto.0, y)) {
-                        self.device.message = Some("That's outside the work area: the head went to the nearest edge instead".into());
-                    }
+                if ui.button("Go").clicked() && !self.move_to_design(bed, axes.to_design(self.goto)) {
+                    self.device.message = Some("That's outside the work area: the head went to the nearest edge instead".into());
                 }
             });
             ui.horizontal(|ui| {
@@ -1396,9 +1680,9 @@ impl Laser {
                     self.device.send(DeviceCmd::MoveTo(x, y, self.settings.rapid_speed));
                 }
                 if let Some((x, y)) = self.settings.user_origin {
-                    let p = self.machine(bed).to_design((x, y));
-                    let yd = if y_up { bed.1 - p.y } else { p.y };
-                    ui.weak(format!("at X {} Y {}", units.format(p.x), units.format(yd)));
+                    let (cfg, swapped) = self.job_config(bed);
+                    let (x, y) = axes.to_machine(Self::to_design_point(&cfg, swapped, (x, y)));
+                    ui.weak(format!("at X {} Y {}", units.format(x), units.format(y)));
                 }
             });
             if self.settings.controller == ControllerKind::Grbl && ui.button("Unlock ($X)").on_hover_text("Clear an alarm lock").clicked() {
@@ -1779,7 +2063,7 @@ impl Laser {
                     self.finder = None;
                     self.wizard = Some(Wizard::new());
                 }
-                if button(ui, !connected, "Import…", "Add machines from a EtchRay device file (.bcdev), or a LightBurn device file (.lbdev) or bundle (.lbzip)") {
+                if button(ui, !connected, "Import…", "Add machines from a EtchRay device file (.erdev), or a LightBurn device file (.lbdev) or bundle (.lbzip)") {
                     let msg = self.import_devices();
                     if !msg.is_empty() {
                         self.device.message = Some(msg);
@@ -1813,11 +2097,15 @@ impl Laser {
                         self.device.message = Some(msg);
                     }
                 }
+                if button(ui, any, "Export Selected…", "Tick the machines to put in one file, for another computer or the farm") {
+                    self.export_pick = Some(vec![true; self.profiles.len()]);
+                }
             });
         });
         if let Some(i) = pick {
             self.select_profile(i);
         }
+        self.export_window(ui.ctx());
     }
 
     /// G-code machines: lines around every job, air command, DTR, and macro buttons.
@@ -1917,7 +2205,7 @@ impl Laser {
                 }
             });
             ui.weak(match r.kind {
-                RotaryKind::Roller => "Roller: the design's height wraps around the object; the object size doesn't matter.",
+                RotaryKind::Roller => "Roller: the design's height wraps around the object. Set the workpiece diameter for the work area preview.",
                 RotaryKind::Chuck => "Chuck: set the object's diameter at the spot being engraved, or its circumference; the other follows.",
             });
             if gcode && r.enabled && r.axis == RotaryAxis::Z && self.settings.z_axis {
@@ -1958,6 +2246,10 @@ impl Laser {
         let shown = if current.is_empty() { "(Choose port)".to_string() } else if missing { format!("{current} (not found)") } else { current.clone() };
         let mut chosen = None;
         let mut refresh = false;
+        // A path that is not in the kernel's serial-port list (a pseudo-terminal, a socat bridge,
+        // a network serial port) can be typed here and is opened directly on connect.
+        let mut typed = current.clone();
+        let mut typed_changed = false;
         ui.add_enabled_ui(enabled, |ui| {
             // Truncate within `width`, not within the rest of the row (see `panel`).
             ui.set_max_width(width);
@@ -1971,6 +2263,9 @@ impl Laser {
                     }
                 }
                 ui.separator();
+                ui.label("Or type a path");
+                typed_changed |= ui.add(egui::TextEdit::singleline(&mut typed).desired_width(width)).changed();
+                ui.separator();
                 refresh = ui.button("⟳ Look again").clicked();
             });
             refresh |= r.response.clicked();
@@ -1981,6 +2276,8 @@ impl Laser {
         }
         if let Some(p) = chosen {
             self.settings.serial_port = p;
+        } else if typed_changed {
+            self.settings.serial_port = typed;
         }
     }
 
@@ -2070,6 +2367,9 @@ mod rotary_tests {
         assert_eq!(old.axis, RotaryAxis::A);
         assert_eq!(old.object_diameter, 90.0);
         assert_eq!(old.kind, RotaryKind::Chuck);
+        assert_eq!(old.facing, RotaryFacing::Horizontal);
+        assert_eq!(old.orientation, RotaryOrientation::Forward);
+        assert_eq!(old.workpiece_height, 100.0);
         let plain: Rotary = serde_json::from_str(r#"{"kind":"Roller"}"#).unwrap();
         assert_eq!(plain.axis, RotaryAxis::Y);
         assert_eq!(plain.travel_per_rotation, 100.0);
@@ -2078,5 +2378,40 @@ mod rotary_tests {
         assert!(text.contains("\"axis\":\"Z\""), "{text}");
         assert!(!text.contains("a_axis"), "{text}");
         assert_eq!(serde_json::from_str::<Rotary>(&text).unwrap().axis, RotaryAxis::Z);
+    }
+
+    #[test]
+    fn rotary_workarea_follows_diameter_height_and_facing() {
+        let mut r = Rotary { object_diameter: 80.0, workpiece_height: 120.0, ..Rotary::default() };
+        let circumference = 80.0 * std::f64::consts::PI;
+        let (w, h) = r.workarea();
+        assert!((w - 120.0).abs() < 1e-9 && (h - circumference).abs() < 1e-9, "{w} × {h}");
+        r.facing = RotaryFacing::Vertical;
+        let (w, h) = r.workarea();
+        assert!((w - circumference).abs() < 1e-9 && (h - 120.0).abs() < 1e-9, "{w} × {h}");
+        r.orientation = RotaryOrientation::Reverse;
+        let text = serde_json::to_string(&r).unwrap();
+        let back: Rotary = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, r);
+        assert_eq!(back.orientation, RotaryOrientation::Reverse);
+    }
+}
+
+#[cfg(test)]
+mod device_file_tests {
+    use super::*;
+
+    fn sample() -> Vec<u8> {
+        let profile = DeviceProfile { name: "Sim".into(), settings: LaserSettings::default() };
+        device_file(&[profile]).into_bytes()
+    }
+
+    #[test]
+    fn both_extensions_open_a_device_file() {
+        for name in ["machines.erdev", "machines.bcdev"] {
+            let (devices, problems) = devices_from_file(name, &sample()).expect(name);
+            assert_eq!(devices.len(), 1, "{name}");
+            assert!(problems.is_empty(), "{name}");
+        }
     }
 }

@@ -36,6 +36,12 @@ impl Material {
         }
     }
 
+    /// The material's unburned surface colour (RGB).
+    pub fn surface_rgb(self) -> [u8; 3] {
+        let c = self.colours().0;
+        [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8]
+    }
+
     /// (surface colour, fully burned colour, grain strength).
     fn colours(self) -> ([f32; 3], [f32; 3], f32) {
         match self {

@@ -4,6 +4,7 @@ use crate::units::Units;
 use er_doc::{Document, ImageAdjust, Shape, ShapeKind};
 use er_geom::nodes::{self, Handle, HandleKind};
 use er_geom::{Affine, BezPath, PathEl, Point, Rect, Vec2};
+use er_job::{MachineConfig, OriginCorner};
 use eframe::egui::{self, Color32, Key, Pos2, Sense, Stroke, StrokeKind};
 use std::collections::{BTreeSet, HashMap};
 
@@ -303,8 +304,9 @@ pub struct Canvas {
     pub polygon_sides: u32,
     /// Inner radius of new stars, as a fraction of the outer radius.
     pub star_ratio: f64,
-    /// Show Y increasing upwards from the bottom of the bed (labels only; data is unchanged).
-    pub y_up: bool,
+    /// Where X and Y are counted from (labels and the grid only; data is unchanged):
+    /// `to_machine` turns a document point into the numbers shown.
+    pub axes: MachineConfig,
     /// Which drag operations the selection handles allow.
     pub allow_move: bool,
     pub allow_size: bool,
@@ -312,6 +314,8 @@ pub struct Canvas {
     pub allow_shear: bool,
     /// Where the machine's (0, 0) is on the bed, if a device is configured.
     pub machine_origin: Option<Point>,
+    /// A smaller work area to draw instead of the document bed (rotary preview), in mm.
+    pub workarea: Option<(f64, f64)>,
     /// Lines to show over the design, highlighted (a live preview: what Trace Image will make).
     pub highlight: Option<er_geom::BezPath>,
     /// The broken outline the interface is pointing at (see Check Design); marked in its own colour.
@@ -374,12 +378,13 @@ impl Default for Canvas {
             units: Units::Millimetres,
             polygon_sides: 6,
             star_ratio: 0.5,
-            y_up: true,
+            axes: MachineConfig { bed: Document::default().bed_size, origin: OriginCorner::BottomLeft, rapid_speed: 0.0 },
             allow_move: true,
             allow_size: true,
             allow_rotate: true,
             allow_shear: true,
             machine_origin: None,
+            workarea: None,
             highlight: None,
             issue: None,
             builder_regions: Vec::new(),
@@ -587,9 +592,14 @@ impl Canvas {
         self.snap_points.iter().copied().filter(|q| q.distance(p) <= tol).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
     }
 
+    /// The work area drawn on the canvas: the rotary preview if set, otherwise the document bed.
+    fn workarea_size(&self, doc: &Document) -> (f64, f64) {
+        self.workarea.unwrap_or(doc.bed_size)
+    }
+
     /// Smart-guide targets for moving `moving`: other shapes' edges and centres, the bed's, and ruler guides.
-    fn guide_targets(doc: &Document, moving: &BTreeSet<u64>) -> (Vec<f64>, Vec<f64>) {
-        let (w, h) = doc.bed_size;
+    fn guide_targets(&self, doc: &Document, moving: &BTreeSet<u64>) -> (Vec<f64>, Vec<f64>) {
+        let (w, h) = self.workarea_size(doc);
         let (mut xs, mut ys) = (vec![0.0, w / 2.0, w], vec![0.0, h / 2.0, h]);
         for b in doc.shapes.iter().filter(|s| !moving.contains(&s.id) && doc.layers[s.layer].visible).filter_map(|s| s.bounds()).take(2000) {
             xs.extend([b.x0, b.center().x, b.x1]);
@@ -614,7 +624,8 @@ impl Canvas {
         }
         if self.snap_to_grid && self.grid_mm > 0.0 {
             let g = self.grid_mm;
-            Point::new((p.x / g).round() * g, (p.y / g).round() * g)
+            let (x, y) = self.axes.to_machine(p);
+            self.axes.to_design(((x / g).round() * g, (y / g).round() * g))
         } else {
             p
         }
@@ -663,7 +674,8 @@ impl Canvas {
         let rect = response.rect;
         let origin = rect.min;
         if self.needs_fit {
-            self.view.fit_rect(Rect::new(0.0, 0.0, doc.bed_size.0, doc.bed_size.1), rect.size());
+            let (w, h) = self.workarea_size(doc);
+            self.view.fit_rect(Rect::new(0.0, 0.0, w, h), rect.size());
             self.needs_fit = false;
         }
         if let Some(area) = self.pending_zoom.take() {
@@ -913,6 +925,7 @@ impl Canvas {
         if er_doc::effects::busy() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         }
+        self.draw_rotary_guides(&painter, origin);
         if self.tool == Tool::ShapeBuilder {
             let hover = response.hover_pos().map(|p| self.view.to_doc(origin, p));
             self.draw_builder(&painter, origin, ui.input(|i| i.modifiers.alt), hover);
@@ -1059,7 +1072,7 @@ impl Canvas {
             painter.line_segment([c - egui::vec2(0.0, 10.0), c + egui::vec2(0.0, 10.0)], red);
         }
         if self.show_rulers {
-            self.draw_rulers(&painter, rect, doc.bed_size.1, hover_doc, ui.visuals());
+            self.draw_rulers(&painter, rect, hover_doc, ui.visuals());
         }
 
         (actions, hover_doc, response)
@@ -1408,7 +1421,7 @@ impl Canvas {
                 } else if let Some(SelectHandle::Move) = handle {
                     actions.push(CanvasAction::Checkpoint("Move"));
                     let bounds = doc.bounds_of(selection.iter().copied()).unwrap_or(Rect::from_points(press, press));
-                    let targets = Self::guide_targets(doc, selection);
+                    let targets = self.guide_targets(doc, selection);
                     self.gesture = Some(Gesture::Move { start: self.snap(press), bounds, applied: Vec2::ZERO, targets });
                 } else {
                     match doc.hit_test(press, hit_tol) {
@@ -1420,7 +1433,7 @@ impl Canvas {
                                 actions.push(CanvasAction::Checkpoint("Move"));
                                 let moving: BTreeSet<u64> = if selection.contains(&id) { selection.clone() } else { BTreeSet::from([id]) };
                                 let bounds = doc.bounds_of(moving.iter().copied()).unwrap_or(Rect::from_points(press, press));
-                                let targets = Self::guide_targets(doc, &moving);
+                                let targets = self.guide_targets(doc, &moving);
                                 self.gesture = Some(Gesture::Move { start: self.snap(press), bounds, applied: Vec2::ZERO, targets });
                             }
                         }
@@ -1564,8 +1577,8 @@ impl Canvas {
 
     fn measure_text(&self, a: Point, b: Point) -> String {
         let d = b - a;
-        let dy = if self.y_up { -d.y } else { d.y };
-        format!("{} (ΔX {}, ΔY {}) at {:.1}°", self.units.format(d.hypot()), self.units.format(d.x), self.units.format(dy), (-d.y).atan2(d.x).to_degrees())
+        let (from, to) = (self.axes.to_machine(a), self.axes.to_machine(b));
+        format!("{} (ΔX {}, ΔY {}) at {:.1}°", self.units.format(d.hypot()), self.units.format(to.0 - from.0), self.units.format(to.1 - from.1), (-d.y).atan2(d.x).to_degrees())
     }
 
     fn measure_tool(&mut self, response: &egui::Response, pointer: Option<Point>, actions: &mut Vec<CanvasAction>) {
@@ -1816,8 +1829,34 @@ impl Canvas {
         // the width the laser will leave.
         let width = (self.spot_mm.max(0.0) * self.view.zoom as f64).max(0.75) as f32;
         let stroke = Stroke::new(width, color);
+        // Batch the many short scan lines into one mesh: tens of thousands of individual line
+        // shapes are slow to tessellate every frame on a busy fill layer.
+        let half = width * 0.5;
+        let mut mesh = egui::Mesh::default();
+        let mut long_paths: Vec<Vec<Pos2>> = Vec::new();
         for path in fill.paths.iter().filter(|p| !p.is_off() && p.points.len() >= 2) {
-            let points: Vec<Pos2> = path.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
+            if path.points.len() == 2 {
+                let a = self.view.to_screen(origin, path.points[0]);
+                let b = self.view.to_screen(origin, path.points[1]);
+                let d = b - a;
+                let len = d.length();
+                if len <= 1e-6 {
+                    continue;
+                }
+                let n = egui::vec2(-d.y, d.x) / len * half;
+                let idx = mesh.vertices.len() as u32;
+                for pos in [a + n, b + n, b - n, a - n] {
+                    mesh.vertices.push(egui::epaint::Vertex::untextured(pos, color));
+                }
+                mesh.indices.extend([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3]);
+            } else {
+                long_paths.push(path.points.iter().map(|p| self.view.to_screen(origin, *p)).collect());
+            }
+        }
+        if !mesh.indices.is_empty() {
+            painter.add(egui::Shape::mesh(mesh));
+        }
+        for points in long_paths {
             painter.add(egui::Shape::line(points, stroke));
         }
     }
@@ -1911,31 +1950,59 @@ impl Canvas {
 
     fn draw_bed(&self, painter: &egui::Painter, origin: Pos2, doc: &Document) {
         let colors = self.board();
-        let (w, h) = doc.bed_size;
+        let (w, h) = self.workarea_size(doc);
         let bed = egui::Rect::from_two_pos(self.view.to_screen(origin, Point::ORIGIN), self.view.to_screen(origin, Point::new(w, h)));
         painter.rect_filled(bed, 0.0, colors.bed);
-        // Grid: every `grid_mm`, thinned out when lines would be closer than 6 px.
+        // Grid: every `grid_mm` from the corner positions are counted from, thinned out when lines
+        // would be closer than 6 px.
         let mut step = self.grid_mm.max(0.1);
         while step * (self.view.zoom as f64) < 6.0 {
             step *= 2.0;
         }
         let grid = Stroke::new(1.0, colors.grid);
-        let mut x = 0.0;
-        while x <= w {
-            painter.line_segment([self.view.to_screen(origin, Point::new(x, 0.0)), self.view.to_screen(origin, Point::new(x, h))], grid);
-            x += step;
-        }
-        let mut y = 0.0;
-        while y <= h {
-            painter.line_segment([self.view.to_screen(origin, Point::new(0.0, y)), self.view.to_screen(origin, Point::new(w, y))], grid);
-            y += step;
+        let mut d = 0.0;
+        while d <= w.max(h) {
+            let at = self.axes.to_design((d, d));
+            if d <= w {
+                painter.line_segment([self.view.to_screen(origin, Point::new(at.x, 0.0)), self.view.to_screen(origin, Point::new(at.x, h))], grid);
+            }
+            if d <= h {
+                painter.line_segment([self.view.to_screen(origin, Point::new(0.0, at.y)), self.view.to_screen(origin, Point::new(w, at.y))], grid);
+            }
+            d += step;
         }
         painter.rect_stroke(bed, 0.0, Stroke::new(1.5, colors.border), StrokeKind::Outside);
     }
 
-    /// Rulers on all four edges, in the display units (Y counted up from the bed bottom when `y_up`),
-    /// with a cursor marker.
-    fn draw_rulers(&self, painter: &egui::Painter, rect: egui::Rect, bed_height: f64, hover: Option<Point>, visuals: &egui::Visuals) {
+    /// Light dotted centre and quarter lines on the rotary work area, for lining things up.
+    fn draw_rotary_guides(&self, painter: &egui::Painter, origin: Pos2) {
+        let Some((w, h)) = self.workarea else { return };
+        let (centre_colour, quarter_colour) = if self.dark_board {
+            (Color32::from_rgba_unmultiplied(140, 225, 255, 190), Color32::from_rgba_unmultiplied(170, 235, 255, 100))
+        } else {
+            (Color32::from_rgba_unmultiplied(20, 150, 220, 175), Color32::from_rgba_unmultiplied(80, 180, 230, 105))
+        };
+        let vertical = |x: f64| {
+            let a = self.view.to_screen(origin, Point::new(x, 0.0));
+            let b = self.view.to_screen(origin, Point::new(x, h));
+            [a, b]
+        };
+        let horizontal = |y: f64| {
+            let a = self.view.to_screen(origin, Point::new(0.0, y));
+            let b = self.view.to_screen(origin, Point::new(w, y));
+            [a, b]
+        };
+        for (f, centre) in [(0.25, false), (0.5, true), (0.75, false)] {
+            let (colour, width, dash, gap) = if centre { (centre_colour, 1.2, 5.0, 4.0) } else { (quarter_colour, 1.0, 3.0, 5.0) };
+            let stroke = Stroke::new(width, colour);
+            painter.add(egui::Shape::dashed_line(&vertical(w * f), stroke, dash, gap));
+            painter.add(egui::Shape::dashed_line(&horizontal(h * f), stroke, dash, gap));
+        }
+    }
+
+    /// Rulers on all four edges, in the display units and counted from the corner `axes` says, with
+    /// a cursor marker.
+    fn draw_rulers(&self, painter: &egui::Painter, rect: egui::Rect, hover: Option<Point>, visuals: &egui::Visuals) {
         let origin = rect.min;
         let bg = visuals.panel_fill;
         let ink = visuals.text_color();
@@ -1969,14 +2036,15 @@ impl Canvas {
         for s in strips {
             painter.rect_filled(s, 0.0, bg);
         }
-        // Displayed value <-> document coordinate.
-        let disp_y = |y_mm: f64| if self.y_up { bed_height - y_mm } else { y_mm };
-        // Horizontal rulers (top and bottom).
-        let (x0, x1) = (self.view.to_doc(origin, rect.left_top()).x / unit, self.view.to_doc(origin, rect.right_top()).x / unit);
+        // The values shown at two opposite corners (either way round on each axis).
+        let (xa, ya) = self.axes.to_machine(self.view.to_doc(origin, rect.left_top()));
+        let (xb, yb) = self.axes.to_machine(self.view.to_doc(origin, rect.right_bottom()));
+        // Horizontal rulers (top and bottom): ticks at displayed values.
+        let (lo, hi) = (xa.min(xb) / unit, xa.max(xb) / unit);
         for (i, strip) in strips[..2].iter().enumerate() {
-            let mut v = (x0 / minor).floor() * minor;
-            while v <= x1 {
-                let sx = self.view.to_screen(origin, Point::new(v * unit, 0.0)).x;
+            let mut v = (lo / minor).floor() * minor;
+            while v <= hi {
+                let sx = self.view.to_screen(origin, self.axes.to_design((v * unit, 0.0))).x;
                 let is_major = ((v / major).round() * major - v).abs() < minor * 0.01;
                 let len = if is_major { RULER_PX } else { RULER_PX * 0.35 };
                 let (a, b) = if i == 0 { (strip.bottom() - len, strip.bottom()) } else { (strip.top(), strip.top() + len) };
@@ -1988,14 +2056,12 @@ impl Canvas {
                 v += minor;
             }
         }
-        // Vertical rulers (left and right): ticks at displayed values.
-        let ya = disp_y(self.view.to_doc(origin, rect.left_top()).y) / unit;
-        let yb = disp_y(self.view.to_doc(origin, rect.left_bottom()).y) / unit;
-        let (lo, hi) = (ya.min(yb), ya.max(yb));
+        // Vertical rulers (left and right).
+        let (lo, hi) = (ya.min(yb) / unit, ya.max(yb) / unit);
         for (i, strip) in strips[2..].iter().enumerate() {
             let mut v = (lo / minor).floor() * minor;
             while v <= hi {
-                let sy = self.view.to_screen(origin, Point::new(0.0, disp_y(v * unit))).y;
+                let sy = self.view.to_screen(origin, self.axes.to_design((0.0, v * unit))).y;
                 let is_major = ((v / major).round() * major - v).abs() < minor * 0.01;
                 let len = if is_major { RULER_PX } else { RULER_PX * 0.35 };
                 let (a, b) = if i == 0 { (strip.right() - len, strip.right()) } else { (strip.left(), strip.left() + len) };
@@ -2041,7 +2107,7 @@ impl Canvas {
             }
             (Some(Gesture::Create { start }), Some(h)) => {
                 if let Some((kind, t)) = self.make_shape(*start, self.snap(h), shift) {
-                    let shape = Shape { id: 0, kind, transform: t, layer: 0, locked: false, group: None, effects: Vec::new(), cut: None };
+                    let shape = Shape { id: 0, kind, transform: t, layer: 0, locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None };
                     let path = shape.world_path();
                     let ghost = Stroke::new(1.0, color.gamma_multiply(0.45));
                     for (copy, stroke) in std::iter::once((Affine::IDENTITY, stroke)).chain(self.symmetry.copies().into_iter().map(|c| (c, ghost))) {

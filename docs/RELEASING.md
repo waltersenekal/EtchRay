@@ -127,6 +127,8 @@ Each release contains:
 |---|---|
 | `EtchRay-<version>-windows-x86_64.zip` | `etchray.exe`, manual PDF, README, changelog, licence, notices, build info |
 | `EtchRay-<version>-linux-x86_64.tar.gz` | `etchray`, manual PDF, README, changelog, licence, notices, build info |
+| `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, desktop entry, icons and documentation |
+| `EtchRay-<version>-linux-x86_64.AppImage` | Portable AppImage with desktop file, icons and documentation |
 | `SHA256SUMS.txt` | checksums for the archives |
 
 Windows binaries are not code-signed, so Windows SmartScreen may ask for confirmation the first

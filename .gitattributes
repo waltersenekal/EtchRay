@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Simulator launchers: Windows batch files keep CRLF, Unix scripts stay LF.
+*.bat text eol=crlf
+*.sh text eol=lf
+*.py text eol=lf

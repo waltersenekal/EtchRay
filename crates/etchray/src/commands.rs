@@ -18,6 +18,8 @@ pub enum Command {
     Open,
     Save,
     SaveAs,
+    /// Save, then offer the file to a phone or tablet on the same network by QR code.
+    ShareToDevice,
     Import,
     ExportSvg,
     ExportDxf,
@@ -130,6 +132,7 @@ impl Command {
             Open => "Open…".into(),
             Save => "Save".into(),
             SaveAs => "Save As…".into(),
+            ShareToDevice => "Share to Device…".into(),
             Import => "Import…".into(),
             ExportSvg => "Export SVG…".into(),
             ExportDxf => "Export DXF…".into(),
@@ -313,11 +316,13 @@ impl EtchRayApp {
             Redo => self.history.can_redo(),
             SplitText => self.selection.iter().filter_map(|id| self.doc.shape(*id)).any(|s| matches!(s.kind, ShapeKind::Text { .. }) && !s.locked),
             Cut | Copy | Duplicate | Delete | Lock | Unlock | ConvertToPath | Mirror(_) | Rotate(_) | MoveToBedCenter | Order(_) | GridArray | CircularArray | Nest | Offset
-            | BreakApart | ClosePaths | ReversePath | ReverseCutDirection | ResetCutStart | ZoomToSelection | Ungroup | RoundCorners => n > 0,
+            | BreakApart | ClosePaths | ReversePath | ReverseCutDirection | ResetCutStart | ZoomToSelection | RoundCorners => n > 0,
+            Ungroup => self.selection.iter().filter_map(|id| self.doc.shape(*id)).any(|s| s.group.is_some()),
             CloseShape => self.selection.iter().filter_map(|id| self.doc.shape(*id)).any(|s| !s.locked && matches!(s.kind, ShapeKind::Path(_)) && !s.is_closed()),
             Paste | PasteInPlace => !self.clipboard.is_empty(),
             ExportSvg | ExportDxf | SelectAll | InvertSelection | DeleteDuplicates | CheckDesign | CutBox | SelectOpenShapes | SelectCurrentLayer => !self.doc.shapes.is_empty(),
-            Group | Boolean(_) | AutoJoin => n > 1,
+            Group => units > 1,
+            Boolean(_) | AutoJoin => n > 1,
             Align(_) | MakeSameWidth | MakeSameHeight | Dock(_) => units > 1,
             Distribute(_) => units > 2,
             TraceImage => self.single_image().is_some(),
@@ -345,7 +350,7 @@ impl EtchRayApp {
             UnclipImage => self.selection.iter().filter_map(|id| self.doc.shape(*id)).any(|s| matches!(&s.kind, ShapeKind::Image { clip: Some(_), .. })),
             SaveGcode => self.laser.settings.controller == crate::laser::ControllerKind::Grbl && !self.doc.shapes.is_empty(),
             MachineSettings => self.laser.settings.controller == crate::laser::ControllerKind::Grbl && self.laser.settings.dialect.is_grbl(),
-            New | Open | Save | SaveAs | Import | Barcode | MaterialTest | BoxGenerator | RotarySetup | Preview | RunInSections | ZoomToBed | ProductionQueue | PixScan => true,
+            New | Open | Save | SaveAs | ShareToDevice | Import | Barcode | MaterialTest | BoxGenerator | RotarySetup | Preview | RunInSections | ZoomToBed | ProductionQueue | PixScan => true,
         }
     }
 
@@ -387,6 +392,7 @@ impl EtchRayApp {
             Open => self.open(),
             Save => self.save(false),
             SaveAs => self.save(true),
+            ShareToDevice => self.share_to_device(),
             Import => self.import(),
             ExportSvg => self.export_svg(),
             ExportDxf => self.export_dxf(),

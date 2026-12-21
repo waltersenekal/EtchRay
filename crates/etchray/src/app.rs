@@ -4,6 +4,7 @@ use crate::camera::{CameraAction, CameraSettings, CameraUi};
 use crate::canvas::{Canvas, CanvasAction, Tool};
 use crate::commands::Command;
 use crate::device::Device;
+use crate::farm::{FarmDialog, FARM_KEY};
 use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
 use crate::laser::{DeviceStore, Laser, LaserAction, LaserSettings};
 use crate::panels::{migrate_operations, migrate_presets, normalize_library, CutsTab, LaserTab, Material, MaterialEditor, MaterialNameAction, OldPreset};
@@ -13,6 +14,7 @@ use er_doc::{Document, History, LayerMode, Shape, ShapeKind, TextStyle, CUT_LAYE
 use er_geom::ops::BooleanOp;
 use er_geom::{Affine, Point, Vec2};
 use er_io::fonts::FontLibrary;
+use er_job::OriginCorner;
 use eframe::egui::{self, Color32, Key};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -22,6 +24,7 @@ use std::path::{Path, PathBuf};
 const LASER_KEY: &str = "laser_settings";
 const DEVICES_KEY: &str = "devices";
 const REMOTE_KEY: &str = "remote";
+const FARM_SETTINGS_KEY: &str = FARM_KEY;
 /// Pre-material-library saved presets (a flat list), read once to migrate.
 const LIBRARY_KEY: &str = "cut_library";
 /// The first material-library format (one material with a list of operations), migrated once.
@@ -61,6 +64,27 @@ impl ColorScheme {
     }
 }
 
+/// The corner of the bed that positions on screen are counted from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ZeroCorner {
+    /// The selected machine's origin.
+    #[default]
+    Machine,
+    BottomLeft,
+    TopLeft,
+}
+
+impl ZeroCorner {
+    /// The corner to use; `machine` is the selected machine's origin, if there is one.
+    pub fn corner(self, machine: Option<OriginCorner>) -> OriginCorner {
+        match self {
+            ZeroCorner::Machine => machine.unwrap_or(OriginCorner::BottomLeft),
+            ZeroCorner::BottomLeft => OriginCorner::BottomLeft,
+            ZeroCorner::TopLeft => OriginCorner::TopLeft,
+        }
+    }
+}
+
 /// Editor preferences, remembered between runs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,8 +109,13 @@ pub struct ViewPrefs {
     pub snap_to_objects: bool,
     pub grid_mm: f64,
     pub show_rulers: bool,
-    /// Show Y counted up from the bottom of the bed.
-    pub y_up: bool,
+    /// Where X and Y are counted from on screen.
+    pub zero_corner: ZeroCorner,
+    /// Old Y-up setting from before `zero_corner`; read once to migrate.
+    #[serde(default, rename = "y_up", skip_serializing)]
+    legacy_y_up: Option<bool>,
+    /// Save the fonts used by text shapes inside the project file so it can be edited elsewhere.
+    pub embed_fonts: bool,
     /// Selection point used by the edit bar (0..9, row-major from the top-left; 4 = centre).
     pub anchor: usize,
     /// Preview: show rapid moves between cuts.
@@ -97,6 +126,19 @@ pub struct ViewPrefs {
     pub allow_shear: bool,
     /// Material whose recipes are applied when a layer's mode changes (index into the library).
     pub layer_material: usize,
+}
+
+impl ViewPrefs {
+    /// Moves the old `y_up` preference into `zero_corner`. An explicit top-left choice stays
+    /// top-left; the old default (Y up from bottom-left) becomes Machine origin so positions
+    /// follow the selected machine's origin corner.
+    fn migrate(&mut self) {
+        if let Some(y_up) = self.legacy_y_up.take()
+            && !y_up
+        {
+            self.zero_corner = ZeroCorner::TopLeft;
+        }
+    }
 }
 
 impl Default for ViewPrefs {
@@ -116,7 +158,9 @@ impl Default for ViewPrefs {
             snap_to_objects: true,
             grid_mm: 10.0,
             show_rulers: true,
-            y_up: true,
+            zero_corner: ZeroCorner::Machine,
+            legacy_y_up: None,
+            embed_fonts: false,
             anchor: 4,
             preview_show_travel: true,
             allow_move: true,
@@ -213,7 +257,13 @@ pub struct EtchRayApp {
     /// Set once the user has agreed to close, so the next close request goes through.
     closing: bool,
     remote_settings: crate::remote::RemoteSettings,
+    /// Send to Farm: the window, its settings and the worker that talks to the server.
+    pub(crate) farm: FarmDialog,
     remote: Option<crate::remote::RemoteServer>,
+    /// Share to Device: the saved project being offered on the network, while its window is open.
+    device_share: Option<crate::share::DeviceShare>,
+    /// Share to Device: a project just saved, to start sharing on the next frame.
+    share_request: Option<PathBuf>,
     remote_error: Option<String>,
     /// When status and camera were last published (egui time, s).
     remote_published: f64,
@@ -366,6 +416,7 @@ fn readable_text(ctx: &egui::Context) {
 impl EtchRayApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut prefs: ViewPrefs = cc.storage.and_then(|s| eframe::get_value(s, VIEW_KEY)).unwrap_or_default();
+        prefs.migrate();
         apply_color_scheme(&cc.egui_ctx, &prefs);
         crate::diagnostics::log_renderer(cc);
         let settings: Option<LaserSettings> = cc.storage.and_then(|s| eframe::get_value(s, LASER_KEY));
@@ -439,7 +490,10 @@ impl EtchRayApp {
             recovery_checked: false,
             closing: false,
             remote_settings: cc.storage.and_then(|s| eframe::get_value(s, REMOTE_KEY)).unwrap_or_default(),
+            farm: FarmDialog::new(cc.storage.and_then(|s| eframe::get_value(s, FARM_SETTINGS_KEY)).unwrap_or_default()),
             remote: None,
+            device_share: None,
+            share_request: None,
             remote_error: None,
             remote_published: f64::NEG_INFINITY,
             remote_camera: f64::NEG_INFINITY,
@@ -619,8 +673,12 @@ impl EtchRayApp {
         }
         match Document::load(&path) {
             Ok(doc) => {
+                let problems = self.fonts.add_embedded(&doc.embedded_fonts);
                 self.doc = doc;
                 self.after_load(Some(path));
+                if !problems.is_empty() {
+                    self.status += &format!(" ({})", problems.join("; "));
+                }
             }
             Err(e) => self.error(format!("Could not open {}: {e}", path.display())),
         }
@@ -703,6 +761,31 @@ impl EtchRayApp {
         self.canvas.request_fit();
     }
 
+    /// The font files needed by the document's text shapes, for embedding in a project.
+    fn fonts_to_embed(&self) -> (Vec<er_doc::EmbeddedFont>, Vec<String>) {
+        let mut wanted: BTreeSet<(String, bool, bool)> = BTreeSet::new();
+        for s in &self.doc.shapes {
+            if let ShapeKind::Text { font, bold, italic, .. } = &s.kind
+                && font != er_io::single_line::FAMILY
+            {
+                wanted.insert((font.clone(), *bold, *italic));
+            }
+        }
+        let mut raw: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut warnings = Vec::new();
+        for (family, bold, italic) in wanted {
+            let Some(bytes) = self.fonts.font_data(&family, bold, italic) else {
+                warnings.push(format!("font \"{family}\" was not found and could not be embedded"));
+                continue;
+            };
+            if !raw.iter().any(|(_, b)| *b == bytes) {
+                raw.push((family, bytes));
+            }
+        }
+        let fonts = raw.into_iter().map(|(family, bytes)| er_doc::EmbeddedFont::from_bytes(family, &bytes)).collect();
+        (fonts, warnings)
+    }
+
     pub(crate) fn save(&mut self, save_as: bool) {
         let path = match (&self.file, save_as) {
             (Some(p), false) => p.clone(),
@@ -711,14 +794,95 @@ impl EtchRayApp {
                 p
             }
         };
+        let (mut embedded, mut warnings) = (0usize, Vec::new());
+        if self.prefs.embed_fonts {
+            let (fonts, problems) = self.fonts_to_embed();
+            embedded = fonts.len();
+            warnings = problems;
+            self.doc.embedded_fonts = fonts;
+        }
         match self.doc.save(&path) {
             Ok(()) => {
                 self.saved_revision = self.revision;
                 self.status = format!("Saved {}", path.display());
+                if embedded > 0 {
+                    self.status += &format!(" ({} font file{} embedded)", embedded, if embedded == 1 { "" } else { "s" });
+                }
+                if !warnings.is_empty() {
+                    self.status += &format!(" ({})", warnings.join("; "));
+                }
                 crate::recovery::remember(&mut self.prefs.recent, &path);
                 self.file = Some(path);
             }
             Err(e) => self.error(format!("Could not save {}: {e}", path.display())),
+        }
+    }
+
+    /// Saves the project (asking where, the first time), then offers the saved file to a phone or tablet on
+    /// the same network: the window shows a QR code to scan.
+    pub(crate) fn share_to_device(&mut self) {
+        self.device_share = None;
+        self.save(false);
+        // Cancelled, or the save failed (which has already said why).
+        self.share_request = self.file.clone().filter(|_| !self.is_dirty());
+    }
+
+    /// The Share to Device window: the QR code and address, until it's closed or the time is up.
+    fn share_window(&mut self, ctx: &egui::Context) {
+        if let Some(path) = self.share_request.take() {
+            let started = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display())).and_then(|bytes| {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::share::DeviceShare::start(&name, bytes, ctx.clone())
+            });
+            match started {
+                Ok(share) => self.device_share = Some(share),
+                Err(e) => self.error(e),
+            }
+        }
+        let Some(share) = &self.device_share else { return };
+        let Some(left) = share.time_left() else {
+            self.device_share = None;
+            self.status = "Share to Device: the file is no longer shared".into();
+            return;
+        };
+        let mut open = true;
+        let mut stop = false;
+        crate::dialogs::centered(ctx, "Share to Device").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.vertical_centered(|ui| {
+                ui.label(egui::RichText::new(&share.name).strong());
+                ui.add_space(4.0);
+                share.qr_ui(ui, 260.0);
+                ui.add_space(4.0);
+                ui.label("Scan with a phone or tablet camera to download the project.");
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&share.url).small().monospace()).wrap());
+            });
+            ui.horizontal(|ui| {
+                if ui.small_button("Copy link").clicked() {
+                    ui.ctx().copy_text(share.url.clone());
+                }
+                let n = share.downloads();
+                ui.weak(match n {
+                    0 => "Not downloaded yet".to_string(),
+                    1 => "Downloaded once".to_string(),
+                    n => format!("Downloaded {n} times"),
+                });
+            });
+            ui.add_space(4.0);
+            ui.weak(format!(
+                "The phone or tablet must be on the same network as this PC. The file stays available for {} more minute(s), or until this window is closed. If it doesn't load, allow EtchRay through the firewall on private networks.",
+                left.as_secs().div_ceil(60)
+            ));
+            ui.add_space(4.0);
+            stop = ui.button("Stop sharing").clicked();
+        });
+        // Repaint now and then for the countdown.
+        ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        if !open || stop {
+            self.device_share = None;
         }
     }
 
@@ -770,10 +934,14 @@ impl EtchRayApp {
             if other.shapes.is_empty() {
                 return Err("the project is empty".into());
             }
+            let font_problems = self.fonts.add_embedded(&other.embedded_fonts);
             self.checkpoint_named(&format!("Import {name}"));
             let ids = edit::merge_project(&mut self.doc, &other);
             self.place_on_bed(&ids);
             self.status = format!("Imported {} shape(s) from {name}", ids.len());
+            if !font_problems.is_empty() {
+                self.status += &format!(" ({})", font_problems.join("; "));
+            }
             self.selection = ids;
             return Ok(());
         }
@@ -1001,11 +1169,15 @@ impl EtchRayApp {
                     == rfd::MessageDialogResult::Yes;
                 match restore.then(|| Document::load(&backup)) {
                     Some(Ok(doc)) => {
+                        let font_problems = self.fonts.add_embedded(&doc.embedded_fonts);
                         self.doc = doc;
                         self.after_load(info.file.clone());
                         // Restored changes aren't saved yet.
                         self.revision += 1;
                         self.status = format!("Restored your design from {}. Save it to keep it.", info.age());
+                        if !font_problems.is_empty() {
+                            self.status += &format!(" ({})", font_problems.join("; "));
+                        }
                     }
                     Some(Err(e)) => {
                         self.error(format!("The backup couldn't be read: {e}"));
@@ -1114,6 +1286,27 @@ impl EtchRayApp {
         }
     }
 
+    /// Opens the Send to Farm window with a snapshot of the current design.
+    fn open_farm(&mut self) {
+        let doc = match self.evaluated_doc() {
+            Ok(doc) => doc,
+            Err(error) => {
+                self.error(format!("Cannot send to the farm: {error}"));
+                return;
+            }
+        };
+        let name = self
+            .file
+            .as_ref()
+            .and_then(|path| path.file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Design".into());
+        match doc.to_json() {
+            Ok(json) => self.farm.open(name, json),
+            Err(error) => self.error(format!("Cannot send to the farm: {error}")),
+        }
+    }
+
     pub(crate) fn error(&mut self, message: String) {
         rfd::MessageDialog::new().set_title("EtchRay").set_level(rfd::MessageLevel::Error).set_description(&message).show();
         self.status = message;
@@ -1217,6 +1410,9 @@ impl EtchRayApp {
         }
         let mut job = er_job::build(&self.evaluated_doc()?, only, self.laser.build_options());
         self.cap_job_speed(&mut job);
+        if let Some((w, h)) = self.laser.rotary_workarea() {
+            job = job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h));
+        }
         Ok(job)
     }
 
@@ -1479,10 +1675,17 @@ impl EtchRayApp {
     }
 
     pub(crate) fn laser_action(&mut self, action: LaserAction) {
+        // Sending to the farm needs the design, not a built local job.
+        if matches!(action, LaserAction::SendToFarm) {
+            self.open_farm();
+            return;
+        }
         let bed = self.doc.bed_size;
         let result = self.design_job().and_then(|job| match action {
             LaserAction::Preview => {
-                self.preview = Some(Preview::new(job, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel));
+                let mut preview = Preview::new(job, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                preview.set_rotary(self.laser.rotary_preview());
+                self.preview = Some(preview);
                 Ok(())
             }
             LaserAction::Frame | LaserAction::Lp2Frame(_) => {
@@ -1500,6 +1703,7 @@ impl EtchRayApp {
                 })
             }
             LaserAction::FrameOutline => self.laser.frame_with_laser(&job, bed).map(|_| ()),
+            LaserAction::SendToFarm => Ok(()),
             LaserAction::Start => self.laser.start(&job, bed, "Start this job on the laser?").map(|sent| {
                 if sent {
                     self.laser.lp2_frame_until.set(None);
@@ -1583,7 +1787,7 @@ impl EtchRayApp {
         egui::MenuBar::new().ui(ui, |ui| {
             let mut bar = Vec::new();
             bar.push(ui.menu_button("File", |ui| {
-                for c in [New, Open, Save, SaveAs] {
+                for c in [New, Open, Save, SaveAs, ShareToDevice] {
                     self.command_item(ui, c);
                 }
                 ui.separator();
@@ -1623,6 +1827,12 @@ impl EtchRayApp {
                 ui.separator();
                 if ui.button("Exit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }).response);
+            bar.push(ui.menu_button("Farm", |ui| {
+                if ui.button("Send to Farm…").clicked() {
+                    self.open_farm();
+                    ui.close();
                 }
             }).response);
             bar.push(ui.menu_button("Edit", |ui| {
@@ -1907,10 +2117,12 @@ impl EtchRayApp {
                     }
                 });
                 ui.end_row();
-                ui.label("Y axis");
+                ui.label("Count X and Y from");
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.prefs.y_up, true, "Up (origin bottom-left)");
-                    ui.radio_value(&mut self.prefs.y_up, false, "Down (origin top-left)");
+                    let z = &mut self.prefs.zero_corner;
+                    ui.radio_value(z, ZeroCorner::Machine, "Machine origin").on_hover_text("The Origin corner of the selected machine (Devices), so positions match the machine's own");
+                    ui.radio_value(z, ZeroCorner::BottomLeft, "Bottom left");
+                    ui.radio_value(z, ZeroCorner::TopLeft, "Top left");
                 });
                 ui.end_row();
                 ui.label("Grid spacing");
@@ -1925,6 +2137,10 @@ impl EtchRayApp {
                 ui.end_row();
                 ui.label("Rulers");
                 ui.checkbox(&mut self.prefs.show_rulers, "Show rulers");
+                ui.end_row();
+                ui.label("Fonts");
+                ui.checkbox(&mut self.prefs.embed_fonts, "Embed fonts used in saved projects")
+                    .on_hover_text("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
                 ui.end_row();
                 ui.label("Colour scheme");
                 egui::ComboBox::from_id_salt("color-scheme")
@@ -2008,6 +2224,17 @@ impl EtchRayApp {
                 }
                 ui.weak("Anyone on your network with the PIN can pause or stop the laser. Windows may ask you to allow EtchRay through the firewall: allow it on private networks only.");
             }
+            ui.separator();
+            ui.strong("Farm server");
+            ui.horizontal(|ui| {
+                ui.label("Address");
+                ui.add(egui::TextEdit::singleline(&mut self.farm.settings.url).desired_width(210.0).hint_text("http://192.168.1.20:8788"));
+                ui.separator();
+                ui.label("API token");
+                ui.add(egui::TextEdit::singleline(&mut self.farm.settings.token).password(true).desired_width(210.0));
+            });
+            ui.checkbox(&mut self.farm.settings.allow_invalid_cert, "Accept the farm's self-signed certificate");
+            ui.weak("Create a token under Account in the farm console. Send to Farm appears next to Start once both are set.");
         });
         self.show_settings = open;
         let after = (self.prefs.scheme, self.prefs.custom_bg, self.prefs.custom_panel, self.prefs.custom_accent);
@@ -2052,7 +2279,8 @@ impl EtchRayApp {
             .map_err(|e| e.to_string())
             .and_then(|text| serde_json::from_str::<ViewPrefs>(&text).map_err(|e| e.to_string()));
         match result {
-            Ok(prefs) => {
+            Ok(mut prefs) => {
+                prefs.migrate();
                 self.prefs = prefs;
                 apply_color_scheme(ctx, &self.prefs);
                 self.settings_message = Some(format!("Imported settings from {}", path.display()));
@@ -2833,7 +3061,8 @@ impl EtchRayApp {
             let u = self.prefs.units;
             if let Some(p) = self.cursor {
                 let k = u.mm_per_unit();
-                ui.monospace(format!("x: {:.2}, y: {:.2} {}", p.x / k, self.display_y(p.y) / k, u.suffix().trim()));
+                let (x, y) = self.display_axes().to_machine(p);
+                ui.monospace(format!("x: {:.2}, y: {:.2} {}", x / k, y / k, u.suffix().trim()));
             }
             ui.separator();
             // Outlines that won't close are reported where the eye already is, and repaired or
@@ -2942,12 +3171,18 @@ impl eframe::App for EtchRayApp {
         self.canvas.spot_mm = self.laser.settings.spot_size;
         self.canvas.fill_interval = self.laser.settings.fill_interval();
         self.canvas.units = self.prefs.units;
-        self.canvas.y_up = self.prefs.y_up;
+        let rotary_area = self.laser.rotary_workarea();
+        if self.canvas.workarea != rotary_area {
+            self.canvas.workarea = rotary_area;
+            self.canvas.request_fit();
+        }
+        self.canvas.axes = self.display_axes();
         self.canvas.allow_move = self.prefs.allow_move;
         self.canvas.allow_size = self.prefs.allow_size;
         self.canvas.allow_rotate = self.prefs.allow_rotate;
         self.canvas.allow_shear = self.prefs.allow_shear;
-        self.canvas.machine_origin = Some(self.laser.machine(self.doc.bed_size).to_design((0.0, 0.0)));
+        let shown_bed = self.canvas.workarea.unwrap_or(self.doc.bed_size);
+        self.canvas.machine_origin = self.laser.has_machine().then(|| self.laser.machine(shown_bed).to_design((0.0, 0.0)));
         // While Trace Image is open, its result shows on the design as it'll be made.
         self.refresh_builder();
         self.refresh_cut_order();
@@ -3011,6 +3246,7 @@ impl eframe::App for EtchRayApp {
         self.material_delete_window(&ctx);
         self.remove_layer_window(&ctx);
         self.settings_window(&ctx);
+        self.share_window(&ctx);
         self.about_window(&ctx);
         self.laser.grbl_config_window(&ctx);
         if self.show_rotary {
@@ -3037,6 +3273,8 @@ impl eframe::App for EtchRayApp {
                 self.error(format!("Could not import {}: {e}", path.display()));
             }
         }
+        self.farm.poll(&ctx);
+        self.farm.ui(&ctx);
         self.queue_tick(&ctx);
         if let Some(p) = self.pixscan.ui(&ctx) {
             self.add_pixscan(p);
@@ -3060,6 +3298,7 @@ impl eframe::App for EtchRayApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, DEVICES_KEY, &self.laser.store());
         eframe::set_value(storage, REMOTE_KEY, &self.remote_settings);
+        eframe::set_value(storage, FARM_SETTINGS_KEY, &self.farm.settings);
         eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);
         eframe::set_value(storage, VIEW_KEY, &self.prefs);

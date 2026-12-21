@@ -12,3 +12,10 @@ test_files/
 
 __pycache__/
 *.pyc
+
+# EtchRay Farm
+node_modules/
+etchray-data/
+
+# Python virtual environments for the standalone simulators
+.venv/

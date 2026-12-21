@@ -29,9 +29,24 @@ screenshots change.
 
 ## Screenshots
 
-The screenshots are from EtchRay 0.2.4, running with the demonstration sign.
-They were taken from the real app, not mocked up. If you change a dialog significantly, update the
-matching image in `assets/` and the figure in `manual.html`.
+The screenshots are from the real EtchRay app, not mocked up. `workspace-annotated.png`,
+`preview.png`, `rotary-workspace.png`, `rotary-preview.png` and `settings-origin-fonts.png`
+use a GRBL machine and the demonstration sign. The rotary screenshots use the Rotary work area
+and cylinder preview; the settings screenshot shows the origin and embedded-font options. If you
+change a dialog significantly, update the matching image in `assets/` and the figure in
+`manual.html`.
+
+## Website
+
+`site/index.html` is the public home page and `site/manual.html` is the navigable online manual.
+Rebuild the online manual (including copying the images and PDF into `site/`) with:
+
+```bash
+python3 scripts/build-site-manual.py
+```
+
+It extracts the chapters from `manual.html`, adds section anchors and a sidebar table of contents,
+and replaces `{{VERSION}}` from `Cargo.toml`.
 
 ## Versioning
 

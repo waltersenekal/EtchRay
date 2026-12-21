@@ -1,0 +1,18 @@
+{
+  "format": "EtchRay device file",
+  "version": 1,
+  "written_by": "EtchRay GRBL simulator",
+  "devices": [
+    {
+      "name": "GRBL Simulator",
+      "settings": {
+        "controller": "Grbl",
+        "dialect": "Grbl",
+        "serial_port": "/tmp/etchray-grbl",
+        "baud": 115200,
+        "bed": [400.0, 300.0],
+        "origin": "BottomLeft"
+      }
+    }
+  ]
+}

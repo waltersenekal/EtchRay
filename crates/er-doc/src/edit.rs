@@ -133,21 +133,31 @@ pub fn merge_project(doc: &mut Document, other: &Document) -> Selection {
         }
     }
     doc.tool_layers_off();
+    for font in &other.embedded_fonts {
+        if !doc.embedded_fonts.iter().any(|f| f.data == font.data) {
+            doc.embedded_fonts.push(font.clone());
+        }
+    }
     let mut ids: BTreeMap<u64, u64> = BTreeMap::new();
     let mut groups: BTreeMap<u64, u64> = BTreeMap::new();
+    for s in &other.shapes {
+        if let Some(g) = s.group {
+            for old in std::iter::once(g).chain(s.group_history.iter().copied()) {
+                groups.entry(old).or_insert_with(|| {
+                    let ng = doc.next_id;
+                    doc.next_id += 1;
+                    ng
+                });
+            }
+        }
+    }
     for s in &other.shapes {
         let id = doc.add_shape(s.kind.clone(), s.transform, s.layer);
         let new = doc.shape_mut(id).expect("just added");
         new.locked = s.locked;
+        new.group = s.group.map(|g| groups[&g]);
+        new.group_history = s.group_history.iter().map(|g| groups[g]).collect();
         ids.insert(s.id, id);
-        if let Some(g) = s.group {
-            let ng = *groups.entry(g).or_insert_with(|| {
-                let ng = doc.next_id;
-                doc.next_id += 1;
-                ng
-            });
-            doc.shape_mut(id).expect("just added").group = Some(ng);
-        }
     }
     for p in &other.params.params {
         if !doc.params.params.iter().any(|q| q.name.trim() == p.name.trim()) {
@@ -173,17 +183,23 @@ pub fn merge_project(doc: &mut Document, other: &Document) -> Selection {
 /// new group ids (grouping among the copies is kept). Returns the copies' ids.
 pub fn insert_copies(doc: &mut Document, shapes: &[crate::Shape], t: Affine) -> Selection {
     let mut new_groups: BTreeMap<u64, u64> = BTreeMap::new();
+    for s in shapes {
+        if let Some(g) = s.group {
+            for old in std::iter::once(g).chain(s.group_history.iter().copied()) {
+                new_groups.entry(old).or_insert_with(|| {
+                    let ng = doc.next_id;
+                    doc.next_id += 1;
+                    ng
+                });
+            }
+        }
+    }
     let mut out = Selection::new();
     for s in shapes.iter().cloned() {
         let id = doc.add_shape(s.kind, t * s.transform, s.layer);
-        if let Some(g) = s.group {
-            let ng = *new_groups.entry(g).or_insert_with(|| {
-                let ng = doc.next_id;
-                doc.next_id += 1;
-                ng
-            });
-            doc.shape_mut(id).expect("just added").group = Some(ng);
-        }
+        let new = doc.shape_mut(id).expect("just added");
+        new.group = s.group.map(|g| new_groups[&g]);
+        new.group_history = s.group_history.iter().map(|g| new_groups[g]).collect();
         out.insert(id);
     }
     out
@@ -1016,7 +1032,7 @@ pub fn knife(doc: &mut Document, a: Point, b: Point) -> Vec<u64> {
         .collect();
     let mut ids = Vec::new();
     for (id, pieces) in targets {
-        let Some((layer, group)) = doc.shape(id).map(|s| (s.layer, s.group)) else { continue };
+        let Some((layer, group, group_history)) = doc.shape(id).map(|s| (s.layer, s.group, s.group_history.clone())) else { continue };
         let mut pieces = pieces.into_iter();
         if let (Some(first), Some(s)) = (pieces.next(), doc.shape_mut(id)) {
             s.kind = ShapeKind::Path(first);
@@ -1027,6 +1043,7 @@ pub fn knife(doc: &mut Document, a: Point, b: Point) -> Vec<u64> {
             let new = doc.add_shape(ShapeKind::Path(piece), Affine::IDENTITY, layer);
             if let Some(s) = doc.shape_mut(new) {
                 s.group = group;
+                s.group_history = group_history.clone();
             }
             ids.push(new);
         }
@@ -1088,6 +1105,81 @@ mod tests {
         assert_eq!(merged, 0);
         assert_eq!(closed, 1);
         assert!(doc.shape(id).expect("still there").is_closed());
+    }
+
+    #[test]
+    fn embedded_fonts_survive_a_project_round_trip() {
+        let mut doc = Document::default();
+        doc.embedded_fonts.push(crate::EmbeddedFont::from_bytes("Test Font", b"not really a font"));
+        let loaded = Document::from_json(&doc.to_json().unwrap()).unwrap();
+        assert_eq!(loaded.embedded_fonts, doc.embedded_fonts);
+        assert_eq!(loaded.embedded_fonts[0].bytes().as_deref(), Some(&b"not really a font"[..]));
+        assert_eq!(loaded.embedded_fonts[0].family, "Test Font");
+    }
+
+    #[test]
+    fn grouping_a_group_keeps_it_for_ungrouping() {
+        let mut doc = Document::default();
+        let (a, b) = (line(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], false), line(&mut doc, &[Point::new(0.0, 10.0), Point::new(10.0, 10.0)], false));
+        let c = line(&mut doc, &[Point::new(0.0, 20.0), Point::new(10.0, 20.0)], false);
+        let inner = doc.group(&Selection::from([a, b])).expect("two shapes make a group");
+        assert!(doc.group(&Selection::from([a, b])).is_none(), "an existing group is one unit");
+
+        let outer = doc.group(&Selection::from([a, c])).expect("a group and a shape make a new group");
+        for id in [a, b, c] {
+            assert_eq!(doc.shape(id).unwrap().group, Some(outer));
+        }
+        assert_eq!(doc.shape(a).unwrap().group_history, vec![inner]);
+        assert_eq!(doc.shape(c).unwrap().group_history, Vec::<u64>::new());
+
+        doc.ungroup(&Selection::from([a]));
+        assert_eq!(doc.shape(a).unwrap().group, Some(inner));
+        assert_eq!(doc.shape(b).unwrap().group, Some(inner));
+        assert_eq!(doc.shape(c).unwrap().group, None);
+
+        doc.ungroup(&Selection::from([a]));
+        assert_eq!(doc.shape(a).unwrap().group, None);
+        assert_eq!(doc.shape(b).unwrap().group, None);
+    }
+
+    #[test]
+    fn copies_keep_nested_groups_with_new_ids() {
+        let mut doc = Document::default();
+        let (a, b) = (line(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], false), line(&mut doc, &[Point::new(0.0, 10.0), Point::new(10.0, 10.0)], false));
+        let c = line(&mut doc, &[Point::new(0.0, 20.0), Point::new(10.0, 20.0)], false);
+        let inner = doc.group(&Selection::from([a, b])).unwrap();
+        let outer = doc.group(&Selection::from([a, c])).unwrap();
+        let all: Selection = [a, b, c].into_iter().collect();
+        let copies: Vec<u64> = duplicate(&mut doc, &all, Affine::translate(Vec2::new(100.0, 0.0))).into_iter().collect();
+        let copied: Vec<(Option<u64>, Vec<u64>)> = copies.iter().map(|id| { let s = doc.shape(*id).unwrap(); (s.group, s.group_history.clone()) }).collect();
+        let new_inner = copied[0].1[0];
+        let new_outer = copied[0].0.unwrap();
+        assert_ne!(new_inner, inner);
+        assert_ne!(new_outer, outer);
+        assert!(copied.iter().all(|s| s.0 == Some(new_outer)));
+        assert_eq!(copied[1].1, vec![new_inner]);
+        assert!(copied[2].1.is_empty());
+
+        doc.ungroup(&Selection::from([copies[0]]));
+        for (i, id) in copies.iter().enumerate() {
+            let expected = if i == 2 { None } else { Some(new_inner) };
+            assert_eq!(doc.shape(*id).unwrap().group, expected);
+        }
+    }
+
+    #[test]
+    fn nested_groups_survive_a_project_round_trip() {
+        let mut doc = Document::default();
+        let (a, b) = (line(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], false), line(&mut doc, &[Point::new(0.0, 10.0), Point::new(10.0, 10.0)], false));
+        let c = line(&mut doc, &[Point::new(0.0, 20.0), Point::new(10.0, 20.0)], false);
+        let inner = doc.group(&Selection::from([a, b])).unwrap();
+        doc.group(&Selection::from([a, c])).unwrap();
+        let mut loaded = Document::from_json(&doc.to_json().unwrap()).unwrap();
+        assert_eq!(loaded, doc);
+        loaded.ungroup(&Selection::from([a]));
+        assert_eq!(loaded.shape(a).unwrap().group, Some(inner));
+        assert_eq!(loaded.shape(b).unwrap().group, Some(inner));
+        assert_eq!(loaded.shape(c).unwrap().group, None);
     }
 
     #[test]

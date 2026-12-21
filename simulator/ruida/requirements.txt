@@ -1,0 +1,3 @@
+# This simulator uses only the Python standard library, so there is nothing to install.
+# The run scripts still create a private virtual environment, so the project is
+# self-contained and cannot pick up packages from the system Python.
