@@ -8,6 +8,12 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.1] — 2026-12-21
+
+### Changed
+
+- Automated release build. See the GitHub release notes for the changes in this version.
+
 ## [Unreleased]
 
 ### Added
