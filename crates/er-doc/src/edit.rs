@@ -1118,6 +1118,42 @@ mod tests {
     }
 
     #[test]
+    fn rotary_project_settings_survive_a_project_round_trip() {
+        let mut doc = Document::default();
+        doc.rotary = Some(crate::ProjectRotary {
+            enabled: true,
+            circumference: 230.5,
+            height: Some(180.0),
+            direction: crate::RotaryDirection::Vertical,
+            orientation: crate::RotaryOrientation::Reverse,
+        });
+        let json = doc.to_json().unwrap();
+        assert!(json.contains("\"rotary\""), "{json}");
+        assert!(json.contains("\"circumference\": 230.5"), "{json}");
+        assert!(json.contains("\"height\": 180.0"), "{json}");
+        assert!(json.contains("\"direction\": \"Vertical\""), "{json}");
+        assert!(json.contains("\"orientation\": \"Reverse\""), "{json}");
+        let loaded = Document::from_json(&json).unwrap();
+        assert_eq!(loaded.rotary, doc.rotary);
+
+        // Disabled projects remember the checkbox and work area, but do not store a height.
+        doc.rotary = Some(crate::ProjectRotary {
+            enabled: false,
+            circumference: 200.0,
+            height: None,
+            direction: crate::RotaryDirection::Horizontal,
+            orientation: crate::RotaryOrientation::Forward,
+        });
+        let json = doc.to_json().unwrap();
+        assert!(!json.contains("\"height\""), "{json}");
+        assert_eq!(Document::from_json(&json).unwrap().rotary, doc.rotary);
+
+        // Older projects have no rotary field at all.
+        let old = r#"{"format_version":2,"shapes":[],"layers":[],"bed_size":[600.0,400.0],"next_id":1}"#;
+        assert_eq!(Document::from_json(old).unwrap().rotary, None);
+    }
+
+    #[test]
     fn grouping_a_group_keeps_it_for_ungrouping() {
         let mut doc = Document::default();
         let (a, b) = (line(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], false), line(&mut doc, &[Point::new(0.0, 10.0), Point::new(10.0, 10.0)], false));
