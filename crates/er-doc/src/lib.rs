@@ -580,6 +580,10 @@ pub struct Shape {
     /// Shapes with the same group id are selected and moved together.
     #[serde(default)]
     pub group: Option<u64>,
+    /// Groups this shape belonged to before they were wrapped into larger groups, oldest first.
+    /// Ungrouping removes one level and restores the previous group from here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group_history: Vec<u64>,
     /// Live effects, applied in order to the placed outline (see [`effects`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<effects::Effect>,
@@ -781,28 +785,42 @@ impl Document {
     pub fn add_shape(&mut self, kind: ShapeKind, transform: Affine, layer: usize) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.shapes.push(Shape { id, kind, transform, layer: layer.min(LAYER_COUNT - 1), locked: false, group: None, effects: Vec::new(), cut: None });
+        self.shapes.push(Shape { id, kind, transform, layer: layer.min(LAYER_COUNT - 1), locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None });
         id
     }
 
-    /// Puts the given shapes into one new group. Returns the group id.
+    /// Puts the given shapes into one new group, keeping any groups they are already in as
+    /// nested groups so ungrouping later restores them. Returns the group id.
     pub fn group(&mut self, ids: &std::collections::BTreeSet<u64>) -> Option<u64> {
-        if ids.len() < 2 {
+        let ids = self.expand_groups(ids);
+        // Existing groups count as one unit; each ungrouped shape is its own unit.
+        let mut units = std::collections::BTreeSet::new();
+        for s in self.shapes.iter().filter(|s| ids.contains(&s.id)) {
+            units.insert(match s.group {
+                Some(g) => (true, g),
+                None => (false, s.id),
+            });
+        }
+        if units.len() < 2 {
             return None;
         }
         let gid = self.next_id;
         self.next_id += 1;
         for s in self.shapes.iter_mut().filter(|s| ids.contains(&s.id)) {
+            if let Some(previous) = s.group {
+                s.group_history.push(previous);
+            }
             s.group = Some(gid);
         }
         Some(gid)
     }
 
-    /// Removes the given shapes from their groups.
+    /// Removes the given shapes from their outermost group. If that group was made out of
+    /// earlier groups, those earlier groups are restored.
     pub fn ungroup(&mut self, ids: &std::collections::BTreeSet<u64>) {
         let groups: std::collections::BTreeSet<u64> = self.shapes.iter().filter(|s| ids.contains(&s.id)).filter_map(|s| s.group).collect();
         for s in self.shapes.iter_mut().filter(|s| s.group.is_some_and(|g| groups.contains(&g))) {
-            s.group = None;
+            s.group = s.group_history.pop();
         }
     }
 

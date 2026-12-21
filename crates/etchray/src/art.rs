@@ -208,7 +208,7 @@ fn file_thumb(path: &Path, fonts: &er_io::fonts::FontLibrary) -> Option<Vec<Vec<
             .shapes
             .into_iter()
             .filter(|s| !matches!(s.kind, ShapeKind::Image { .. }))
-            .map(|s| er_doc::Shape { id: 0, kind: s.kind, transform: s.transform, layer: 0, locked: false, group: None, effects: Vec::new(), cut: None }.world_path())
+            .map(|s| er_doc::Shape { id: 0, kind: s.kind, transform: s.transform, layer: 0, locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None }.world_path())
             .collect(),
         _ => return None,
     };
@@ -300,7 +300,7 @@ impl EtchRayApp {
                     let shapes = (t.shapes)();
                     let paths: Vec<BezPath> = shapes
                         .iter()
-                        .map(|(kind, tr)| er_doc::Shape { id: 0, kind: kind.clone(), transform: *tr, layer: 0, locked: false, group: None, effects: Vec::new(), cut: None }.world_path())
+                        .map(|(kind, tr)| er_doc::Shape { id: 0, kind: kind.clone(), transform: *tr, layer: 0, locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None }.world_path())
                         .collect();
                     if tile(ui, t.name, normalise(&paths).as_ref(), "?").on_hover_text("Click to add it at the centre of the bed").clicked() {
                         self.add_template(i);

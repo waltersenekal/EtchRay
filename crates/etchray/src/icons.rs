@@ -120,6 +120,9 @@ pub fn paint(p: &egui::Painter, r: Rect, icon: Icon, ink: Color32, accent: Color
     let rect = |x0: f32, y0: f32, x1: f32, y1: f32, st: Stroke| {
         p.rect_stroke(Rect::from_min_max(at(x0, y0), at(x1, y1)), 1.0, st, StrokeKind::Middle);
     };
+    let round_rect = |x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, st: Stroke| {
+        p.rect_stroke(Rect::from_min_max(at(x0, y0), at(x1, y1)), r.width() * radius, st, StrokeKind::Middle);
+    };
     let fill_rect = |x0: f32, y0: f32, x1: f32, y1: f32, c: Color32| {
         p.rect_filled(Rect::from_min_max(at(x0, y0), at(x1, y1)), 1.0, c);
     };
@@ -245,13 +248,19 @@ pub fn paint(p: &egui::Painter, r: Rect, icon: Icon, ink: Color32, accent: Color
             fill_rect(0.1, 0.8, 0.22, 0.92, accent);
         }
         Icon::Group | Icon::Ungroup => {
-            rect(0.08, 0.08, 0.55, 0.55, s);
-            rect(0.45, 0.45, 0.92, 0.92, s);
+            let thick = Stroke::new(w * 1.55, ink);
             if icon == Icon::Group {
-                rect(0.02, 0.02, 0.98, 0.98, Stroke::new(w * 0.8, accent));
+                // A frame with round corner handles around two overlapping items.
+                round_rect(0.13, 0.13, 0.87, 0.87, 0.07, thick);
+                for (x, y) in [(0.13, 0.13), (0.87, 0.13), (0.13, 0.87), (0.87, 0.87)] {
+                    p.circle_filled(at(x, y), r.width() * 0.10, ink);
+                }
+                round_rect(0.38, 0.34, 0.70, 0.56, 0.06, thick);
+                round_rect(0.30, 0.48, 0.62, 0.70, 0.06, thick);
             } else {
-                line(&[(0.62, 0.15), (0.88, 0.15)], a);
-                line(&[(0.15, 0.62), (0.15, 0.88)], a);
+                // Two separate items.
+                round_rect(0.42, 0.12, 0.88, 0.44, 0.07, thick);
+                round_rect(0.12, 0.56, 0.58, 0.88, 0.07, thick);
             }
         }
         Icon::MirrorH => {
