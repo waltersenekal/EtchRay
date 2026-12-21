@@ -427,6 +427,41 @@ impl Rotary {
             RotaryFacing::Vertical => (circumference, height),
         }
     }
+
+    /// The work area settings saved with a project. Height is only included while rotary is enabled.
+    pub fn to_project(&self) -> er_doc::ProjectRotary {
+        er_doc::ProjectRotary {
+            enabled: self.enabled,
+            circumference: std::f64::consts::PI * self.object_diameter,
+            height: self.enabled.then_some(self.workpiece_height),
+            direction: match self.facing {
+                RotaryFacing::Horizontal => er_doc::RotaryDirection::Horizontal,
+                RotaryFacing::Vertical => er_doc::RotaryDirection::Vertical,
+            },
+            orientation: match self.orientation {
+                RotaryOrientation::Forward => er_doc::RotaryOrientation::Forward,
+                RotaryOrientation::Reverse => er_doc::RotaryOrientation::Reverse,
+            },
+        }
+    }
+
+    /// Applies the work area settings from an opened project. The saved height is applied only when
+    /// the project was saved with rotary enabled (and so carries one).
+    pub fn apply_project(&mut self, project: &er_doc::ProjectRotary) {
+        self.enabled = project.enabled;
+        self.object_diameter = (project.circumference / std::f64::consts::PI).clamp(1.0, 1000.0);
+        self.facing = match project.direction {
+            er_doc::RotaryDirection::Horizontal => RotaryFacing::Horizontal,
+            er_doc::RotaryDirection::Vertical => RotaryFacing::Vertical,
+        };
+        self.orientation = match project.orientation {
+            er_doc::RotaryOrientation::Forward => RotaryOrientation::Forward,
+            er_doc::RotaryOrientation::Reverse => RotaryOrientation::Reverse,
+        };
+        if let Some(height) = project.height {
+            self.workpiece_height = height.clamp(1.0, 5000.0);
+        }
+    }
 }
 
 /// The chuck's circumference (mm) as Rotary Setup shows it, for an object `diameter` mm across.
@@ -943,6 +978,16 @@ impl Laser {
             rotary_axis: self.rotary_axis(),
             z: s.z_axis.then_some(er_grbl::ZAxis { relative: s.z_relative, reversed: s.z_reversed }),
         }
+    }
+
+    /// The rotary work area setup to store in the current project.
+    pub fn project_rotary(&self) -> er_doc::ProjectRotary {
+        self.settings.rotary.to_project()
+    }
+
+    /// Applies the rotary work area setup stored in an opened project.
+    pub fn apply_project_rotary(&mut self, project: &er_doc::ProjectRotary) {
+        self.settings.rotary.apply_project(project);
     }
 
     /// The rotary's Y scale, when a rotary is in use (galvos and the LP2 have no rotary support).
@@ -2378,6 +2423,42 @@ mod rotary_tests {
         assert!(text.contains("\"axis\":\"Z\""), "{text}");
         assert!(!text.contains("a_axis"), "{text}");
         assert_eq!(serde_json::from_str::<Rotary>(&text).unwrap().axis, RotaryAxis::Z);
+    }
+
+    #[test]
+    fn rotary_project_settings_round_trip_and_apply() {
+        let r = Rotary {
+            enabled: true,
+            object_diameter: 75.0,
+            workpiece_height: 180.0,
+            facing: RotaryFacing::Vertical,
+            orientation: RotaryOrientation::Reverse,
+            ..Rotary::default()
+        };
+        let project = r.to_project();
+        assert!(project.enabled);
+        assert!((project.circumference - 75.0 * std::f64::consts::PI).abs() < 1e-9);
+        assert_eq!(project.height, Some(180.0));
+        assert_eq!(project.direction, er_doc::RotaryDirection::Vertical);
+        assert_eq!(project.orientation, er_doc::RotaryOrientation::Reverse);
+        let mut applied = Rotary::default();
+        applied.apply_project(&project);
+        assert!(applied.enabled);
+        assert!((applied.object_diameter - 75.0).abs() < 1e-9);
+        assert_eq!(applied.workpiece_height, 180.0);
+        assert_eq!(applied.facing, RotaryFacing::Vertical);
+        assert_eq!(applied.orientation, RotaryOrientation::Reverse);
+
+        // A disabled rotary does not save or overwrite the height.
+        let disabled = Rotary { enabled: false, object_diameter: 60.0, workpiece_height: 222.0, ..Rotary::default() };
+        let project = disabled.to_project();
+        assert!(!project.enabled);
+        assert_eq!(project.height, None);
+        let mut applied = Rotary { workpiece_height: 150.0, ..Rotary::default() };
+        applied.apply_project(&project);
+        assert!(!applied.enabled);
+        assert!((applied.object_diameter - 60.0).abs() < 1e-9);
+        assert_eq!(applied.workpiece_height, 150.0);
     }
 
     #[test]

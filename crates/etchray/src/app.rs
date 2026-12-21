@@ -674,6 +674,9 @@ impl EtchRayApp {
         match Document::load(&path) {
             Ok(doc) => {
                 let problems = self.fonts.add_embedded(&doc.embedded_fonts);
+                if let Some(rotary) = &doc.rotary {
+                    self.laser.apply_project_rotary(rotary);
+                }
                 self.doc = doc;
                 self.after_load(Some(path));
                 if !problems.is_empty() {
@@ -801,6 +804,7 @@ impl EtchRayApp {
             warnings = problems;
             self.doc.embedded_fonts = fonts;
         }
+        self.doc.rotary = Some(self.laser.project_rotary());
         match self.doc.save(&path) {
             Ok(()) => {
                 self.saved_revision = self.revision;
@@ -1170,6 +1174,9 @@ impl EtchRayApp {
                 match restore.then(|| Document::load(&backup)) {
                     Some(Ok(doc)) => {
                         let font_problems = self.fonts.add_embedded(&doc.embedded_fonts);
+                        if let Some(rotary) = &doc.rotary {
+                            self.laser.apply_project_rotary(rotary);
+                        }
                         self.doc = doc;
                         self.after_load(info.file.clone());
                         // Restored changes aren't saved yet.
@@ -1213,6 +1220,7 @@ impl EtchRayApp {
                 self.autosaver.clear();
             }
         }
+        self.doc.rotary = Some(self.laser.project_rotary());
         self.autosaver.tick(&self.doc, self.revision, self.is_dirty(), self.file.as_deref());
     }
     /// Opens a live warp or simplify on the selected vector shapes (one undo step).
