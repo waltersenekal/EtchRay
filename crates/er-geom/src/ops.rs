@@ -6,6 +6,7 @@
 
 use crate::{flatten, BezPath, Point};
 use geo::algorithm::bool_ops::FillRule;
+use geo::algorithm::orient::{Direction, Orient};
 use geo::{Area, BooleanOps, BoundingRect, Buffer, Contains, Coord, LineString, MultiPolygon, Polygon};
 use rayon::prelude::*;
 
@@ -29,12 +30,14 @@ pub fn region(path: &BezPath) -> MultiPolygon<f64> {
         .collect();
     match rings.len() {
         0 => MultiPolygon::new(vec![]),
-        1 => MultiPolygon::new(vec![Polygon::new(rings.into_iter().next().unwrap(), vec![])]),
+        1 => MultiPolygon::new(vec![Polygon::new(rings.into_iter().next().unwrap(), vec![]).orient(Direction::Default)]),
         _ => {
             // One even-odd overlay handles all subpaths at once; a chain of pairwise XORs gets
             // quadratic on crests and ornaments made of hundreds of small contours.
             let subject = MultiPolygon::new(rings.into_iter().map(|r| Polygon::new(r, vec![])).collect());
-            subject.boolean_op_with_fill_rule(&MultiPolygon::new(vec![]), geo::OpType::Union, FillRule::EvenOdd)
+            subject
+                .boolean_op_with_fill_rule(&MultiPolygon::new(vec![]), geo::OpType::Union, FillRule::EvenOdd)
+                .orient(Direction::Default)
         }
     }
 }
@@ -302,6 +305,24 @@ mod tests {
 
     fn ring(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
         crate::polyline_path(&[Point::new(x0, y0), Point::new(x1, y0), Point::new(x1, y1), Point::new(x0, y1)], true)
+    }
+
+    fn ring_reversed(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
+        crate::polyline_path(&[Point::new(x0, y0), Point::new(x0, y1), Point::new(x1, y1), Point::new(x1, y0)], true)
+    }
+
+    #[test]
+    fn fill_region_keeps_shapes_with_opposite_winding() {
+        // Drawing tools export some outlines clockwise and others counter-clockwise. They are
+        // separate filled shapes, not a hole, so neither winding may cancel the other.
+        let filled = fill_region(&[ring(0.0, 0.0, 10.0, 10.0), ring_reversed(20.0, 0.0, 30.0, 10.0)]);
+        assert!((filled.unsigned_area() - 200.0).abs() < 1e-6, "area {}", filled.unsigned_area());
+        let filled = fill_region(&[ring_reversed(0.0, 0.0, 10.0, 10.0), ring(20.0, 0.0, 30.0, 10.0)]);
+        assert!((filled.unsigned_area() - 200.0).abs() < 1e-6, "area {}", filled.unsigned_area());
+
+        // A shape inside another is still a hole, whichever way its outline runs.
+        let donut = fill_region(&[ring(0.0, 0.0, 20.0, 20.0), ring_reversed(5.0, 5.0, 15.0, 15.0)]);
+        assert!((donut.unsigned_area() - 300.0).abs() < 1e-6, "area {}", donut.unsigned_area());
     }
 
     #[test]
