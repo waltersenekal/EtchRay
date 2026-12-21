@@ -1133,15 +1133,18 @@ impl Laser {
 
     /// Checks a job can run: not empty, and inside the work area where Start From puts it.
     fn check_placed(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
-        Self::check(job, bed).or_else(|e| if self.settings.start_from == StartFrom::Absolute || job.is_empty() { Err(e) } else { Ok(()) })?;
-        if self.settings.start_from == StartFrom::Absolute {
-            return Ok(());
-        }
+        let area = self.rotary_workarea().unwrap_or(bed);
+        Self::check(job, area).or_else(|e| if self.settings.start_from == StartFrom::Absolute || job.is_empty() { Err(e) } else { Ok(()) })?;
         let map = self.job_mapper(job, bed)?;
         let (min, max) = job.bounds().expect("non-empty job");
         let corners = [map(min), map(max), map(Point::new(min.x, max.y)), map(Point::new(max.x, min.y))];
         let (w, h) = self.machine(bed).bed;
-        if corners.iter().any(|(x, y)| *x < -1e-6 || *y < -1e-6 || *x > w + 1e-6 || *y > h + 1e-6) {
+        let rotary = self.rotary_scale().is_some();
+        let outside_x = corners.iter().any(|(x, _)| *x < -1e-6 || *x > w + 1e-6);
+        // With a rotary, machine Y is rotation and can make as many turns as the job needs:
+        // only the linear axis has a bed limit.
+        let outside_y = !rotary && corners.iter().any(|(_, y)| *y < -1e-6 || *y > h + 1e-6);
+        if outside_x || outside_y {
             return Err(format!(
                 "Placed at the {}, the job would run outside the {w:.0} × {h:.0} mm work area. Move the head, or pick another job origin point.",
                 if self.settings.start_from == StartFrom::CurrentPosition { "head's current position" } else { "user origin" }
@@ -1279,11 +1282,14 @@ impl Laser {
                 RotaryAxis::A => ", A axis).",
                 RotaryAxis::Z => ", Z axis).",
             };
-            if let Some((a, b)) = job.bounds()
-                && r.kind == RotaryKind::Chuck
-                && b.y - a.y > r.surface_per_turn()
-            {
-                summary += " The design is taller than the object's circumference, so it will overlap itself.";
+            if let Some((a, b)) = job.bounds() {
+                let wrap = match r.facing {
+                    RotaryFacing::Horizontal => b.y - a.y,
+                    RotaryFacing::Vertical => b.x - a.x,
+                };
+                if r.kind == RotaryKind::Chuck && wrap > r.surface_per_turn() {
+                    summary += " The design is taller than the object's circumference, so it will overlap itself.";
+                }
             }
         }
         match self.settings.start_from {
