@@ -217,7 +217,7 @@ impl Upload {
 
 /// The picture as a shape whose top-left is at the origin (for tracing it in mm).
 fn picture_shape(png: &[u8], w: f64, h: f64) -> er_doc::Shape {
-    er_doc::Shape { id: 0, kind: er_doc::ShapeKind::image(png, w, h), transform: Affine::translate((w / 2.0, h / 2.0)), layer: 0, locked: false, group: None, effects: Vec::new(), cut: None }
+    er_doc::Shape { id: 0, kind: er_doc::ShapeKind::image(png, w, h), transform: Affine::translate((w / 2.0, h / 2.0)), layer: 0, locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None }
 }
 
 /// Cut lines round the parts of the picture darker than `threshold`, as Trace Image makes them,

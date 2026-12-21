@@ -2045,7 +2045,7 @@ impl Canvas {
             }
             (Some(Gesture::Create { start }), Some(h)) => {
                 if let Some((kind, t)) = self.make_shape(*start, self.snap(h), shift) {
-                    let shape = Shape { id: 0, kind, transform: t, layer: 0, locked: false, group: None, effects: Vec::new(), cut: None };
+                    let shape = Shape { id: 0, kind, transform: t, layer: 0, locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None };
                     let path = shape.world_path();
                     let ghost = Stroke::new(1.0, color.gamma_multiply(0.45));
                     for (copy, stroke) in std::iter::once((Affine::IDENTITY, stroke)).chain(self.symmetry.copies().into_iter().map(|c| (c, ghost))) {
