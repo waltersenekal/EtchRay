@@ -4,6 +4,7 @@ use crate::camera::{CameraAction, CameraSettings, CameraUi};
 use crate::canvas::{Canvas, CanvasAction, Tool};
 use crate::commands::Command;
 use crate::device::Device;
+use crate::farm::{FarmDialog, FARM_KEY};
 use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
 use crate::laser::{DeviceStore, Laser, LaserAction, LaserSettings};
 use crate::panels::{migrate_operations, migrate_presets, normalize_library, CutsTab, LaserTab, Material, MaterialEditor, MaterialNameAction, OldPreset};
@@ -22,6 +23,7 @@ use std::path::{Path, PathBuf};
 const LASER_KEY: &str = "laser_settings";
 const DEVICES_KEY: &str = "devices";
 const REMOTE_KEY: &str = "remote";
+const FARM_SETTINGS_KEY: &str = FARM_KEY;
 /// Pre-material-library saved presets (a flat list), read once to migrate.
 const LIBRARY_KEY: &str = "cut_library";
 /// The first material-library format (one material with a list of operations), migrated once.
@@ -213,6 +215,8 @@ pub struct EtchRayApp {
     /// Set once the user has agreed to close, so the next close request goes through.
     closing: bool,
     remote_settings: crate::remote::RemoteSettings,
+    /// Send to Farm: the window, its settings and the worker that talks to the server.
+    pub(crate) farm: FarmDialog,
     remote: Option<crate::remote::RemoteServer>,
     remote_error: Option<String>,
     /// When status and camera were last published (egui time, s).
@@ -439,6 +443,7 @@ impl EtchRayApp {
             recovery_checked: false,
             closing: false,
             remote_settings: cc.storage.and_then(|s| eframe::get_value(s, REMOTE_KEY)).unwrap_or_default(),
+            farm: FarmDialog::new(cc.storage.and_then(|s| eframe::get_value(s, FARM_SETTINGS_KEY)).unwrap_or_default()),
             remote: None,
             remote_error: None,
             remote_published: f64::NEG_INFINITY,
@@ -1114,6 +1119,27 @@ impl EtchRayApp {
         }
     }
 
+    /// Opens the Send to Farm window with a snapshot of the current design.
+    fn open_farm(&mut self) {
+        let doc = match self.evaluated_doc() {
+            Ok(doc) => doc,
+            Err(error) => {
+                self.error(format!("Cannot send to the farm: {error}"));
+                return;
+            }
+        };
+        let name = self
+            .file
+            .as_ref()
+            .and_then(|path| path.file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Design".into());
+        match doc.to_json() {
+            Ok(json) => self.farm.open(name, json),
+            Err(error) => self.error(format!("Cannot send to the farm: {error}")),
+        }
+    }
+
     pub(crate) fn error(&mut self, message: String) {
         rfd::MessageDialog::new().set_title("EtchRay").set_level(rfd::MessageLevel::Error).set_description(&message).show();
         self.status = message;
@@ -1479,6 +1505,11 @@ impl EtchRayApp {
     }
 
     pub(crate) fn laser_action(&mut self, action: LaserAction) {
+        // Sending to the farm needs the design, not a built local job.
+        if matches!(action, LaserAction::SendToFarm) {
+            self.open_farm();
+            return;
+        }
         let bed = self.doc.bed_size;
         let result = self.design_job().and_then(|job| match action {
             LaserAction::Preview => {
@@ -1500,6 +1531,7 @@ impl EtchRayApp {
                 })
             }
             LaserAction::FrameOutline => self.laser.frame_with_laser(&job, bed).map(|_| ()),
+            LaserAction::SendToFarm => Ok(()),
             LaserAction::Start => self.laser.start(&job, bed, "Start this job on the laser?").map(|sent| {
                 if sent {
                     self.laser.lp2_frame_until.set(None);
@@ -1623,6 +1655,12 @@ impl EtchRayApp {
                 ui.separator();
                 if ui.button("Exit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }).response);
+            bar.push(ui.menu_button("Farm", |ui| {
+                if ui.button("Send to Farm…").clicked() {
+                    self.open_farm();
+                    ui.close();
                 }
             }).response);
             bar.push(ui.menu_button("Edit", |ui| {
@@ -2008,6 +2046,17 @@ impl EtchRayApp {
                 }
                 ui.weak("Anyone on your network with the PIN can pause or stop the laser. Windows may ask you to allow EtchRay through the firewall: allow it on private networks only.");
             }
+            ui.separator();
+            ui.strong("Farm server");
+            ui.horizontal(|ui| {
+                ui.label("Address");
+                ui.add(egui::TextEdit::singleline(&mut self.farm.settings.url).desired_width(210.0).hint_text("http://192.168.1.20:8788"));
+                ui.separator();
+                ui.label("API token");
+                ui.add(egui::TextEdit::singleline(&mut self.farm.settings.token).password(true).desired_width(210.0));
+            });
+            ui.checkbox(&mut self.farm.settings.allow_invalid_cert, "Accept the farm's self-signed certificate");
+            ui.weak("Create a token under Account in the farm console. Send to Farm appears next to Start once both are set.");
         });
         self.show_settings = open;
         let after = (self.prefs.scheme, self.prefs.custom_bg, self.prefs.custom_panel, self.prefs.custom_accent);
@@ -3037,6 +3086,8 @@ impl eframe::App for EtchRayApp {
                 self.error(format!("Could not import {}: {e}", path.display()));
             }
         }
+        self.farm.poll(&ctx);
+        self.farm.ui(&ctx);
         self.queue_tick(&ctx);
         if let Some(p) = self.pixscan.ui(&ctx) {
             self.add_pixscan(p);
@@ -3060,6 +3111,7 @@ impl eframe::App for EtchRayApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, DEVICES_KEY, &self.laser.store());
         eframe::set_value(storage, REMOTE_KEY, &self.remote_settings);
+        eframe::set_value(storage, FARM_SETTINGS_KEY, &self.farm.settings);
         eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);
         eframe::set_value(storage, VIEW_KEY, &self.prefs);

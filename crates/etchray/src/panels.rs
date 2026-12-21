@@ -861,7 +861,7 @@ impl EtchRayApp {
             let rest = ui.available_height();
             egui::ScrollArea::vertical().id_salt("laser-scroll").max_height(rest).show(ui, |ui| match self.laser_tab {
                 LaserTab::Laser => {
-                    let (a, devices) = self.laser.panel(ui);
+                    let (a, devices) = self.laser.panel(ui, self.farm.settings.configured());
                     laser = a;
                     if devices {
                         self.show_devices = true;

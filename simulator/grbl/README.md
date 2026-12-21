@@ -37,7 +37,7 @@ Each number is **single-instance**: starting `Grbl3.sh` while GRBL 3 is already 
 the PID and tells you to run `./stop.sh 3`. The stable link (`/tmp/etchray-grbl`, `-2` … `-5`) is
 fixed per number; a restart changes the underlying `/dev/pts/N`, never the path the app uses.
 
-The included [`etchray-grbl-sim.bcdev`](etchray-grbl-sim.bcdev) matches `Grbl1.sh`. For the others,
+The included [`etchray-grbl-sim.erdev`](etchray-grbl-sim.erdev) matches `Grbl1.sh`. For the others,
 copy that file, change `serial_port` to the matching link (for example `/tmp/etchray-grbl-2`) and
 import it; the app treats each as a separate serial machine.
 
@@ -124,7 +124,7 @@ The app's serial-port drop-down lists real devices from `/sys/class/tty`; a pseu
 not in that list, and a `/dev/ttyUSB9` symlink does not change that (no sysfs entry appears). Ways
 to connect, in order of convenience:
 
-1. **Import the profile** (works with every build): [`etchray-grbl-sim.bcdev`](etchray-grbl-sim.bcdev)
+1. **Import the profile** (works with every build): [`etchray-grbl-sim.erdev`](etchray-grbl-sim.erdev)
    (**Laser → Devices → Import…**). It is a normal EtchRay device profile whose serial port is the
    stable symlink `/tmp/etchray-grbl`; the drop-down may show it as "not found", but connecting
    opens the path.

@@ -73,30 +73,44 @@ terminal window themselves when started without one; if no terminal emulator is 
 fall back to the log only. See the per-simulator READMEs for manual `pgrep`/`kill` and the
 double-click/file-manager notes.
 
+## Using them with the farm server
+
+The farm starts with no machines. Add one for each simulator under **Machines** in the console:
+
+- GRBL: serial port `/tmp/etchray-grbl` (started by `grbl/Grbl1.sh`)
+- Ruida: IP `127.0.0.1` (started by `ruida/Ruida1.sh`)
+
+Start those two, run `etchrayd` (or Docker with host networking), add the machines, then send a
+design with **Send to Farm** from the desktop. The simulator logs show the G-code/commands arriving
+and the head moving.
+
 ## Connecting EtchRay
 
 ### Ruida (Ethernet)
 
 1. Start `simulator/ruida/run.sh` (or `run.bat`). It listens on UDP 50200 by default.
 2. In EtchRay: **Laser → Devices → Import…** and choose
-   [`ruida/etchray-ruida-sim.bcdev`](ruida/etchray-ruida-sim.bcdev), or **Create Manually**:
+   [`ruida/etchray-ruida-sim.erdev`](ruida/etchray-ruida-sim.erdev), or **Create Manually**:
    *Ruida*, Ethernet, IP `127.0.0.1`, model *RDC644x*.
 3. Connect. EtchRay should report the simulated bed (600 × 400 mm) and the head at 0, 0.
 
-EtchRay's Ruida driver always uses UDP port **50200** and binds UDP **40200** for replies, so:
+EtchRay's Ruida driver uses UDP port **50200** to the controller and one shared socket on **40200**
+for the replies of every machine, with no port setting in the UI. A reply carries no session id, so
+EtchRay tells machines apart by the address it arrived from:
 
 - A custom `--port` is for other protocol clients, not for EtchRay.
-- To run several instances for EtchRay, give each a different loopback address on the same port:
+- To run several instances, give each a different loopback address on the same port:
   `--host 127.0.0.2`, `--host 127.0.0.3`, … and use that IP in the device profile.
-- EtchRay can have only one Ruida link open at a time because it binds 40200 for every link. That
-  is an app limitation, not a simulator one.
+- One controller per address. Two instances on the same IP cannot be told apart, and the second
+  connection is refused; the desktop app still drives one machine at a time, but the farm server
+  can hold several at once.
 
 ### GRBL (virtual serial port)
 
 1. Start `simulator/grbl/run.sh --link /tmp/etchray-grbl`. It prints the pseudo-terminal path
    (e.g. `/dev/pts/7`) and creates the stable symlink.
 2. In EtchRay: **Laser → Devices → Import…** and choose
-   [`grbl/etchray-grbl-sim.bcdev`](grbl/etchray-grbl-sim.bcdev). It contains the stable path
+   [`grbl/etchray-grbl-sim.erdev`](grbl/etchray-grbl-sim.erdev). It contains the stable path
    `/tmp/etchray-grbl`.
 3. Connect.
 

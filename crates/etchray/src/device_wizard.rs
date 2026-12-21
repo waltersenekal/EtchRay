@@ -374,6 +374,14 @@ impl Wizard {
                 self.read_size_result = None;
             }
             ui.end_row();
+            // Pseudo-terminals (simulators, socat) and network serial bridges are not in the
+            // list above, so let the path be typed. The app opens it directly.
+            ui.label("Or type a port");
+            let typed = ui.add(egui::TextEdit::singleline(&mut s.serial_port).desired_width(200.0));
+            if typed.changed() {
+                self.read_size_result = None;
+            }
+            ui.end_row();
             if s.controller == ControllerKind::Grbl {
                 ui.label("Baud rate");
                 egui::ComboBox::from_id_salt("wizard-baud").selected_text(s.baud.to_string()).show_ui(ui, |ui| {

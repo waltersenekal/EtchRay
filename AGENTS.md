@@ -23,6 +23,29 @@ is a fetch-only remote whose push URL is a disabled sentinel — that is intenti
 - Do not commit working notes or planning documents unless asked. This file is meant to be
   committed; if you change it, say so.
 
+## Challenge a request that is wrong
+
+Humans cannot see the whole picture from where they stand, so a request can be well meant and
+still be a mistake. You **must** say so before implementing it. Silence is not compliance.
+
+- Challenge when the request would degrade performance or responsiveness, contradict a constraint
+  in this file or in the code, break compatibility or the on-disk format, weaken safety or
+  security, lose data, or add complexity with no payoff.
+- Be specific and evidence-based: name the hot path, the violated invariant, the existing feature
+  that already does this, or the measured cost. "This feels wrong" is not a challenge, and a
+  performance claim you have not measured is a guess — say which it is.
+- State the cost, the alternative, and the question you need answered: "X makes Y slower because
+  Z; doing W instead keeps … Which do you want?" Do not just refuse.
+- If you cannot tell yet, say what you do not know and what would settle it — a benchmark, a
+  profile, a compatibility check — instead of guessing.
+- Challenge once, then accept the decision. If the person reaffirms after hearing the trade-off,
+  implement it as asked; do not re-argue it every turn or half-do the work. The exceptions are a
+  hard rule above or something unsafe — then refuse and explain.
+- Do not silently comply with something you believe is harmful, and do not silently substitute
+  your own design for the one you were asked for. Raise it, get the answer, then act.
+- This is about substance, not taste. Naming, formatting and personal preference are not grounds
+  to block work; offer the alternative and move on.
+
 ## Branch policy
 
 - `main` is the stable line. Pull requests target the **current release branch** (currently

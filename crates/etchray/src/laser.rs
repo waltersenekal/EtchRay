@@ -381,9 +381,11 @@ pub struct DeviceStore {
     pub active: usize,
 }
 
-/// EtchRay's own device file (`.bcdev`): one or more machines exactly as EtchRay keeps them,
+/// EtchRay's own device file (`.erdev`): one or more machines exactly as EtchRay keeps them,
 /// as JSON, for moving machines between computers or keeping a backup.
-pub const DEVICE_EXTENSION: &str = "bcdev";
+pub const DEVICE_EXTENSION: &str = "erdev";
+/// BurnCraft's extension for the same format, still opened on import so old files keep working.
+pub const LEGACY_DEVICE_EXTENSION: &str = "bcdev";
 const DEVICE_FORMAT: &str = "EtchRay device file";
 
 #[derive(Serialize, Deserialize)]
@@ -401,7 +403,7 @@ pub fn device_file(profiles: &[DeviceProfile]) -> String {
     serde_json::to_string_pretty(&file).expect("device profiles serialize")
 }
 
-/// Machines from a device file: EtchRay's `.bcdev`, a LightBurn `.lbdev`, or a LightBurn
+/// Machines from a device file: EtchRay's `.erdev` (or the older `.bcdev`), a LightBurn `.lbdev`, or a LightBurn
 /// `.lbzip` bundle (every device file inside). Returns the machines and notes about any that
 /// couldn't be used.
 pub fn devices_from_file(file_name: &str, bytes: &[u8]) -> Result<(Vec<DeviceProfile>, Vec<String>), String> {
@@ -422,7 +424,7 @@ pub fn devices_from_file(file_name: &str, bytes: &[u8]) -> Result<(Vec<DevicePro
         for (_, data) in er_io::lbzip::device_files(bytes)? {
             from_lightburn(&data, &mut devices)?;
         }
-    } else if ext == DEVICE_EXTENSION || (ext != er_io::lbdev::EXTENSION && serde_json::from_slice::<DeviceFile>(bytes).is_ok()) {
+    } else if ext == DEVICE_EXTENSION || ext == LEGACY_DEVICE_EXTENSION || (ext != er_io::lbdev::EXTENSION && serde_json::from_slice::<DeviceFile>(bytes).is_ok()) {
         let file: DeviceFile = serde_json::from_slice(bytes).map_err(|e| format!("not a EtchRay device file: {e}"))?;
         if file.format != DEVICE_FORMAT {
             return Err("not a EtchRay device file".into());
@@ -559,6 +561,8 @@ pub enum LaserAction {
     /// Trace the job's outline (convex box) with the laser on at very low power.
     FrameOutline,
     Start,
+    /// Hand the design to the farm server instead of cutting it here.
+    SendToFarm,
     Preview,
 }
 
@@ -584,6 +588,8 @@ pub struct Laser {
     goto: (f64, f64),
     /// Devices window: the detailed settings of the selected machine are shown.
     editing: bool,
+    /// While the export-selection window is open: one flag per machine.
+    export_pick: Option<Vec<bool>>,
     wizard: Option<Wizard>,
     finder: Option<Finder>,
     /// Display units, for the device summaries.
@@ -603,7 +609,7 @@ impl Laser {
         let store = store.unwrap_or_else(|| DeviceStore { profiles: legacy.into_iter().map(|settings| DeviceProfile { name: "My laser".into(), settings }).collect(), active: 0 });
         let active = store.active.min(store.profiles.len().saturating_sub(1));
         let settings = store.profiles.get(active).map(|p| p.settings.clone()).unwrap_or_default();
-        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false }
+        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
     }
 
     /// The device list for saving.
@@ -653,10 +659,10 @@ impl Laser {
 
     /// Imports machines from a device file (EtchRay or LightBurn); returns a message.
     fn import_devices(&mut self) -> String {
-        let all = [DEVICE_EXTENSION, er_io::lbdev::EXTENSION, er_io::lbzip::EXTENSION];
+        let all = [DEVICE_EXTENSION, LEGACY_DEVICE_EXTENSION, er_io::lbdev::EXTENSION, er_io::lbzip::EXTENSION];
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Device files", &all)
-            .add_filter("EtchRay device", &[DEVICE_EXTENSION])
+            .add_filter("EtchRay device", &[DEVICE_EXTENSION, LEGACY_DEVICE_EXTENSION])
             .add_filter("LightBurn device or bundle", &[er_io::lbdev::EXTENSION, er_io::lbzip::EXTENSION])
             .pick_file()
         else {
@@ -693,6 +699,23 @@ impl Laser {
         self.keep_settings();
         let profiles: Vec<DeviceProfile> = if all { self.profiles.clone() } else { vec![self.profiles[self.active].clone()] };
         let suggested: String = if all { "EtchRay devices".into() } else { self.profile_name().chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect() };
+        self.save_devices(profiles, suggested)
+    }
+
+    /// Saves only the machines the user ticked in the export window.
+    fn export_selected(&mut self, indices: &[usize]) -> String {
+        if indices.is_empty() {
+            return String::new();
+        }
+        self.keep_settings();
+        let profiles: Vec<DeviceProfile> = indices.iter().filter_map(|i| self.profiles.get(*i).cloned()).collect();
+        if profiles.is_empty() {
+            return String::new();
+        }
+        self.save_devices(profiles, "EtchRay machines".into())
+    }
+
+    fn save_devices(&mut self, profiles: Vec<DeviceProfile>, suggested: String) -> String {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("EtchRay device", &[DEVICE_EXTENSION])
             .set_file_name(format!("{}.{DEVICE_EXTENSION}", suggested.trim()))
@@ -703,6 +726,48 @@ impl Laser {
         match std::fs::write(&path, device_file(&profiles)) {
             Ok(()) => format!("Saved {} machine(s) to {}", profiles.len(), path.display()),
             Err(e) => format!("Could not save {}: {e}", path.display()),
+        }
+    }
+
+    /// The "which machines go in the file" window. Drawn every frame while it is open.
+    fn export_window(&mut self, ctx: &egui::Context) {
+        let Some(mut pick) = self.export_pick.take() else { return };
+        pick.resize(self.profiles.len(), true);
+        let names: Vec<String> = self.profiles.iter().map(|p| p.name.clone()).collect();
+        let mut chosen: Option<Vec<usize>> = None;
+        let mut cancel = false;
+        let mut open = true;
+        egui::Window::new("Export machines").collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
+            ui.label("Choose the machines to put in one file.");
+            ui.horizontal(|ui| {
+                if ui.small_button("All").clicked() {
+                    pick.iter_mut().for_each(|v| *v = true);
+                }
+                if ui.small_button("None").clicked() {
+                    pick.iter_mut().for_each(|v| *v = false);
+                }
+            });
+            for (i, name) in names.iter().enumerate() {
+                ui.checkbox(&mut pick[i], name);
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                let count = pick.iter().filter(|v| **v).count();
+                if ui.add_enabled(count > 0, egui::Button::new(format!("Export {count}"))).clicked() {
+                    chosen = Some(pick.iter().enumerate().filter(|(_, v)| **v).map(|(i, _)| i).collect());
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if let Some(indices) = chosen {
+            let msg = self.export_selected(&indices);
+            if !msg.is_empty() {
+                self.device.message = Some(msg);
+            }
+        } else if open && !cancel {
+            self.export_pick = Some(pick);
         }
     }
 
@@ -1131,7 +1196,7 @@ impl Laser {
     }
 
     /// The main Laser tab. Returns an action for the app, and whether "Devices…" was clicked.
-    pub fn panel(&mut self, ui: &mut egui::Ui) -> (Option<LaserAction>, bool) {
+    pub fn panel(&mut self, ui: &mut egui::Ui, farm_configured: bool) -> (Option<LaserAction>, bool) {
         let mut action = None;
         let mut open_devices = false;
         let connected = self.device.connected;
@@ -1158,9 +1223,16 @@ impl Laser {
         });
         ui.horizontal(|ui| {
             // The full row, lining up with the button pair above; a muted green beside Stop's red.
-            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(ui.available_width(), 30.0));
+            // With a farm configured, the same design can also be sent there instead.
+            let send_width = if farm_configured { 138.0 } else { 0.0 };
+            let gap = if farm_configured { 8.0 } else { 0.0 };
+            let start_width = (ui.available_width() - send_width - gap).max(80.0);
+            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(start_width, 30.0));
             if ui.add_enabled(connected, start).clicked() {
                 action = Some(LaserAction::Start);
+            }
+            if farm_configured && ui.add(egui::Button::new("Send to Farm…").min_size(egui::vec2(send_width, 30.0))).on_hover_text("Plan and queue this design on the farm server").clicked() {
+                action = Some(LaserAction::SendToFarm);
             }
         });
         ui.horizontal(|ui| {
@@ -1779,7 +1851,7 @@ impl Laser {
                     self.finder = None;
                     self.wizard = Some(Wizard::new());
                 }
-                if button(ui, !connected, "Import…", "Add machines from a EtchRay device file (.bcdev), or a LightBurn device file (.lbdev) or bundle (.lbzip)") {
+                if button(ui, !connected, "Import…", "Add machines from a EtchRay device file (.erdev), or a LightBurn device file (.lbdev) or bundle (.lbzip)") {
                     let msg = self.import_devices();
                     if !msg.is_empty() {
                         self.device.message = Some(msg);
@@ -1813,11 +1885,15 @@ impl Laser {
                         self.device.message = Some(msg);
                     }
                 }
+                if button(ui, any, "Export Selected…", "Tick the machines to put in one file, for another computer or the farm") {
+                    self.export_pick = Some(vec![true; self.profiles.len()]);
+                }
             });
         });
         if let Some(i) = pick {
             self.select_profile(i);
         }
+        self.export_window(ui.ctx());
     }
 
     /// G-code machines: lines around every job, air command, DTR, and macro buttons.
@@ -1958,6 +2034,10 @@ impl Laser {
         let shown = if current.is_empty() { "(Choose port)".to_string() } else if missing { format!("{current} (not found)") } else { current.clone() };
         let mut chosen = None;
         let mut refresh = false;
+        // A path that is not in the kernel's serial-port list (a pseudo-terminal, a socat bridge,
+        // a network serial port) can be typed here and is opened directly on connect.
+        let mut typed = current.clone();
+        let mut typed_changed = false;
         ui.add_enabled_ui(enabled, |ui| {
             // Truncate within `width`, not within the rest of the row (see `panel`).
             ui.set_max_width(width);
@@ -1971,6 +2051,9 @@ impl Laser {
                     }
                 }
                 ui.separator();
+                ui.label("Or type a path");
+                typed_changed |= ui.add(egui::TextEdit::singleline(&mut typed).desired_width(width)).changed();
+                ui.separator();
                 refresh = ui.button("⟳ Look again").clicked();
             });
             refresh |= r.response.clicked();
@@ -1981,6 +2064,8 @@ impl Laser {
         }
         if let Some(p) = chosen {
             self.settings.serial_port = p;
+        } else if typed_changed {
+            self.settings.serial_port = typed;
         }
     }
 
@@ -2078,5 +2163,24 @@ mod rotary_tests {
         assert!(text.contains("\"axis\":\"Z\""), "{text}");
         assert!(!text.contains("a_axis"), "{text}");
         assert_eq!(serde_json::from_str::<Rotary>(&text).unwrap().axis, RotaryAxis::Z);
+    }
+}
+
+#[cfg(test)]
+mod device_file_tests {
+    use super::*;
+
+    fn sample() -> Vec<u8> {
+        let profile = DeviceProfile { name: "Sim".into(), settings: LaserSettings::default() };
+        device_file(&[profile]).into_bytes()
+    }
+
+    #[test]
+    fn both_extensions_open_a_device_file() {
+        for name in ["machines.erdev", "machines.bcdev"] {
+            let (devices, problems) = devices_from_file(name, &sample()).expect(name);
+            assert_eq!(devices.len(), 1, "{name}");
+            assert!(problems.is_empty(), "{name}");
+        }
     }
 }

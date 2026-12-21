@@ -46,6 +46,7 @@
     <tr><td><a href="#troubleshooting">12. Troubleshooting</a></td><td class="pg"><a href="#troubleshooting"></a></td></tr>
     <tr><td><a href="#safety">13. Safety</a></td><td class="pg"><a href="#safety"></a></td></tr>
     <tr><td><a href="#license">14. Licence, credits and source</a></td><td class="pg"><a href="#license"></a></td></tr>
+    <tr><td><a href="#farm">Appendix A. EtchRay Farm server</a></td><td class="pg"><a href="#farm"></a></td></tr>
     <tr><td><a href="#changes">Appendix: recent changes</a></td><td class="pg"><a href="#changes"></a></td></tr>
   </table>
 
@@ -185,8 +186,8 @@
 <ul>
   <li><b>Find My Laser</b> scans USB serial ports and recognises common GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices.</li>
   <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
-  <li><b>Import…</b> loads a LightBurn <span class="code">.lbdev</span> / <span class="code">.lbzip</span> device file or a EtchRay <span class="code">.bcdev</span> file.</li>
-  <li><b>Edit</b>, <b>Duplicate</b>, <b>Remove</b>, <b>Export…</b> and <b>Export All…</b> manage the list.</li>
+  <li><b>Import…</b> loads a LightBurn <span class="code">.lbdev</span> / <span class="code">.lbzip</span> device file or an EtchRay <span class="code">.erdev</span> file. Older <span class="code">.bcdev</span> files still open.</li>
+  <li><b>Edit</b>, <b>Duplicate</b>, <b>Remove</b>, <b>Export…</b>, <b>Export All…</b> and <b>Export Selected…</b> manage the list. Export Selected asks which machines to put in one file, for the farm or another computer.</li>
 </ul>
 
 <figure class="figure-mid">
@@ -565,6 +566,9 @@
   <p>Laser cutting can produce flames, toxic fumes and invisible infrared light. Stay with the machine, keep the lid closed and keep suitable firefighting equipment within reach. If anything looks wrong, stop the job first and investigate afterwards.</p>
 </div>
 
+<h2>Send the design to a farm instead</h2>
+<p>When an EtchRay Farm server is configured in <b>Settings → Farm server</b>, the Laser panel shows <b>Send to Farm…</b> next to <b>Start</b>. The server builds and plans the job for each machine you tick, shows fit, estimate and a preview, and queues it once you confirm. This computer does not need a laser connected; the farm is the machine owner. Continue in Appendix A.</p>
+
 <h2>Useful running options</h2>
 <ul>
   <li><b>Cut Selected Graphics</b> sends only the selection; leave it off to send the whole design.</li>
@@ -623,6 +627,9 @@
 <h2>Remote monitoring</h2>
 <p>Enable <b>Settings → Remote monitoring</b> to watch the job from a phone or another computer on the same network. The page shows the machine, progress, elapsed and remaining time, position and the live camera. It is PIN-protected and off by default. Pause, Resume and Stop are available there; the page beeps and vibrates when a job finishes.</p>
 
+<h2>Farm server</h2>
+<p><b>Settings → Farm server</b> stores the address and API token of an EtchRay Farm server, used by <b>Send to Farm</b>. Create the token under <b>Account</b> in the farm console. Tick the box if the farm uses HTTPS with a self-signed certificate. The address and token stay on this computer with the app settings.</p>
+
 <h2>Macros and custom commands</h2>
 <p>Macros are one-click buttons that send your own G-code, for example a laser pointer, an electric stand or a custom air command. Add them to a G-code machine profile. The <b>Console</b> tab sends raw commands and shows the controller's replies.</p>
 
@@ -659,7 +666,7 @@
     <tr><td class="k">File → Export SVG</td><td>Vector SVG of the design.</td></tr>
     <tr><td class="k">File → Export DXF</td><td>Polylines in millimetres, one DXF layer per EtchRay layer, in the layer colour.</td></tr>
     <tr><td class="k">File → Save G-code</td><td>G-code for a G-code machine, using the current layer settings.</td></tr>
-    <tr><td class="k">Devices → Export</td><td>EtchRay device file <span class="code">.bcdev</span> for one machine or the whole device list.</td></tr>
+    <tr><td class="k">Devices → Export</td><td>EtchRay device file <span class="code">.erdev</span>: the selected machine, a ticked subset, or the whole device list.</td></tr>
   </tbody>
 </table>
 
@@ -709,6 +716,15 @@
   <li>On Windows, install the correct USB serial driver (CH340 for many LP2 and clone boards).</li>
   <li>For Ruida Ethernet, check the controller's IP address and that the PC is on the same subnet.</li>
   <li>Use <b>Create Manually</b> if automatic detection fails; choose the port yourself.</li>
+</ul>
+
+<h2>The farm console</h2>
+<ul>
+  <li><b>HTTP works but HTTPS shows SSL_ERROR_RX_RECORD_TOO_LONG.</b> HTTPS is being sent to the daemon's plain HTTP port. Open <span class="code">https://host/</span> without <span class="code">:8788</span>; that port never serves TLS.</li>
+  <li><b>Ruida: “UDP port 40200 is in use”.</b> Close LightBurn, RDWorks or another EtchRay on the farm PC. Only one process can receive Ruida replies.</li>
+  <li><b>A GRBL machine is offline with “No such file or directory”.</b> The serial device is not inside the container. Map it with <span class="code">devices:</span> and enter the path the container sees.</li>
+  <li><b>Locked out of the console.</b> Stop the container and run <span class="code">etchrayd --reset-admin &lt;username&gt;</span> with the data volume mounted; it prints a new password.</li>
+  <li><b>Certificate warning.</b> The farm's certificate is self-signed. Accept it once per device, or give the farm a hostname your devices trust.</li>
 </ul>
 
 <h2>The laser does not fire</h2>
@@ -820,6 +836,54 @@
 <p>EtchRay uses Rust crates from crates.io under their own licences, all compatible with GPL-3.0. The full list and notices are in <span class="code">NOTICE</span> and the dependency metadata. The application icon and the screenshots in this manual are part of the EtchRay project.</p>
 
 <!-- ============================== Appendix ============================== -->
+<h1 id="farm">Appendix A. EtchRay Farm server</h1>
+
+<p class="lead">The farm is the separate server for running several lasers from one always-on computer: it owns the machines, the queues and the jobs, and a browser is its console. The desktop app stays the place where you design. Full setup instructions are in <span class="code">docs/farm-getting-started.md</span> in the source tree.</p>
+
+<h2>What it is for</h2>
+<ul>
+  <li>One server next to the machines, so a laptop can close or lose Wi-Fi without stopping a cut.</li>
+  <li>Several lasers — GRBL serial (including the GRBL-M3, Smoothieware and Marlin dialects), Ruida over Ethernet or USB, galvo and LaserPecker 2 — with one queue per machine.</li>
+  <li>A browser console on any phone, tablet or computer on the network.</li>
+  <li>Jobs that never start on their own: a queued job waits for a person to press Start.</li>
+</ul>
+
+<h2>Setting it up</h2>
+<ol>
+  <li>Use a Linux PC, mini-PC or VM with Docker on the same wired network as the lasers.</li>
+  <li>Start the preview build:
+    <pre>git clone -b 'feature/#6_docker_web_ui' https://github.com/waltersenekal/EtchRay.git etchray
+cd etchray
+docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</pre>
+  </li>
+  <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
+  <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL and the LaserPecker 2 by the serial path <i>inside the container</i>, and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
+  <li>Create accounts under <b>Users</b>. Admins manage users, machines, access and the audit; users run the machines. Each person can make an API token under <b>Account</b> for the desktop.</li>
+  <li>Under <b>Access</b>, choose HTTP and/or HTTPS and their ports. HTTPS uses a self-signed certificate, so each browser warns once.</li>
+</ol>
+
+<h2>Using it from the desktop</h2>
+<ol>
+  <li><b>Settings → Farm server</b>: enter the farm address and an API token; allow the self-signed certificate if needed.</li>
+  <li>In the Laser panel, click <b>Send to Farm…</b> next to <b>Start</b> (or <b>Farm → Send to Farm…</b>).</li>
+  <li>Tick the machines, set the job name, press <b>Plan</b> and review fit, estimate, warnings and the preview.</li>
+  <li>Press <b>Queue</b>. In the console the job waits for someone to load the material and press Start.</li>
+</ol>
+
+<h2>The console</h2>
+<ul>
+  <li><b>Farm</b> — machine cards with state, the current design and a preview. Tick machines for bulk <b>Clear beds</b>, <b>Start next</b> or <b>Stop</b>.</li>
+  <li><b>Machine page</b> — bed view with the live head, jogging, connect/disconnect, the job on the bed, the queue (reorder with ↑/↓) and the history with the time each job actually ran.</li>
+  <li><b>Machines</b> — add, edit, remove and import machines; only while a machine is idle with an empty queue. <b>Start authority</b> can be <span class="code">any</span>, <span class="code">button</span> (the console refuses; a hardware button is expected) or <span class="code">local</span> (reserved for a kiosk; without one it behaves like <span class="code">any</span>).</li>
+  <li><b>Users</b>, <b>Account</b> and <b>Audit</b> — accounts, password changes, API tokens, and the record of who did what from where.</li>
+  <li><b>Access</b> — HTTP/HTTPS switches and ports, with the self-signed certificate.</li>
+</ul>
+
+<div class="callout warning">
+  <span class="label">Preview build</span>
+  <p>The farm is on a test branch. Queues, history and plans are stored in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+</div>
+
 <h1 id="changes">Appendix: recent changes</h1>
 
 <p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes include:</p>
@@ -832,6 +896,13 @@
   <li>External Tools → boxes.py, with clear attribution and no bundled boxes.py code.</li>
   <li>An About window with the version, branch, commit and original project link.</li>
   <li>This PDF user manual and a project changelog.</li>
+  <li><b>EtchRay Farm server</b> (preview): a Docker-hosted server and browser console that own several machines, with per-machine queues, a human Start gate, bulk actions and job history.</li>
+  <li>Farm drivers for all four controller families: GRBL serial (GRBL-M3, Smoothieware and Marlin dialects), Ruida Ethernet or USB, galvo (BJJCZ) and LaserPecker 2.</li>
+  <li>SQLite persistence for the farm: queues, built jobs, history and plans survive a restart, and an interrupted cut is left for a person to clear instead of being resumed.</li>
+  <li>Accounts with <b>admin</b>/<b>user</b> roles, first-run setup, per-user API tokens, login lockout and an append-only audit trail.</li>
+  <li>HTTP and HTTPS in front of the farm through Caddy, on configurable ports, with a self-signed certificate.</li>
+  <li><b>Send to Farm</b> in the desktop: plan a design on the server (fit, estimate, preview) and queue it on the chosen machines. The farm address and token live in Settings.</li>
+  <li>EtchRay device files are now <span class="code">.erdev</span> (older <span class="code">.bcdev</span> files still open), with <b>Export Selected…</b> for a ticked subset.</li>
 </ul>
 
 <h2>Changed</h2>
