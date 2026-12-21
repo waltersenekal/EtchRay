@@ -16,6 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(400);
+/// While streaming G-code, ask for the head position more often so the canvas marker moves smoothly.
+const POLL_INTERVAL_STREAMING: Duration = Duration::from_millis(100);
 /// How often the G-code stream is pumped while a job runs.
 const STREAM_INTERVAL: Duration = Duration::from_millis(5);
 /// Consecutive failed polls before the connection is considered lost. Ruida controllers can be
@@ -366,7 +368,8 @@ impl Worker {
             if self.streaming() {
                 self.pump();
             }
-            if last_poll.elapsed() >= POLL_INTERVAL {
+            let poll = if self.streaming() { POLL_INTERVAL_STREAMING } else { POLL_INTERVAL };
+            if last_poll.elapsed() >= poll {
                 last_poll = Instant::now();
                 self.poll_state();
             }

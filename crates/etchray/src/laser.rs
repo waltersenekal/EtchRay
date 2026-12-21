@@ -647,6 +647,38 @@ pub enum LaserAction {
     Preview,
 }
 
+/// How a running job was placed in machine coordinates, and how to map its live machine
+/// position back onto the design.
+#[derive(Clone, Copy)]
+struct JobPlacement {
+    cfg: MachineConfig,
+    swapped: bool,
+    /// Rotary Y scale and reference, when rotary is enabled.
+    rotary: Option<(f64, f64)>,
+    /// Start From translation (relative modes only).
+    offset: (f64, f64),
+}
+
+impl JobPlacement {
+    fn to_machine(&self, p: Point) -> (f64, f64) {
+        let (x, y) = Laser::to_machine_point(&self.cfg, self.swapped, p);
+        let (x, y) = match self.rotary {
+            Some((k, y_ref)) => (x, y_ref + (y - y_ref) * k),
+            None => (x, y),
+        };
+        (x + self.offset.0, y + self.offset.1)
+    }
+
+    fn to_design(&self, (x, y): (f64, f64)) -> Point {
+        let (x, y) = (x - self.offset.0, y - self.offset.1);
+        let (x, y) = match self.rotary {
+            Some((k, y_ref)) if k.abs() > 1e-12 => (x, y_ref + (y - y_ref) / k),
+            _ => (x, y),
+        };
+        Laser::to_design_point(&self.cfg, self.swapped, (x, y))
+    }
+}
+
 pub struct Laser {
     /// The active machine's settings (a working copy of `profiles[active]`).
     pub settings: LaserSettings,
@@ -656,6 +688,8 @@ pub struct Laser {
     pending_bed: Option<(f64, f64)>,
     /// Estimated duration (s) of the last job sent.
     pub job_estimate: std::cell::Cell<Option<f64>>,
+    /// Placement of the currently running job, for showing the head on the design.
+    live_job: std::cell::RefCell<Option<JobPlacement>>,
     /// LaserPecker 2: its settings were changed while disconnected, to be written when it connects
     /// (otherwise the machine's own are kept).
     lp2_changed: bool,
@@ -690,7 +724,7 @@ impl Laser {
         let store = store.unwrap_or_else(|| DeviceStore { profiles: legacy.into_iter().map(|settings| DeviceProfile { name: "My laser".into(), settings }).collect(), active: 0 });
         let active = store.active.min(store.profiles.len().saturating_sub(1));
         let settings = store.profiles.get(active).map(|p| p.settings.clone()).unwrap_or_default();
-        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
+        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), live_job: std::cell::RefCell::new(None), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
     }
 
     /// The device list for saving.
@@ -1014,9 +1048,9 @@ impl Laser {
         if swapped { Point::new(p.y, p.x) } else { p }
     }
 
-    /// Design → machine coordinates for `job`, including the rotary stretch about the job's top edge.
-    /// Design point → machine position for a job, including where Start From puts it.
-    fn job_mapper(&self, job: &Job, bed: (f64, f64)) -> Result<impl Fn(Point) -> (f64, f64) + use<>, String> {
+    /// How `job` is placed in machine coordinates, including the rotary stretch about the job's
+    /// top edge and where Start From puts it.
+    fn job_placement(&self, job: &Job, bed: (f64, f64)) -> Result<JobPlacement, String> {
         let (cfg, swapped) = self.job_config(bed);
         let to_machine = move |p: Point| Self::to_machine_point(&cfg, swapped, p);
         let rotary = self.rotary_scale().zip(job.bounds()).map(|(k, (top_left, _))| (k, to_machine(top_left).1));
@@ -1042,10 +1076,14 @@ impl Laser {
             }
             _ => (0.0, 0.0),
         };
-        Ok(move |p: Point| {
-            let (x, y) = base(p);
-            (x + offset.0, y + offset.1)
-        })
+        Ok(JobPlacement { cfg, swapped, rotary, offset })
+    }
+
+    /// Design → machine coordinates for `job`, including the rotary stretch about the job's top edge.
+    /// Design point → machine position for a job, including where Start From puts it.
+    fn job_mapper(&self, job: &Job, bed: (f64, f64)) -> Result<impl Fn(Point) -> (f64, f64) + use<>, String> {
+        let placement = self.job_placement(job, bed)?;
+        Ok(move |p: Point| placement.to_machine(p))
     }
 
     /// Checks a job can run: not empty, and inside the work area where Start From puts it.
@@ -1092,8 +1130,14 @@ impl Laser {
 
     /// Head position in design coordinates, if known.
     pub fn head_position(&self, bed: (f64, f64)) -> Option<Point> {
+        let state = self.device.state.as_ref()?;
+        if self.device.job_running()
+            && let Some(placement) = *self.live_job.borrow()
+        {
+            return Some(placement.to_design((state.x, state.y)));
+        }
         let (cfg, swapped) = self.job_config(bed);
-        self.device.state.as_ref().map(|s| Self::to_design_point(&cfg, swapped, (s.x, s.y)))
+        Some(Self::to_design_point(&cfg, swapped, (state.x, state.y)))
     }
 
     /// Checks that a job is non-empty and inside the bed.
@@ -1164,7 +1208,8 @@ impl Laser {
     pub fn start(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
         let job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
-        let map = self.job_mapper(&job, bed)?;
+        let placement = self.job_placement(&job, bed)?;
+        let map = move |p: Point| placement.to_machine(p);
         let cfg = self.machine(bed);
         let start = self.head_position(bed).unwrap_or(Point::ORIGIN);
         let stats = job.stats(start, cfg.rapid_speed);
@@ -1205,6 +1250,7 @@ impl Laser {
         let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
             == rfd::MessageDialogResult::Ok;
         if confirmed {
+            *self.live_job.borrow_mut() = Some(placement);
             self.device.send(DeviceCmd::Run(to_machine_job(&job, map)));
             self.job_estimate.set(Some(stats.seconds));
         }
@@ -2378,6 +2424,21 @@ mod rotary_tests {
         assert!(text.contains("\"axis\":\"Z\""), "{text}");
         assert!(!text.contains("a_axis"), "{text}");
         assert_eq!(serde_json::from_str::<Rotary>(&text).unwrap().axis, RotaryAxis::Z);
+    }
+
+    #[test]
+    fn job_placement_maps_a_live_head_position_back_to_the_design() {
+        let cfg = MachineConfig { bed: (210.0, 220.0), origin: OriginCorner::BottomLeft, rapid_speed: 300.0 };
+        let rot = JobPlacement { cfg, swapped: false, rotary: Some((1.637, 150.0)), offset: (40.0, -12.0) };
+        for p in [Point::new(0.0, 0.0), Point::new(50.0, 80.0), Point::new(210.0, 220.0)] {
+            let back = rot.to_design(rot.to_machine(p));
+            assert!((back.x - p.x).abs() < 1e-9 && (back.y - p.y).abs() < 1e-9, "{p:?} -> {back:?}");
+        }
+        let vert = JobPlacement { cfg, swapped: true, rotary: Some((0.8, 100.0)), offset: (-5.0, 25.0) };
+        for p in [Point::new(10.0, 20.0), Point::new(180.0, 90.0)] {
+            let back = vert.to_design(vert.to_machine(p));
+            assert!((back.x - p.x).abs() < 1e-9 && (back.y - p.y).abs() < 1e-9, "{p:?} -> {back:?}");
+        }
     }
 
     #[test]
