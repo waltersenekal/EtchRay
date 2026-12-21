@@ -10,19 +10,39 @@ pub fn scanlines(rings: &[Vec<Point>], interval: f64, bidirectional: bool) -> Ve
     if !y0.is_finite() {
         return Vec::new();
     }
+    // Sort the edges by their top y so each scanline only tests the edges crossing it, instead
+    // of scanning every segment of a busy drawing for every row.
+    #[derive(Clone, Copy)]
+    struct Edge {
+        a: Point,
+        b: Point,
+        y0: f64,
+        y1: f64,
+    }
+    let mut edges: Vec<Edge> = Vec::new();
+    for ring in rings {
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            if a.y == b.y {
+                continue;
+            }
+            let (a, b) = if a.y < b.y { (a, b) } else { (b, a) };
+            edges.push(Edge { a, b, y0: a.y, y1: b.y });
+        }
+    }
+    edges.sort_by(|e, f| e.y0.total_cmp(&f.y0));
+    let mut active: Vec<Edge> = Vec::new();
+    let mut next = 0usize;
     let mut out = Vec::new();
     let mut row = 0usize;
     let mut y = y0 + interval / 2.0;
     while y < y1 {
-        let mut xs: Vec<f64> = Vec::new();
-        for ring in rings {
-            for i in 0..ring.len() {
-                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                if (a.y > y) != (b.y > y) {
-                    xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
-                }
-            }
+        while next < edges.len() && edges[next].y0 <= y {
+            active.push(edges[next]);
+            next += 1;
         }
+        active.retain(|e| e.y1 > y);
+        let mut xs: Vec<f64> = active.iter().map(|e| e.a.x + (y - e.a.y) * (e.b.x - e.a.x) / (e.b.y - e.a.y)).collect();
         xs.sort_by(f64::total_cmp);
         let mut spans: Vec<Vec<Point>> = xs.as_chunks::<2>().0.iter().filter(|c| c[1] - c[0] > 1e-6).map(|c| vec![Point::new(c[0], y), Point::new(c[1], y)]).collect();
         if !spans.is_empty() {
