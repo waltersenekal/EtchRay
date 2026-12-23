@@ -48,6 +48,10 @@ still be a mistake. You **must** say so before implementing it. Silence is not c
 
 ## Branch policy
 
+- Unless the person directing the work names a different branch, commit **bug fixes on a
+  `bug/*` branch** and **new features on a `feature/*` branch**. Use a short descriptive suffix,
+  and include the issue number when there is one (for example `bug/#12_import_done_button` or
+  `feature/#10_find_ethernet_device`).
 - `main` is the stable line. Pull requests target the **current release branch** (currently
   `release/V0_3_0`), never `main`. There is always exactly one open release branch; only a
   maintainer merges it into `main`, at release time.
