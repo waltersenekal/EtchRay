@@ -13,7 +13,7 @@ use crate::config::MachineConfig;
 use crate::plans::MachinePlan;
 use er_geom::Point;
 use er_job::{Job, JobLayer, JobPath};
-use rusqlite::{params, Connection};
+use rusqlite::{OptionalExtension, params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -149,7 +149,7 @@ impl Store {
     /// Opens (or creates) `etchray.db` in the data folder.
     pub fn open(data: &Path) -> Result<Self, String> {
         let path = data.join("etchray.db");
-        let connection = Connection::open(&path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+        let mut connection = Connection::open(&path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(|e| format!("cannot set the journal mode: {e}"))?;
@@ -187,9 +187,14 @@ impl Store {
                 CREATE TABLE IF NOT EXISTS machine_meta (
                     machine TEXT PRIMARY KEY,
                     config TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 );",
             )
             .map_err(|e| format!("cannot create the tables: {e}"))?;
+        migrate_job_specs(&mut connection)?;
         Ok(Self { connection: Arc::new(Mutex::new(connection)) })
     }
 
@@ -358,6 +363,77 @@ impl Store {
     }
 }
 
+const JOB_SPECS_MACHINE_SPACE: &str = "job_specs_machine_space";
+
+/// v0.3.1 and earlier saved queued jobs in design coordinates. Old databases have no marker;
+/// map those jobs once through the saved machine origin, then mark the database so the migration
+/// never runs twice.
+fn migrate_job_specs(connection: &mut Connection) -> Result<(), String> {
+    let marker: Option<String> = connection
+        .query_row("SELECT value FROM meta WHERE key = ?1", [JOB_SPECS_MACHINE_SPACE], |row| row.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if marker.is_some() {
+        return Ok(());
+    }
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    let mut configs = HashMap::new();
+    {
+        let mut statement = transaction.prepare("SELECT machine, config FROM machine_meta").map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (machine, config) = row.map_err(|e| e.to_string())?;
+            if let Ok(cfg) = serde_json::from_str::<MachineConfig>(&config) {
+                configs.insert(machine, cfg);
+            }
+        }
+    }
+    let rows: Vec<(String, String, i64, String)> = {
+        let mut statement = transaction
+            .prepare(
+                "SELECT j.id, j.machine, j.place, s.spec
+                 FROM jobs j JOIN job_specs s ON s.id = j.id
+                 WHERE j.place < 1000",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+    };
+    for (id, machine, place, spec) in rows {
+        let mapped = configs.get(&machine).and_then(|cfg| {
+            serde_json::from_str::<StoredJob>(&spec).ok().map(|job| {
+                let mut job = job.into_job();
+                crate::plans::map_job_to_machine(&mut job, cfg);
+                StoredJob::from_job(&job)
+            })
+        });
+        let mapped = mapped.and_then(|job| serde_json::to_string(&job).ok());
+        match mapped {
+            Some(spec) => {
+                transaction
+                    .execute("UPDATE job_specs SET spec = ?1 WHERE id = ?2", params![spec, id])
+                    .map_err(|e| e.to_string())?;
+            }
+            None => {
+                // Without the saved machine origin the job cannot be mapped safely; drop its
+                // geometry (and a queued job that would otherwise restore without a path).
+                transaction.execute("DELETE FROM job_specs WHERE id = ?1", params![id]).map_err(|e| e.to_string())?;
+                if place >= 0 {
+                    transaction.execute("DELETE FROM jobs WHERE id = ?1", params![id]).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    transaction
+        .execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, 'machine')", [JOB_SPECS_MACHINE_SPACE])
+        .map_err(|e| e.to_string())?;
+    transaction.commit().map_err(|e| e.to_string())
+}
+
 fn parse_json<T: serde::de::DeserializeOwned>(text: Option<String>) -> rusqlite::Result<Option<T>> {
     match text {
         None => Ok(None),
@@ -376,6 +452,10 @@ struct StoredBuiltJson {
     fit: bool,
     error: Option<String>,
     preview: Option<String>,
+    /// Added after v0.3.1: older plan rows stored design-space jobs. Defaults to false and is
+    /// mapped through `cfg.origin` when loaded, so existing plans are not cut in the wrong place.
+    #[serde(default)]
+    machine_space: bool,
 }
 
 impl From<&StoredBuilt> for StoredBuiltJson {
@@ -387,20 +467,22 @@ impl From<&StoredBuilt> for StoredBuiltJson {
             fit: built.fit,
             error: built.error.clone(),
             preview: built.preview.clone(),
+            machine_space: true,
         }
     }
 }
 
 impl From<StoredBuiltJson> for StoredBuilt {
     fn from(built: StoredBuiltJson) -> Self {
-        Self {
-            cfg: built.cfg,
-            job: built.job,
-            estimate_s: built.estimate_s,
-            fit: built.fit,
-            error: built.error,
-            preview: built.preview,
-        }
+        let StoredBuiltJson { cfg, job, estimate_s, fit, error, preview, machine_space } = built;
+        let job = if machine_space {
+            job
+        } else {
+            let mut job = job.into_job();
+            crate::plans::map_job_to_machine(&mut job, &cfg);
+            StoredJob::from_job(&job)
+        };
+        Self { cfg, job, estimate_s, fit, error, preview }
     }
 }
 
@@ -567,5 +649,69 @@ mod tests {
         assert_eq!(loaded[0].built[0].cfg.id, "m1");
         assert!(loaded[0].built[0].fit);
         assert_eq!(loaded[0].built[0].job.layers[0].settings.speed, 12.0);
+    }
+
+    #[test]
+    fn legacy_queued_jobs_are_mapped_only_once_when_the_database_is_upgraded() {
+        let dir = temp_dir();
+        let cfg = MachineConfig { id: "m1".into(), name: "Machine".into(), bed: [300.0, 200.0], origin: er_job::OriginCorner::BottomLeft, ..MachineConfig::default() };
+        let row = JobRow {
+            id: "job-old".into(),
+            machine: "m1".into(),
+            place: 0,
+            name: "Old".into(),
+            state: "queued".into(),
+            duration_s: 1.0,
+            progress: 0.0,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            started_at: None,
+            finished_at: None,
+            preview: None,
+            spec: Some(StoredJob {
+                layers: vec![StoredLayer {
+                    index: 0,
+                    settings: layer(),
+                    paths: vec![StoredPath { points: vec![[25.0, 20.0], [65.0, 40.0]], power: 1.0 }],
+                }],
+                skipped: vec![],
+            }),
+        };
+        {
+            let store = Store::open(&dir).unwrap();
+            let fingerprints = HashMap::from([("m1".to_string(), serde_json::to_string(&cfg).unwrap())]);
+            store.save_jobs(&[row], &fingerprints).unwrap();
+            // Simulate a database written before the coordinate-space marker existed.
+            store.lock().execute("DELETE FROM meta WHERE key = ?1", [JOB_SPECS_MACHINE_SPACE]).unwrap();
+        }
+        let store = Store::open(&dir).unwrap();
+        let loaded = store.load_jobs().unwrap();
+        assert_eq!(loaded[0].spec.as_ref().unwrap().layers[0].paths[0].points, vec![[25.0, 180.0], [65.0, 160.0]]);
+        drop(store);
+        let store = Store::open(&dir).unwrap();
+        let again = store.load_jobs().unwrap();
+        assert_eq!(again[0].spec.as_ref().unwrap().layers[0].paths[0].points, vec![[25.0, 180.0], [65.0, 160.0]]);
+    }
+
+    #[test]
+    fn legacy_plan_jobs_are_mapped_to_machine_coordinates_when_loaded() {
+        let old = StoredBuiltJson {
+            cfg: MachineConfig { id: "m1".into(), name: "Machine".into(), bed: [300.0, 200.0], origin: er_job::OriginCorner::BottomLeft, ..MachineConfig::default() },
+            job: StoredJob {
+                layers: vec![StoredLayer {
+                    index: 0,
+                    settings: layer(),
+                    paths: vec![StoredPath { points: vec![[25.0, 20.0], [65.0, 40.0]], power: 1.0 }],
+                }],
+                skipped: vec![],
+            },
+            estimate_s: 1.0,
+            fit: true,
+            error: None,
+            preview: None,
+            machine_space: false,
+        };
+        let loaded: StoredBuilt = old.into();
+        let points = &loaded.job.layers[0].paths[0].points;
+        assert_eq!(points, &vec![[25.0, 180.0], [65.0, 160.0]]);
     }
 }
