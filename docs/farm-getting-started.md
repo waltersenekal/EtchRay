@@ -1,8 +1,8 @@
 # EtchRay Farm — getting started
 
-**Status: preview branch, not a release.** This is the `feature/#6_docker_web_ui` branch, shared so
-people can try the farm server and the desktop's *Send to Farm* before it is taken further. Expect
-rough edges, and please send feedback (see [Feedback](#feedback) at the end).
+**Status: included in EtchRay 0.3.2.** The farm server, browser console and Docker/Caddy setup ship
+in the `EtchRayFarm-<version>-linux-x86_64.tar.gz` release bundle together with the desktop app.
+Expect rough edges, and please send feedback (see [Feedback](#feedback) at the end).
 
 The farm is one always-on server that owns the machines, the queues and the jobs. A browser is the
 console; the desktop app is the CAD seat. Jobs live on the server, so closing the laptop, losing
@@ -17,8 +17,10 @@ Wi-Fi or restarting a browser never stops a cut.
   it cannot pass USB devices to Linux containers, and host networking behaves differently.
 - **Docker Engine with Compose v2.24 or newer** (`docker compose version`); the host-networking
   override uses the `!reset` syntax.
-- **Access to the controllers**: a USB serial cable for GRBL machines and the LaserPecker 2, USB
-  for a galvo board or a USB Ruida, or the network for an Ethernet Ruida.
+- **Access to the controllers**: a USB serial cable or network serial bridge for GRBL machines,
+  USB serial for the LaserPecker 2, USB for a galvo board or a USB Ruida, or Ethernet for a Ruida
+  controller. The farm honours each machine's configured origin corner (TopLeft, TopRight,
+  BottomLeft or BottomRight) when it builds and queues jobs.
 - **Free ports** on the farm PC:
   - `8788` — the daemon itself (also the recovery path);
   - `80` and/or `443` — Caddy, the public HTTP/HTTPS front door (configurable later, in the console);
@@ -33,20 +35,32 @@ Wi-Fi or restarting a browser never stops a cut.
 
 ## 2. Start the server
 
+Download `EtchRayFarm-0.3.2-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
+the bundled stack:
+
 ```sh
-git clone -b 'feature/#6_docker_web_ui' https://github.com/waltersenekal/EtchRay.git etchray
+tar xzf EtchRayFarm-0.3.2-linux-x86_64.tar.gz
+cd EtchRayFarm-0.3.2-linux-x86_64
+docker compose -f compose.yaml -f compose.host.yaml up -d --build
+```
+
+Alternatively, from a source checkout of the current release branch:
+
+```sh
+git clone -b release/V0_3_2 https://github.com/waltersenekal/EtchRay.git etchray
 cd etchray
 docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build
 ```
 
 The host-networking file is the real deployment: it gives the container the host's network so it can
 reach Ruida controllers directly and Caddy can bind the configured ports. The first build takes a
-few minutes.
+few minutes. The compose stack includes Caddy for HTTP/HTTPS; the daemon itself always listens on
+`8788` as the direct recovery path.
 
-Check that it is up:
+Check that it is up (use the `-f docker/...` paths above when running from a source checkout):
 
 ```sh
-docker compose -f docker/compose.yaml -f docker/compose.host.yaml ps
+docker compose -f compose.yaml -f compose.host.yaml ps
 docker exec etchrayd-dev cat /data/admin-token
 ```
 
@@ -243,16 +257,22 @@ docker run --rm -v etchray-farm_etchray-data:/backup -v "$PWD:/out" alpine \
 docker start etchrayd-dev
 ```
 
-Update after a new preview build:
+Update after a new release:
 
 ```sh
+# bundle install: unpack the new EtchRayFarm-<version> archive, then run compose from it
+docker compose -f compose.yaml -f compose.host.yaml up -d --build
+
+# source checkout:
 git pull
 docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build
 ```
 
-Restarting the daemon drops **queued jobs, plans and history**: they are in memory in this preview.
-An in-flight cut is stopped by a graceful shutdown; a crash leaves the controller running, and the
-farm brings the machine up as **controller busy** until it goes idle and someone clears the bed.
+The data volume is kept across updates. Queues, built jobs, history and plans are stored in
+`etchray.db`; a job that was cutting when the daemon stopped comes back as failed on the bed and
+must be cleared by a person. If a machine's saved configuration changed while the server was
+stopped, that machine's queued jobs are dropped because they were built for the old bed or origin;
+plan and queue them again.
 
 ## 9. Troubleshooting
 
@@ -279,7 +299,7 @@ docker exec etchrayd-dev sh -c 'cat /data/audit.log' > audit.log
 docker exec etchrayd-dev sh -c 'cat /data/config.toml' > config.toml   # no secrets
 ```
 
-## 10. What is in this preview
+## 10. What is included
 
 Working now:
 
@@ -289,7 +309,7 @@ Working now:
 - SQLite persistence for queues, job history and plans, with an interrupted job left for a person
   to clear rather than resumed;
 - accounts, roles, API tokens, login lockout, audit trail;
-- HTTP/HTTPS on configurable ports through Caddy with a self-signed certificate;
+- HTTP/HTTPS on configurable ports through Caddy with a self-signed certificate (included in the release bundle);
 - runtime machine add/edit/delete and `.erdev` import;
 - design planning (server-side build, fit, estimate, preview) and queueing;
 - the desktop **Send to Farm** window;
@@ -305,7 +325,7 @@ Not there yet:
 Please report:
 
 - what you tried (machine models, connection type, browser, desktop or not);
-- the farm version and the branch/commit shown in the desktop's Help → About EtchRay;
+- the farm version and the branch/commit shown in the desktop's Help → About;
 - the logs above, and the audit lines around the problem;
 - whether it was a **new setup** or an update, and whether it involved HTTPS, importing a device
   file, or a Ruida with more than one controller.

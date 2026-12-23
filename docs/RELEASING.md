@@ -12,7 +12,7 @@ project. No self-hosted machine is needed.
 ## The branching model
 
 ```
-your branch  ──►  release/V0_3_0  ──►  main  ──►  tag + build + release
+your branch  ──►  release/V0_3_2  ──►  main  ──►  tag + build + release
                (work accumulates)     (the release)      (automatic)
 ```
 
@@ -22,6 +22,8 @@ a GitHub issue.
 
 - There is **exactly one open release branch** at a time.
 - Work — yours and contributors' — lands on the release branch.
+- Never keep an unprefixed branch at the root: use `feature/`, `bug/`, `issue/` or
+  `release/`; only `main` is a root branch.
 - When the release is ready, the release branch is merged into `main`. **That merge is the
   release.**
 - Afterwards the next release branch is created from the updated `main`, and the old one deleted.
@@ -33,7 +35,7 @@ release pull request.
 
 ### Pull requests into a release branch
 
-**No automation.** A pull request into `release/V0_3_0` only adds commits to that branch; nothing
+**No automation.** A pull request into `release/V0_3_2` only adds commits to that branch; nothing
 builds, tests or publishes. Review it and run the checks yourself before merging:
 
 ```bash
@@ -70,8 +72,10 @@ sh scripts/build-manual.sh                  # rebuild the PDF with the new versi
 ```
 
 `scripts/bump_version.py` updates the workspace version in `Cargo.toml`, every matching package in
-`Cargo.lock`, and adds a dated entry at the top of `CHANGELOG.md`. Commit those changes together
-with the rebuilt `docs/manual/EtchRay-User-Manual.pdf`:
+`Cargo.lock`, and adds a dated entry at the top of `CHANGELOG.md`. Replace the generated changelog
+placeholder with the release notes, refresh the manual screenshots and index (`docs/IMAGE-GUIDE.md`),
+rebuild the PDF and website manual, and fill the release/PR notes under `docs/release-notes/` and
+`docs/pr-notes/`. Then commit those changes together with the rebuilt PDF:
 
 ```bash
 git add Cargo.toml Cargo.lock CHANGELOG.md docs/manual/EtchRay-User-Manual.pdf
@@ -81,8 +85,9 @@ The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cove
 always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
 (<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
 
-**The branch name should match the bump.** `release/V0_3_0` merged with a `patch` bump would
-publish `0.2.5` under an `0.3.0` branch name; use `minor` for that branch, or rename it.
+**The branch name should match the bump.** A `patch` bump on `release/V0_3_2` publishes
+`0.3.2`; a `minor` bump would publish `0.4.0` under the `0.3.2` name, so rename the branch or use
+the matching bump.
 
 ## After the release
 
@@ -129,6 +134,7 @@ Each release contains:
 | `EtchRay-<version>-linux-x86_64.tar.gz` | `etchray`, manual PDF, README, changelog, licence, notices, build info |
 | `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, desktop entry, icons and documentation |
 | `EtchRay-<version>-linux-x86_64.AppImage` | Portable AppImage with desktop file, icons and documentation |
+| `EtchRayFarm-<version>-linux-x86_64.tar.gz` | EtchRay Farm server, built web console, Docker/Caddy files, setup docs, README, changelog, licence and notices |
 | `SHA256SUMS.txt` | checksums for the archives |
 
 Windows binaries are not code-signed, so Windows SmartScreen may ask for confirmation the first

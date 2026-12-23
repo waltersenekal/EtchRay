@@ -55,29 +55,29 @@
 
   <section id="new">
     <div class="section-head">
-      <h2>Rotary, origin and fonts</h2>
-      <p>New in this release: a rotary work area you can see, a turning cylinder preview, coordinates counted from the machine’s own origin, and optional font embedding for portable projects.</p>
+      <h2>New in EtchRay 0.3.2</h2>
+      <p>Find lasers over the network, follow real progress and nozzle position, get update checks, and run the farm from a ready-made Linux bundle.</p>
     </div>
     <div class="showcase-grid">
       <article class="showcase-card">
-        <img src="assets/rotary-workspace.png" alt="Rotary work area on the canvas with centre and quarter guides">
+        <img src="assets/find-my-laser-network.png" alt="Find My Laser on the network page with local subnet, controller type and TCP port options">
         <div>
-          <h3>Rotary work area</h3>
-          <p>Set workpiece diameter or circumference, height, direction and orientation. The canvas shrinks to the unwrapped workpiece with dotted centre and quarter guides for alignment.</p>
+          <h3>Find My Laser on the network</h3>
+          <p>Choose USB or Network. Scan your real subnet or an IP range by type — Other, GRBL / G-code or Ruida — with port lists or an all-ports warning. Only real replies are reported, and network GRBL connects over TCP.</p>
         </div>
       </article>
       <article class="showcase-card">
-        <img src="assets/rotary-preview.png" alt="Preview of a design wrapped around a turning cylinder">
+        <img src="assets/rotary-workspace.png" alt="Rotary work area with centre and quarter guides and quick setup controls on a GRBL machine">
         <div>
-          <h3>Turning cylinder preview</h3>
-          <p>Preview the job wrapped around a cylinder that turns with playback. Left-drag turns it, right-drag moves the view, and jobs are clipped to the rotary area.</p>
+          <h3>Live progress and nozzle position</h3>
+          <p>Elapsed, total and local ETC for controllers that report progress; running time for Ruida and galvo. The live nozzle marker follows the actual head position and the selected rotary axis Y, Z or A.</p>
         </div>
       </article>
       <article class="showcase-card">
-        <img src="assets/settings-origin-fonts.png" alt="Settings with machine origin coordinates and embedded fonts options">
+        <img src="assets/settings-origin-fonts.png" alt="Settings showing Machine origin, embedded fonts and Check for updates on startup">
         <div>
-          <h3>Machine origin &amp; embedded fonts</h3>
-          <p>Positions match the machine’s origin corner across rulers, grid, edit bar and movement controls. Optionally embed the fonts used by text inside projects so they stay editable on other PCs.</p>
+          <h3>Update checks, Help and Farm</h3>
+          <p>Optional startup checks and Help → Check for updates with a release link, Help guide and About at the end. Linux releases also include the EtchRay Farm server, web console and Docker/Caddy bundle.</p>
         </div>
       </article>
     </div>
@@ -94,6 +94,7 @@
         <li><strong>Top-right origin:</strong> (0,0) is the top-right corner; X counts left and Y counts down.</li>
         <li><strong>Bottom-left origin:</strong> (0,0) is the bottom-left corner; X counts right and Y counts up.</li>
         <li><strong>Machine origin</strong> follows the selected machine profile automatically.</li>
+        <li><strong>Farm jobs</strong> honour each machine’s origin corner — including queued work and plans saved by 0.3.1.</li>
       </ul>
       <div class="actions" style="justify-content:flex-start;">
         <a class="button" href="manual.html#origin">Read about origin</a>
@@ -131,7 +132,7 @@
       </article>
       <article>
         <h3>Many machines</h3>
-        <p>Ruida, GRBL/Marlin/Smoothieware/custom G-code, BJJCZ galvo and LaserPecker 2, with machine profiles, device import/export and GRBL machine settings.</p>
+        <p>Ruida, GRBL/Marlin/Smoothieware/custom G-code, BJJCZ galvo and LaserPecker 2, with USB or network discovery, machine profiles, device import/export and GRBL machine settings.</p>
       </article>
       <article>
         <h3>Make and produce</h3>
@@ -139,7 +140,7 @@
       </article>
       <article>
         <h3>Share and manage</h3>
-        <p>Variable text, remote monitoring from a phone, Share to Device by QR code, embedded project fonts and the optional EtchRay Farm server.</p>
+        <p>Variable text, remote monitoring from a phone, Share to Device by QR code, embedded project fonts, update checks and the EtchRay Farm release bundle.</p>
       </article>
       <article>
         <h3>Fast and portable</h3>
@@ -165,10 +166,11 @@
     <ul class="downloads">
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Windows 64-bit</a><span>Portable <code>.zip</code>; unsigned, so SmartScreen may ask once.</span></li>
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Linux</a><span>Portable <code>.tar.gz</code>, Debian/Ubuntu <code>.deb</code>, or <code>.AppImage</code>.</span></li>
+      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">EtchRay Farm</a><span>Linux server bundle <code>EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz</code> with web console, Docker Compose and Caddy HTTPS.</span></li>
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">macOS</a><span>Build from source with <code>scripts/macos-app.sh</code>.</span></li>
       <li><a href="manual.html">Documentation</a><span>Online manual with navigation, or the illustrated PDF.</span></li>
     </ul>
-    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information.</p>
+    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information; Linux releases also include the EtchRay Farm server bundle.</p>
     <div class="actions">
       <a class="button primary" href="https://github.com/waltersenekal/EtchRay/releases/latest">Go to releases</a>
       <a class="button" href="manual.html">Open the manual</a>
@@ -180,7 +182,7 @@
       <h2>Free software for everyone</h2>
       <p>EtchRay is GPL-3.0-or-later. It is free to use, study, modify and share. There are no accounts, paid tiers, advertising, sponsors or donation requests.</p>
     </div>
-    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub.</p>
+    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.2 includes network discovery, live progress, update checks and the farm release bundle.</p>
     <div class="actions">
       <a class="button" href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">How to contribute</a>
       <a class="button" href="https://github.com/waltersenekal/EtchRay/issues">Issues &amp; ideas</a>
