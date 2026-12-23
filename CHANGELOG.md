@@ -8,6 +8,61 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.2] — 2026-12-23
+
+### Added
+
+- **Find My Laser on USB or the network:** the finder first asks USB or Network. Network scans
+  the whole local subnet using the real netmask (or an IP range), with the controller type list
+  starting with Other, then GRBL / G-code, then Ruida. Ruida uses fixed UDP port 50200; GRBL and
+  Other accept port lists or an all-ports scan with a longer-search warning. Only controllers that
+  answer as that type are reported. A network G-code controller is added with its host and TCP port
+  and connects over TCP; an unidentified Other service is shown but cannot be added automatically.
+- **Update checks and Help menu:** Settings → Updates → Check for updates on startup (on by
+  default, remembered when unchecked); Help → Check for updates reports newer, up to date, local
+  build ahead, or failure in a popup with a release link; Help guide opens EtchRay's online manual;
+  About is renamed and moved to the end of the Help menu. PRIVACY.md notes the GitHub release check.
+- **Live progress and finish time:** jobs on controllers that report progress show elapsed time,
+  estimated total time and ETC as the local clock completion time, recalculated from actual
+  progress. Ruida and galvo show elapsed running time only; Ruida completion is detected when the
+  controller stops moving after starting (with estimate fallback). The remote monitoring page
+  recalculates remaining time from progress too.
+- **Live nozzle position on the design:** the nozzle marker shows the actual machine position
+  during a job and follows the selected rotary axis (Y, Z or the fourth/A axis). GRBL and Marlin
+  status parsing now carries Z and A positions through to the live marker and Move tab.
+- **Rotary settings saved in projects:** rotary enabled state, circumference, workpiece height,
+  direction and orientation are stored in the project and applied when it opens; jobs and framing
+  stay clipped to the rotary work area.
+- **EtchRay Farm release bundle:** Linux releases now build and publish
+  `EtchRayFarm-<version>-linux-x86_64.tar.gz`, containing `etchrayd`, the built browser console,
+  Dockerfile, Compose files (with Caddy for HTTP/HTTPS), setup guide, farm design notes, README,
+  CHANGELOG, LICENSE, NOTICE and BUILD-INFO. The release job attaches it with the other assets.
+- **Screenshot and documentation index:** every manual/website image has an entry in
+  `docs/IMAGE-GUIDE.md` describing what it shows and where it is used, plus a doc consistency
+  check script.
+
+### Changed
+
+- Farm jobs are mapped from design coordinates into machine coordinates using each machine's
+  configured origin corner (all four corners), and legacy 0.3.1 plans and queued jobs are migrated
+  once by their saved machine settings so they are not cut in the wrong place. New farm machines
+  default to the usual origin for their controller (GRBL bottom-left, Ruida top-right, galvo and
+  LaserPecker top-left); imported and existing origins are preserved. The farm console closes its
+  import summary with Done.
+- The serial port picker stays open while typing a path or refreshing the list.
+- Release documentation, contributing/releasing guides, PR template and farm guides now refer to
+  `release/V0_3_2`; the README, user manual, PDF manual and website were refreshed for 0.3.2 with
+  new screenshots. All images were recaptured from EtchRay 0.3.2.
+
+### Fixed
+
+- Closed fill regions whose outline subpaths use mixed winding directions now fill correctly instead
+  of cancelling areas out.
+- Rotary jobs and framing are clipped to the rotary work area so nothing outside it can burn.
+- Live rotary head coordinates follow the configured Y, Z or A axis instead of always using Y.
+- Legacy farm plan/queue geometry and machines with non-top-left origins no longer cut mirrored or
+  offset from the home corner.
+
 ## [0.3.1] — 2026-12-21
 
 ### Added

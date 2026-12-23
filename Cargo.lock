@@ -1806,7 +1806,7 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
 name = "er-camera"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "er-geom",
  "nokhwa",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "er-doc"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.23.1",
  "er-geom",
@@ -1826,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "er-galvo"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "rusb",
  "serde",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "er-geom"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "geo",
  "kurbo",
@@ -1845,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "er-grbl"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serialport",
@@ -1853,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "er-io"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "barcoders",
  "csv",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "er-job"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "er-doc",
  "er-geom",
@@ -1884,7 +1884,7 @@ dependencies = [
 
 [[package]]
 name = "er-lp2"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serialport",
@@ -1892,14 +1892,14 @@ dependencies = [
 
 [[package]]
 name = "er-raster"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "image",
 ]
 
 [[package]]
 name = "er-ruida"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serialport",
@@ -1923,7 +1923,7 @@ checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
 name = "etchray"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "eframe",
@@ -1951,7 +1951,7 @@ dependencies = [
 
 [[package]]
 name = "etchrayd"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "argon2",
  "axum",
