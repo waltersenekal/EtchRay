@@ -1846,7 +1846,7 @@ impl Preview {
 }
 
 /// A time as h:mm:ss, or m:ss under an hour.
-fn format_clock(seconds: f64) -> String {
+pub(crate) fn format_clock(seconds: f64) -> String {
     let s = seconds.max(0.0).round() as u64;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
