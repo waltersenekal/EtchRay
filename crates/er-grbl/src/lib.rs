@@ -11,7 +11,7 @@ pub mod settings;
 pub mod stream;
 
 pub use gcode::{generate, CustomGcode, Dialect, GcodeOptions, GrblLayer, GrblPath, RotaryAxis, ZAxis};
-pub use protocol::{parse_line, Response, Status};
+pub use protocol::{parse_line, Position, Response, Status};
 pub use stream::{Grbl, GrblError, StreamProgress};
 
 /// A serial port, with the USB chip behind it when there is one.
