@@ -18,6 +18,7 @@ Nothing in those files is uploaded automatically.
 EtchRay uses the network only for things you ask it to do:
 
 - Talking to a laser controller you configure, such as a Ruida controller over Ethernet.
+- Checking GitHub once at startup for a newer EtchRay release (no account or identifying data is sent).
 - The optional remote-monitoring page, which is served on your local network while it is enabled.
 - Opening a link in your browser when you click one.
 

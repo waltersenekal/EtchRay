@@ -16,6 +16,8 @@ pub const UNOFFICIAL: bool = env!("ETCHRAY_UNOFFICIAL").as_bytes()[0] == b'1';
 pub const FORK_URL: &str = "https://github.com/waltersenekal/EtchRay";
 /// The original project, where the code and its history come from.
 pub const ORIGINAL_URL: &str = "https://github.com/DnG-Crafts/BurnCraft.git";
+/// EtchRay's own online user manual / help guide.
+pub const MANUAL_URL: &str = "https://etchray.com/manual.html";
 
 /// The version shown in the menu bar, e.g. "EtchRay 0.2.1 (unofficial)".
 pub fn version_label() -> String {

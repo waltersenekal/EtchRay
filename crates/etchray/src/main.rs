@@ -21,6 +21,7 @@ mod grbl_config;
 mod icons;
 mod toolbar;
 mod tools;
+mod update;
 mod laser;
 mod panels;
 mod params;
