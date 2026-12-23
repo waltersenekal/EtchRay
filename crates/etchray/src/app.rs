@@ -118,6 +118,8 @@ pub struct ViewPrefs {
     pub embed_fonts: bool,
     /// Selection point used by the edit bar (0..9, row-major from the top-left; 4 = centre).
     pub anchor: usize,
+    /// Check GitHub for a newer release when EtchRay starts.
+    pub check_for_updates: bool,
     /// Preview: show rapid moves between cuts.
     pub preview_show_travel: bool,
     pub allow_move: bool,
@@ -162,6 +164,7 @@ impl Default for ViewPrefs {
             legacy_y_up: None,
             embed_fonts: false,
             anchor: 4,
+            check_for_updates: true,
             preview_show_travel: true,
             allow_move: true,
             allow_size: true,
@@ -170,6 +173,15 @@ impl Default for ViewPrefs {
             layer_material: 0,
         }
     }
+}
+
+/// The result of a startup or manual update check, shown in a popup.
+#[derive(Clone)]
+enum UpdateDialog {
+    Available(crate::update::LatestRelease),
+    UpToDate,
+    Ahead { latest: String },
+    Failed(String),
 }
 
 /// The one tool window open at a time (the preview has its own slot).
@@ -287,6 +299,12 @@ pub struct EtchRayApp {
     frame_watch: crate::diagnostics::FrameWatch,
     /// The window title last set.
     window_title: String,
+    /// Background startup check for a newer GitHub release.
+    update_rx: Option<std::sync::mpsc::Receiver<crate::update::LatestRelease>>,
+    /// A manual "Check for updates" request from the Help menu.
+    manual_update_rx: Option<std::sync::mpsc::Receiver<Result<crate::update::UpdateCheck, String>>>,
+    /// The result popup from a startup or manual update check.
+    update_dialog: Option<UpdateDialog>,
     /// Production queue (Laser menu).
     pub(crate) queue: crate::queue::ProductionQueue,
     /// PixScan window (Tools menu).
@@ -445,6 +463,7 @@ impl EtchRayApp {
         }
         let fonts = FontLibrary::load_system();
         let default_font = fonts.default_family();
+        let check_updates = prefs.check_for_updates;
         Self {
             doc,
             history: History::default(),
@@ -505,6 +524,24 @@ impl EtchRayApp {
             rotate_field: 0.0,
             frame_watch: Default::default(),
             window_title: String::new(),
+            update_rx: if check_updates {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let repaint = cc.egui_ctx.clone();
+                std::thread::Builder::new()
+                    .name("update-check".into())
+                    .spawn(move || {
+                        if let Some(latest) = crate::update::check() {
+                            let _ = tx.send(latest);
+                            repaint.request_repaint();
+                        }
+                    })
+                    .ok();
+                Some(rx)
+            } else {
+                None
+            },
+            manual_update_rx: None,
+            update_dialog: None,
             queue: Default::default(),
             pixscan: Default::default(),
             uploads: Vec::new(),
@@ -1998,12 +2035,16 @@ impl EtchRayApp {
                 });
             }).response);
             bar.push(ui.menu_button("Help", |ui| {
-                if ui.button("About EtchRay").clicked() {
-                    self.show_about = true;
+                if ui.button("Help guide").on_hover_text("Open the online EtchRay user manual").clicked() {
+                    crate::external::open_url(crate::build_info::MANUAL_URL);
                     ui.close();
                 }
-                if ui.button("Help guide").on_hover_text("Open the online EtchRay manual").clicked() {
-                    crate::external::open_url("https://github.com/DnG-Crafts/BurnCraft/wiki");
+                if ui.button("Check for updates").on_hover_text("Check GitHub for the latest EtchRay release now").clicked() {
+                    self.check_for_updates(ui.ctx());
+                    ui.close();
+                }
+                if ui.button("About").clicked() {
+                    self.show_about = true;
                     ui.close();
                 }
             }).response);
@@ -2068,11 +2109,30 @@ impl EtchRayApp {
         self.command_item(ui, ZoomToSelection);
     }
 
+    /// Starts a manual update check from the About window.
+    fn check_for_updates(&mut self, ctx: &egui::Context) {
+        if self.manual_update_rx.is_some() {
+            return;
+        }
+        self.update_dialog = None;
+        self.status = "Checking GitHub for the latest release…".into();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
+        std::thread::Builder::new()
+            .name("update-check".into())
+            .spawn(move || {
+                let _ = tx.send(crate::update::check_result());
+                repaint.request_repaint();
+            })
+            .ok();
+        self.manual_update_rx = Some(rx);
+    }
+
     /// Which fork and revision this binary was built from, and where the original code lives.
     fn about_window(&mut self, ctx: &egui::Context) {
         use crate::build_info;
         let mut open = self.show_about;
-        crate::dialogs::centered(ctx, "About EtchRay")
+        crate::dialogs::centered(ctx, "About")
             .open(&mut open)
             .resizable(false)
             .collapsible(false)
@@ -2108,6 +2168,94 @@ impl EtchRayApp {
                 ui.label("EtchRay is an independent fork of BurnCraft; the link above has the original source.");
             });
         self.show_about = open;
+    }
+
+    /// Shows the result of the startup or manual update check in a popup. When a newer release
+    /// exists, the button opens its GitHub release page.
+    fn update_window(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = self.update_dialog.clone() else { return };
+        let mut open = true;
+        let mut go = false;
+        let mut dismiss = false;
+        match &dialog {
+            UpdateDialog::Available(latest) => {
+                crate::dialogs::centered(ctx, "Update available")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading("A newer version of EtchRay is available");
+                        ui.label(format!("You are running {}. The latest release is {}.", crate::build_info::VERSION, latest.version));
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Cancel").clicked() {
+                                dismiss = true;
+                            }
+                            if ui.button(egui::RichText::new("Go to update").strong()).clicked() {
+                                go = true;
+                            }
+                        });
+                    });
+            }
+            UpdateDialog::UpToDate => {
+                crate::dialogs::centered(ctx, "Check for updates")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading("EtchRay is up to date");
+                        ui.label(format!("You are running the latest version ({}).", crate::build_info::VERSION));
+                        ui.add_space(8.0);
+                        if ui.button("OK").clicked() {
+                            dismiss = true;
+                        }
+                    });
+            }
+            UpdateDialog::Ahead { latest } => {
+                crate::dialogs::centered(ctx, "Check for updates")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading("You are running a newer build");
+                        ui.label(format!(
+                            "You are running {}, which is newer than the latest published release ({}).",
+                            crate::build_info::VERSION,
+                            latest
+                        ));
+                        ui.add_space(8.0);
+                        if ui.button("OK").clicked() {
+                            dismiss = true;
+                        }
+                    });
+            }
+            UpdateDialog::Failed(error) => {
+                crate::dialogs::centered(ctx, "Check for updates")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading("Couldn't check for updates");
+                        ui.label("EtchRay couldn't reach GitHub to check for the latest release.");
+                        if !error.is_empty() {
+                            ui.add_space(4.0);
+                            ui.weak(error);
+                        }
+                        ui.add_space(8.0);
+                        if ui.button("OK").clicked() {
+                            dismiss = true;
+                        }
+                    });
+            }
+        }
+        if go
+            && let UpdateDialog::Available(latest) = &dialog
+        {
+            crate::external::open_url(&latest.page);
+        }
+        if go || dismiss || !open {
+            self.update_dialog = None;
+        }
     }
 
     /// The Settings window (view and editing preferences).
@@ -2149,6 +2297,10 @@ impl EtchRayApp {
                 ui.label("Fonts");
                 ui.checkbox(&mut self.prefs.embed_fonts, "Embed fonts used in saved projects")
                     .on_hover_text("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
+                ui.end_row();
+                ui.label("Updates");
+                ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
+                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice opens with a link to its release page.");
                 ui.end_row();
                 ui.label("Colour scheme");
                 egui::ComboBox::from_id_salt("color-scheme")
@@ -3133,6 +3285,48 @@ impl eframe::App for EtchRayApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         crate::startup::frame_shown();
         let ctx = ui.ctx().clone();
+        if let Some(rx) = &self.update_rx {
+            match rx.try_recv() {
+                Ok(latest) => {
+                    self.update_dialog = Some(UpdateDialog::Available(latest));
+                    self.update_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.update_rx = None,
+            }
+        }
+        if let Some(rx) = &self.manual_update_rx {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.manual_update_rx = None;
+                    match result {
+                        Ok(crate::update::UpdateCheck::Newer(latest)) => {
+                            self.status = format!("Update available: EtchRay {}.", latest.version);
+                            self.update_dialog = Some(UpdateDialog::Available(latest));
+                        }
+                        Ok(crate::update::UpdateCheck::UpToDate { .. }) => {
+                            self.status = format!("EtchRay {} is up to date.", crate::build_info::VERSION);
+                            self.update_dialog = Some(UpdateDialog::UpToDate);
+                        }
+                        Ok(crate::update::UpdateCheck::Ahead { latest }) => {
+                            self.status = format!("EtchRay {} is newer than the latest release ({}).", crate::build_info::VERSION, latest);
+                            self.update_dialog = Some(UpdateDialog::Ahead { latest });
+                        }
+                        Err(e) => {
+                            self.status = format!("Couldn't check for updates: {e}");
+                            self.update_dialog = Some(UpdateDialog::Failed(e));
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.manual_update_rx = None;
+                    let message = "The update check stopped unexpectedly.".to_string();
+                    self.status = format!("Couldn't check for updates: {message}");
+                    self.update_dialog = Some(UpdateDialog::Failed(message));
+                }
+            }
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
             self.show_settings = true;
         }
@@ -3256,6 +3450,7 @@ impl eframe::App for EtchRayApp {
         self.settings_window(&ctx);
         self.share_window(&ctx);
         self.about_window(&ctx);
+        self.update_window(&ctx);
         self.laser.grbl_config_window(&ctx);
         if self.show_rotary {
             let mut open = true;
