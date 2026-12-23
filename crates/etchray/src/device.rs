@@ -67,6 +67,7 @@ pub enum RuidaTarget {
 pub enum DeviceCmd {
     ConnectRuida { target: RuidaTarget, model: RuidaModel },
     ConnectGcode { port: String, baud: u32, dtr: bool, options: Box<GcodeOptions> },
+    ConnectGcodeTcp { host: String, port: u16, options: Box<GcodeOptions> },
     ConnectGalvo(Box<GalvoSettings>),
     /// `changed`: the settings were changed while disconnected, so they replace the machine's.
     ConnectLp2 { port: String, settings: er_lp2::Settings, changed: bool },
@@ -472,6 +473,16 @@ impl Worker {
                     Err(e) => self.send(DeviceEvent::Disconnected(Some(format!("Could not connect on {port}: {e}")))),
                 }
             }
+            DeviceCmd::ConnectGcodeTcp { host, port, options } => {
+                self.backend = None;
+                match Grbl::open_tcp(&host, port, options.dialect, options.custom.clone()) {
+                    Ok(grbl) => {
+                        let name = format!("{} at {host}:{port}", options.dialect.label());
+                        self.connected(Backend::Gcode { grbl: Box::new(grbl), options }, name, None);
+                    }
+                    Err(e) => self.send(DeviceEvent::Disconnected(Some(format!("Could not connect to {host}:{port}: {e}")))),
+                }
+            }
             DeviceCmd::ConnectGalvo(settings) => {
                 self.backend = None;
                 let lens = settings.lens_size;
@@ -587,7 +598,7 @@ fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: 
                 .map_err(|e| e.to_string());
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -640,7 +651,7 @@ fn gcode_command(g: &mut Grbl, options: &GcodeOptions, cmd: DeviceCmd) -> Result
             return Ok(Some(DeviceEvent::JobStarted));
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -697,7 +708,7 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             return Ok(Some(DeviceEvent::JobStarted));
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -917,7 +928,7 @@ fn lp2_command(l: &mut Lp2, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui
             lp2_next(l, tx, ctx)?;
             return Ok(Some(DeviceEvent::JobStarted));
         }
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None)
 }

@@ -4,6 +4,7 @@ use crate::gcode::{CustomGcode, Dialect};
 use crate::protocol::{alarm_text, parse_line, Response, Status};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 /// GRBL's serial receive buffer (bytes). Keeping the in-flight total under this keeps the planner full.
@@ -103,6 +104,30 @@ impl Grbl {
             grbl.wait_for_banner(Duration::from_secs(3))?;
         } else {
             // Let the board finish its reset chatter, then check it acknowledges a harmless command.
+            let until = Instant::now() + Duration::from_millis(2500);
+            while Instant::now() < until {
+                grbl.read_responses()?;
+            }
+            grbl.command("G90", Duration::from_secs(3))?;
+        }
+        Ok(grbl)
+    }
+
+    /// Opens a G-code controller reached over TCP/IP (for example a Wi-Fi or Ethernet serial
+    /// bridge) and checks that it answers.
+    pub fn open_tcp(host: &str, port: u16, dialect: Dialect, custom: CustomGcode) -> Result<Self> {
+        let addr = (host, port)
+            .to_socket_addrs()?
+            .next()
+            .ok_or_else(|| GrblError::Io(io::Error::new(io::ErrorKind::InvalidInput, "no address for host")))?;
+        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(Duration::from_millis(30)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        let mut grbl = Self::with_link(Box::new(stream)).with_dialect(dialect, custom);
+        if dialect.is_grbl() {
+            grbl.wait_for_banner(Duration::from_secs(2))?;
+        } else {
             let until = Instant::now() + Duration::from_millis(2500);
             while Instant::now() < until {
                 grbl.read_responses()?;

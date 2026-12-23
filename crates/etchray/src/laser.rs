@@ -94,6 +94,12 @@ pub struct LaserSettings {
     pub ip: String,
     pub serial_port: String,
     pub baud: u32,
+    /// G-code controller reached at `ip`:`tcp_port` over TCP instead of a serial port.
+    #[serde(default)]
+    pub network: bool,
+    /// TCP port for a network G-code controller.
+    #[serde(default = "default_tcp_port")]
+    pub tcp_port: u16,
     /// G-code: the S value for full power (`$30` on GRBL).
     pub s_max: f64,
     pub dialect: Dialect,
@@ -611,6 +617,10 @@ impl DeviceProfile {
     }
 }
 
+fn default_tcp_port() -> u16 {
+    23
+}
+
 impl Default for LaserSettings {
     fn default() -> Self {
         Self {
@@ -623,6 +633,8 @@ impl Default for LaserSettings {
             ip: "192.168.1.100".into(),
             serial_port: String::new(),
             baud: 115_200,
+            network: false,
+            tcp_port: default_tcp_port(),
             s_max: 1000.0,
             dialect: Dialect::Grbl,
             custom_gcode: CustomGcode::default(),
@@ -1387,7 +1399,9 @@ impl Laser {
             return;
         }
         let s = &self.settings;
-        let needs_port = matches!(s.controller, ControllerKind::Grbl | ControllerKind::Lp2) || (s.controller == ControllerKind::Ruida && s.ruida_usb);
+        let needs_port = matches!(s.controller, ControllerKind::Lp2)
+            || (s.controller == ControllerKind::Grbl && !s.network)
+            || (s.controller == ControllerKind::Ruida && s.ruida_usb);
         if needs_port && s.serial_port.is_empty() {
             self.device.message = Some("Choose the serial port in the drop-down next to the machine".into());
             return;
@@ -1405,8 +1419,17 @@ impl Laser {
                 Err(_) => self.device.message = Some("Enter an IPv4 address like 192.168.1.100 (Devices…)".into()),
             },
             ControllerKind::Grbl => {
-                self.device.send(DeviceCmd::ConnectGcode { port: s.serial_port.clone(), baud: s.baud, dtr: s.dtr, options: Box::new(self.gcode_options()) });
-                self.device.message = Some(format!("Connecting on {}…", self.settings.serial_port));
+                if s.network {
+                    if s.ip.trim().is_empty() || s.tcp_port == 0 {
+                        self.device.message = Some("Enter the network controller's IP address and TCP port".into());
+                        return;
+                    }
+                    self.device.send(DeviceCmd::ConnectGcodeTcp { host: s.ip.trim().to_string(), port: s.tcp_port, options: Box::new(self.gcode_options()) });
+                    self.device.message = Some(format!("Connecting to {}:{}…", s.ip.trim(), s.tcp_port));
+                } else {
+                    self.device.send(DeviceCmd::ConnectGcode { port: s.serial_port.clone(), baud: s.baud, dtr: s.dtr, options: Box::new(self.gcode_options()) });
+                    self.device.message = Some(format!("Connecting on {}…", self.settings.serial_port));
+                }
             }
             ControllerKind::Galvo => {
                 self.device.send(DeviceCmd::ConnectGalvo(Box::new(s.galvo.clone())));
@@ -1426,6 +1449,7 @@ impl Laser {
         match s.controller {
             ControllerKind::Ruida if s.ruida_usb => format!("Ruida {port}"),
             ControllerKind::Ruida => format!("Ruida {}", s.ip),
+            ControllerKind::Grbl if s.network => format!("{} {}:{}", s.dialect.label(), s.ip, s.tcp_port),
             ControllerKind::Grbl => format!("{} {port}", s.dialect.label()),
             ControllerKind::Galvo => format!("Galvo {} {:.0} mm", s.galvo.source.label(), s.galvo.lens_size),
             ControllerKind::Lp2 => format!("LaserPecker 2 {port}"),
@@ -1896,14 +1920,29 @@ impl Laser {
                                     self.settings.s_max = dialect.default_s_max();
                                 }
                                 ui.end_row();
-                                self.port_row(ui);
-                                ui.label("Baud rate");
-                                egui::ComboBox::from_id_salt("baud").selected_text(self.settings.baud.to_string()).show_ui(ui, |ui| {
-                                    for b in [57_600, 115_200, 230_400, 250_000, 460_800, 921_600] {
-                                        ui.selectable_value(&mut self.settings.baud, b, b.to_string());
-                                    }
+                                ui.label("Connection");
+                                ui.horizontal(|ui| {
+                                    ui.radio_value(&mut self.settings.network, false, "USB serial");
+                                    ui.radio_value(&mut self.settings.network, true, "Network (TCP)");
                                 });
                                 ui.end_row();
+                                if self.settings.network {
+                                    ui.label("IP address");
+                                    ui.add(egui::TextEdit::singleline(&mut self.settings.ip).desired_width(140.0));
+                                    ui.end_row();
+                                    ui.label("TCP port");
+                                    ui.add(egui::DragValue::new(&mut self.settings.tcp_port).range(1..=65535));
+                                    ui.end_row();
+                                } else {
+                                    self.port_row(ui);
+                                    ui.label("Baud rate");
+                                    egui::ComboBox::from_id_salt("baud").selected_text(self.settings.baud.to_string()).show_ui(ui, |ui| {
+                                        for b in [57_600, 115_200, 230_400, 250_000, 460_800, 921_600] {
+                                            ui.selectable_value(&mut self.settings.baud, b, b.to_string());
+                                        }
+                                    });
+                                    ui.end_row();
+                                }
                                 ui.label("Full-power S value").on_hover_text("GRBL: $30 (usually 1000). Marlin: 255. Smoothieware: 1.");
                                 ui.add(egui::DragValue::new(&mut self.settings.s_max).range(0.01..=100_000.0));
                                 ui.end_row();
@@ -2152,9 +2191,9 @@ impl Laser {
             ui.vertical(|ui| {
                 let full = egui::vec2(140.0, 0.0);
                 let button = |ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str| ui.add_enabled(enabled, egui::Button::new(text).min_size(full)).on_hover_text(tip).clicked();
-                if button(ui, !connected && self.finder.is_none(), "Find My Laser", "Look for lasers plugged in over USB") {
+                if button(ui, !connected && self.finder.is_none(), "Find My Laser", "Look for lasers over USB or on the network") {
                     self.wizard = None;
-                    self.finder = Some(Finder::start(None));
+                    self.finder = Some(Finder::new());
                 }
                 if button(ui, !connected && self.wizard.is_none(), "Create Manually", "Add a machine step by step: controller, connection, size and origin") {
                     self.finder = None;
@@ -2329,7 +2368,8 @@ impl Laser {
     /// Whether the selected machine connects through a serial (USB) port.
     fn uses_serial_port(&self) -> bool {
         match self.settings.controller {
-            ControllerKind::Grbl | ControllerKind::Lp2 => true,
+            ControllerKind::Grbl => !self.settings.network,
+            ControllerKind::Lp2 => true,
             ControllerKind::Ruida => self.settings.ruida_usb,
             ControllerKind::Galvo => false,
         }
