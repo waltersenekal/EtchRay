@@ -157,6 +157,7 @@ jobs:
             python scripts/package.py --platform linux --version "$VERSION" --binary target/release/etchray
             sh scripts/linux-deb.sh target/release/etchray
             sh scripts/linux-appimage.sh target/release/etchray
+            sh scripts/linux-farm.sh target/release/etchrayd
           fi
 
       - name: Upload release artifact

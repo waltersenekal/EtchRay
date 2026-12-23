@@ -108,6 +108,7 @@ jobs:
 
             - **Windows:** `EtchRay-*-windows-x86_64.zip`
             - **Linux:** `EtchRay-*-linux-x86_64.tar.gz`, `EtchRay-*-linux-x86_64.deb` and `EtchRay-*-linux-x86_64.AppImage`
+            - **EtchRay Farm (Linux server bundle):** `EtchRayFarm-*-linux-x86_64.tar.gz` (`etchrayd` server, web console and farm docs)
 
             Each archive includes the illustrated PDF user manual, README, changelog, licence and
             build information. The exact branch and commit are in **Help → About EtchRay**.

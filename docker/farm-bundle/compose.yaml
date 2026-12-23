@@ -1,0 +1,50 @@
+# EtchRay Farm server bundle.
+#
+#   docker compose up -d --build
+#   docker exec etchrayd-dev cat /data/admin-token
+#
+# Open http://<farm-pc>:8788/ (or http://<farm-pc>/ through Caddy) and create the admin account.
+# Caddy supplies the configurable HTTP/HTTPS front door used by the console's Access page. For host
+# networking and USB lasers, see compose.host.yaml and README.md.
+name: etchray-farm
+
+services:
+  etchrayd:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: etchray-farm:latest
+    container_name: etchrayd-dev
+    restart: unless-stopped
+    ports:
+      - "8788:8788"
+    volumes:
+      - etchray-data:/data
+    environment:
+      RUST_LOG: info
+    healthcheck:
+      test: ["CMD", "etchrayd", "--healthcheck"]
+      interval: 20s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: etchray-caddy
+    restart: unless-stopped
+    depends_on:
+      - etchrayd
+    # Host networking so Caddy can bind whatever ports are configured (80/443 by default) and reach
+    # the daemon on the host's published port.
+    network_mode: host
+    volumes:
+      - etchray-data:/data
+    # Waits for the daemon to write the Caddyfile, then reloads it whenever it changes.
+    command:
+      - sh
+      - -c
+      - while [ ! -s /data/Caddyfile ]; do sleep 1; done; exec caddy run --config /data/Caddyfile --adapter caddyfile --watch
+
+volumes:
+  etchray-data:

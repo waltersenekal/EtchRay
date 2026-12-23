@@ -242,7 +242,7 @@ fn build_for(doc: &Document, cfg: &MachineConfig) -> Built {
         preview: None,
         error: None,
     };
-    let job = er_job::build(doc, None, BuildOptions { grayscale: cfg.driver == DriverKind::Grbl, fill_interval: None });
+    let mut job = er_job::build(doc, None, BuildOptions { grayscale: cfg.driver == DriverKind::Grbl, fill_interval: None });
     for (index, reason) in &job.skipped {
         plan.warnings.push(format!("layer {index} was left out: {reason}"));
     }
@@ -262,12 +262,28 @@ fn build_for(doc: &Document, cfg: &MachineConfig) -> Built {
         ));
     }
 
-    let mapper = mapper(cfg);
-    let stats = job.stats(mapper.to_design((0.0, 0.0)), cfg.rapid_speed);
+    // The drivers send the job's points straight to the controller, so map the built design into
+    // machine coordinates here, once, before it is estimated, previewed, stored or queued.
+    map_job_to_machine(&mut job, cfg);
+    let stats = job.stats(Point::ORIGIN, cfg.rapid_speed);
     plan.cut_mm = stats.cut_mm;
     plan.travel_mm = stats.travel_mm;
     plan.estimate_s = stats.seconds;
     Built { plan, job }
+}
+
+/// Maps every path point of a built job from design coordinates (origin top-left, Y down) to
+/// machine coordinates for the machine's configured origin corner.
+pub(crate) fn map_job_to_machine(job: &mut Job, cfg: &MachineConfig) {
+    let mapper = mapper(cfg);
+    for layer in &mut job.layers {
+        for path in &mut layer.paths {
+            for point in &mut path.points {
+                let (x, y) = mapper.to_machine(*point);
+                *point = Point::new(x, y);
+            }
+        }
+    }
 }
 
 /// Maps a design-space bounding box to machine space and tests it against the bed.
@@ -286,21 +302,11 @@ fn mapper(cfg: &MachineConfig) -> JobMachine {
 }
 
 fn write_preview(job: &Job, cfg: &MachineConfig, dir: &Path, plan_id: &str, plan: &mut MachinePlan) -> Result<(), String> {
-    let mapper = mapper(cfg);
-    let mut machine_job = job.clone();
-    for layer in &mut machine_job.layers {
-        for path in &mut layer.paths {
-            for point in &mut path.points {
-                let (x, y) = mapper.to_machine(*point);
-                *point = Point::new(x, y);
-            }
-        }
-    }
+    // `job` is already in machine coordinates (see `build_for`), the same coordinates the drivers use.
     let area = Rect::new(0.0, 0.0, cfg.bed[0].max(1.0), cfg.bed[1].max(1.0));
     let px_per_mm = (PREVIEW_PIXELS / cfg.bed[0].max(cfg.bed[1]).max(1.0)).clamp(0.25, 8.0);
-    let start = Point::new(0.0, 0.0);
-    let moment = machine_job.moment(start, cfg.rapid_speed, 1.0);
-    let picture = render(&machine_job, area, px_per_mm, Material::Plywood, &moment);
+    let moment = job.moment(Point::ORIGIN, cfg.rapid_speed, 1.0);
+    let picture = render(job, area, px_per_mm, Material::Plywood, &moment);
     let file = dir.join(format!("{}.png", cfg.id));
     std::fs::write(&file, encode_png(&picture)?).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     plan.preview = Some(format!("/api/v1/plans/{plan_id}/{}.png", cfg.id));
@@ -326,10 +332,19 @@ fn round(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_doc::ShapeKind;
+    use er_geom::{Affine, Vec2};
     use er_job::OriginCorner;
 
     fn machine(origin: OriginCorner, bed: [f64; 2]) -> MachineConfig {
         MachineConfig { id: "m".into(), name: "Machine".into(), origin, bed, ..MachineConfig::default() }
+    }
+
+    fn sample_document() -> Document {
+        let mut doc = Document::default();
+        // Bounds 25..65 mm in X and 20..40 mm in Y (a rectangle centred on 45, 30).
+        doc.add_shape(ShapeKind::Rect { width: 40.0, height: 20.0, corner_radius: 0.0 }, Affine::translate(Vec2::new(45.0, 30.0)), 0);
+        doc
     }
 
     #[test]
@@ -346,6 +361,26 @@ mod tests {
 
         let too_wide = fit_check((Point::new(0.0, 0.0), Point::new(350.0, 50.0)), &top_right);
         assert!(!too_wide.0, "350 mm does not fit a 300 mm bed");
+    }
+
+    #[test]
+    fn a_built_job_is_mapped_to_machine_coordinates_for_every_origin() {
+        let doc = sample_document();
+        let cases = [
+            (OriginCorner::TopLeft, [25.0, 20.0, 65.0, 40.0]),
+            (OriginCorner::TopRight, [235.0, 20.0, 275.0, 40.0]),
+            (OriginCorner::BottomLeft, [25.0, 160.0, 65.0, 180.0]),
+            (OriginCorner::BottomRight, [235.0, 160.0, 275.0, 180.0]),
+        ];
+        for (origin, expected) in cases {
+            let cfg = machine(origin, [300.0, 200.0]);
+            let built = build_for(&doc, &cfg);
+            assert!(built.plan.fit, "{origin:?}");
+            assert_eq!(built.plan.bounds, Some(expected), "{origin:?} plan bounds");
+            let (min, max) = built.job.bounds().expect("built job has bounds");
+            let got = [min.x, min.y, max.x, max.y];
+            assert_eq!(got, expected, "{origin:?} job must use machine coordinates");
+        }
     }
 
     #[test]
