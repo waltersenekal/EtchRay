@@ -1119,14 +1119,16 @@ mod tests {
 
     #[test]
     fn rotary_project_settings_survive_a_project_round_trip() {
-        let mut doc = Document::default();
-        doc.rotary = Some(crate::ProjectRotary {
-            enabled: true,
-            circumference: 230.5,
-            height: Some(180.0),
-            direction: crate::RotaryDirection::Vertical,
-            orientation: crate::RotaryOrientation::Reverse,
-        });
+        let mut doc = Document {
+            rotary: Some(crate::ProjectRotary {
+                enabled: true,
+                circumference: 230.5,
+                height: Some(180.0),
+                direction: crate::RotaryDirection::Vertical,
+                orientation: crate::RotaryOrientation::Reverse,
+            }),
+            ..Document::default()
+        };
         let json = doc.to_json().unwrap();
         assert!(json.contains("\"rotary\""), "{json}");
         assert!(json.contains("\"circumference\": 230.5"), "{json}");

@@ -435,7 +435,7 @@ impl Rotary {
     }
 
     /// The work area settings saved with a project. Height is only included while rotary is enabled.
-    pub fn to_project(&self) -> er_doc::ProjectRotary {
+    pub fn to_project(self) -> er_doc::ProjectRotary {
         er_doc::ProjectRotary {
             enabled: self.enabled,
             circumference: std::f64::consts::PI * self.object_diameter,
@@ -707,7 +707,7 @@ struct JobPlacement {
 }
 
 impl JobPlacement {
-    fn to_machine(&self, p: Point) -> (f64, f64) {
+    fn to_machine(self, p: Point) -> (f64, f64) {
         let (x, y) = Laser::to_machine_point(&self.cfg, self.swapped, p);
         let (x, y) = match self.rotary {
             Some((k, y_ref)) => (x, y_ref + (y - y_ref) * k),
@@ -716,7 +716,7 @@ impl JobPlacement {
         (x + self.offset.0, y + self.offset.1)
     }
 
-    fn to_design(&self, (x, y): (f64, f64)) -> Point {
+    fn to_design(self, (x, y): (f64, f64)) -> Point {
         let (x, y) = (x - self.offset.0, y - self.offset.1);
         let (x, y) = match self.rotary {
             Some((k, y_ref)) if k.abs() > 1e-12 => (x, y_ref + (y - y_ref) / k),

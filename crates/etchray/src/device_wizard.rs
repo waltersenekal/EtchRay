@@ -1303,7 +1303,7 @@ fn scan_network(tx: mpsc::Sender<ScanEvent>, stop: Arc<AtomicBool>, hosts: Vec<I
     }
     let next = Arc::new(AtomicUsize::new(0));
     let progress_step = (total / 200).max(1);
-    let workers = if kind == NetKind::Ruida { 128 } else { 128 }.min(total);
+    let workers = 128.min(total);
     let mut handles = Vec::new();
     for _ in 0..workers {
         let (tx, stop, hosts, ports, next) = (tx.clone(), stop.clone(), hosts.clone(), ports.clone(), next.clone());
