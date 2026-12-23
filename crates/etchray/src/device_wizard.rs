@@ -6,8 +6,12 @@ use er_grbl::Dialect;
 use er_job::OriginCorner;
 use er_ruida::RuidaModel;
 use eframe::egui;
-use std::net::Ipv4Addr;
+use std::io::{Read, Write};
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// The controllers offered in the wizard: a family, the G-code flavour, and a short description.
 const CHOICES: [(ControllerKind, Dialect, &str, &str); 8] = [
@@ -415,6 +419,7 @@ pub fn summary(p: &DeviceProfile, units: Units) -> Vec<String> {
     let connection = match s.controller {
         ControllerKind::Ruida if s.ruida_usb => format!("Ruida ({}) over USB, {}", s.ruida_model.label(), port(&s.serial_port)),
         ControllerKind::Ruida => format!("Ruida ({}) over Ethernet at {}", s.ruida_model.label(), s.ip),
+        ControllerKind::Grbl if s.network => format!("{} over network, {}:{}", s.dialect.label(), s.ip, s.tcp_port),
         ControllerKind::Grbl => format!("{} over USB, {} at {} baud", s.dialect.label(), port(&s.serial_port), s.baud),
         ControllerKind::Galvo => format!("Galvo ({}) over USB", s.galvo.source.label()),
         ControllerKind::Lp2 => format!("LaserPecker 2 over USB, {}", port(&s.serial_port)),
@@ -438,6 +443,7 @@ pub fn summary(p: &DeviceProfile, units: Units) -> Vec<String> {
 pub fn subtitle(s: &LaserSettings) -> String {
     match s.controller {
         ControllerKind::Ruida => format!("Ruida · {}", if s.ruida_usb { "USB" } else { "Ethernet" }),
+        ControllerKind::Grbl if s.network => format!("{} · Network", s.dialect.label()),
         ControllerKind::Grbl => format!("{} · G-code", s.dialect.label()),
         ControllerKind::Galvo => "Galvo · EZCad2 board".into(),
         ControllerKind::Lp2 => "LaserPecker 2 · USB".into(),
@@ -448,6 +454,11 @@ pub fn subtitle(s: &LaserSettings) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub port: String,
+    /// True when found over the network rather than a USB serial port.
+    pub network: bool,
+    /// Network address and port, when `network` is true.
+    pub ip: String,
+    pub network_port: u16,
     pub controller: ControllerKind,
     pub dialect: Dialect,
     pub baud: u32,
@@ -456,24 +467,50 @@ pub struct Found {
     pub info: String,
     /// Work area (mm) the controller reported, e.g. GRBL's `$130` × `$131`.
     pub bed: Option<(f64, f64)>,
+    /// False for an "Other" service that answered but wasn't a supported controller.
+    pub addable: bool,
 }
 
 impl Found {
     /// A new machine for this controller, with its usual settings.
     pub fn profile(&self) -> DeviceProfile {
-        let mut s = LaserSettings { controller: self.controller, dialect: self.dialect, serial_port: self.port.clone(), baud: self.baud, ruida_model: self.ruida_model, ..LaserSettings::default() };
+        let mut s = LaserSettings {
+            controller: self.controller,
+            dialect: self.dialect,
+            serial_port: if self.network { String::new() } else { self.port.clone() },
+            baud: self.baud,
+            ruida_model: self.ruida_model,
+            ..LaserSettings::default()
+        };
         s.origin = self.controller.default_origin();
         s.s_max = self.dialect.default_s_max();
         s.speed_unit = self.controller.default_speed_unit();
         if self.controller == ControllerKind::Ruida {
-            s.ruida_usb = true;
+            if self.network {
+                s.ruida_usb = false;
+                s.ip = self.ip.clone();
+            } else {
+                s.ruida_usb = true;
+            }
+            if let Some(bed) = self.bed {
+                s.bed = bed;
+            }
+        } else if self.controller == ControllerKind::Grbl {
+            if self.network {
+                s.network = true;
+                s.ip = self.ip.clone();
+                s.tcp_port = self.network_port;
+            }
+            s.bed = self.bed.unwrap_or((400.0, 400.0));
         } else if self.controller == ControllerKind::Lp2 {
             s.bed = er_lp2::FIELD;
         } else {
             s.bed = self.bed.unwrap_or((400.0, 400.0));
         }
         let name = match self.controller {
+            ControllerKind::Ruida if self.network => "Ruida (Ethernet)".to_string(),
             ControllerKind::Ruida => "Ruida (USB)".to_string(),
+            ControllerKind::Grbl if self.network => format!("{} (network)", self.dialect.label()),
             ControllerKind::Lp2 => "LaserPecker 2".to_string(),
             _ => self.dialect.label().to_string(),
         };
@@ -481,6 +518,9 @@ impl Found {
     }
 
     pub fn kind_label(&self) -> &'static str {
+        if !self.addable {
+            return "Other";
+        }
         match self.controller {
             ControllerKind::Ruida => "Ruida",
             ControllerKind::Lp2 => "LaserPecker 2",
@@ -491,20 +531,210 @@ impl Found {
 
 enum ScanEvent {
     Checking(String),
+    Progress(usize, usize),
     Found(Found),
     /// A port that couldn't be opened, and why.
     Skipped(String, String),
     Done(usize),
 }
 
-/// "Find My Laser": looks at every serial port in the background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FinderPage {
+    Choice,
+    Usb,
+    Network,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NetKind {
+    Other,
+    Grbl,
+    Ruida,
+}
+
+impl NetKind {
+    const ALL: [NetKind; 3] = [NetKind::Other, NetKind::Grbl, NetKind::Ruida];
+
+    fn label(self) -> &'static str {
+        match self {
+            NetKind::Other => "Other",
+            NetKind::Grbl => "GRBL / G-code",
+            NetKind::Ruida => "Ruida",
+        }
+    }
+}
+
+struct NetworkForm {
+    all_hosts: bool,
+    start_ip: String,
+    end_ip: String,
+    kind: NetKind,
+    ports: String,
+    all_ports: bool,
+    error: Option<String>,
+}
+
+/// The IPv4 network this computer is on, with its real subnet mask (not assuming a /24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LocalNetwork {
+    ip: Ipv4Addr,
+    network: Ipv4Addr,
+    broadcast: Ipv4Addr,
+    prefix: u8,
+}
+
+impl LocalNetwork {
+    fn from_ip_mask(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Self> {
+        let mask = u32::from(netmask);
+        let ones = mask.leading_ones();
+        let zeros = mask.trailing_zeros();
+        if ones == 0 || ones >= 32 || ones + zeros != 32 {
+            return None;
+        }
+        let ip_u = u32::from(ip);
+        let network = ip_u & mask;
+        let broadcast = network | !mask;
+        Some(Self { ip, network: Ipv4Addr::from(network), broadcast: Ipv4Addr::from(broadcast), prefix: ones as u8 })
+    }
+
+    /// First and last usable host address in the subnet.
+    fn usable_bounds(&self) -> (u32, u32) {
+        let (n, b) = (u32::from(self.network), u32::from(self.broadcast));
+        if self.prefix >= 31 { (n, b) } else { (n + 1, b - 1) }
+    }
+
+    fn first_host(&self) -> Ipv4Addr {
+        Ipv4Addr::from(self.usable_bounds().0)
+    }
+
+    fn last_host(&self) -> Ipv4Addr {
+        Ipv4Addr::from(self.usable_bounds().1)
+    }
+
+    fn host_count(&self) -> usize {
+        let (a, b) = self.usable_bounds();
+        let total = (b as u64 - a as u64 + 1) as usize;
+        total.saturating_sub(1) // this computer itself
+    }
+
+    fn hosts(&self) -> Vec<Ipv4Addr> {
+        let (a, b) = self.usable_bounds();
+        (a..=b).map(Ipv4Addr::from).filter(|ip| *ip != self.ip).collect()
+    }
+}
+
+/// Finds the IPv4 network of the interface used for the default route, or failing that the first
+/// active non-loopback IPv4 interface, using the operating system's real netmask/prefix.
+fn local_network() -> Option<LocalNetwork> {
+    let preferred = match crate::remote::local_ip() {
+        Some(IpAddr::V4(ip)) => Some(ip),
+        _ => None,
+    };
+    let interfaces = if_addrs::get_if_addrs().ok()?;
+    let mut candidates = Vec::new();
+    for iface in interfaces {
+        if !iface.is_oper_up() || iface.is_loopback() || iface.is_link_local() {
+            continue;
+        }
+        let if_addrs::IfAddr::V4(v4) = iface.addr else { continue };
+        if let Some(net) = LocalNetwork::from_ip_mask(v4.ip, v4.netmask) {
+            candidates.push(net);
+        }
+    }
+    if let Some(ip) = preferred
+        && let Some(net) = candidates.iter().find(|net| {
+            let ip = u32::from(ip);
+            let (a, b) = (u32::from(net.network), u32::from(net.broadcast));
+            (a..=b).contains(&ip)
+        })
+    {
+        return Some(*net);
+    }
+    candidates.into_iter().next()
+}
+
+impl NetworkForm {
+    fn new(local: Option<LocalNetwork>) -> Self {
+        let (start_ip, end_ip) = match local {
+            Some(net) => (net.first_host().to_string(), net.last_host().to_string()),
+            None => (String::new(), String::new()),
+        };
+        Self { all_hosts: true, start_ip, end_ip, kind: NetKind::Other, ports: String::new(), all_ports: false, error: None }
+    }
+
+    fn hosts(&self, local: Option<LocalNetwork>) -> Result<Vec<Ipv4Addr>, String> {
+        if self.all_hosts {
+            let local = local.ok_or("Couldn't detect this computer's IPv4 network. Choose IP range instead.")?;
+            let hosts = local.hosts();
+            if hosts.len() as u64 > MAX_RANGE {
+                return Err(format!(
+                    "This network ({}/{}) has {} addresses; the limit for one scan is {}. Choose a smaller IP range.",
+                    local.network, local.prefix, local.host_count(), MAX_RANGE
+                ));
+            }
+            Ok(hosts)
+        } else {
+            parse_ip_range(&self.start_ip, &self.end_ip)
+        }
+    }
+}
+
+/// Parses a TCP port list such as `22,23,1024-1066`.
+fn parse_ports(text: &str) -> Result<Vec<u16>, String> {
+    let mut ports = Vec::new();
+    for part in text.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).filter(|p| !p.is_empty()) {
+        let parse = |s: &str| s.parse::<u16>().ok().filter(|p| *p > 0);
+        if let Some((a, b)) = part.split_once('-') {
+            let a = parse(a.trim()).ok_or_else(|| format!("\"{part}\" isn't a valid port range"))?;
+            let b = parse(b.trim()).ok_or_else(|| format!("\"{part}\" isn't a valid port range"))?;
+            if a > b {
+                return Err(format!("Port range {part} is backwards"));
+            }
+            ports.extend(a..=b);
+        } else {
+            ports.push(parse(part).ok_or_else(|| format!("\"{part}\" isn't a valid port (1-65535)"))?);
+        }
+    }
+    ports.sort_unstable();
+    ports.dedup();
+    if ports.is_empty() {
+        return Err("Enter at least one port, for example 22,23,1024-1066".into());
+    }
+    Ok(ports)
+}
+
+/// Largest range accepted for one scan (enough for a /16 and then some).
+const MAX_RANGE: u64 = 1_000_000;
+
+/// Parses an IPv4 address range, e.g. 192.168.1.20 to 192.168.1.60.
+fn parse_ip_range(start: &str, end: &str) -> Result<Vec<Ipv4Addr>, String> {
+    let start: Ipv4Addr = start.trim().parse().map_err(|_| format!("Start IP \"{}\" isn't a valid IPv4 address", start.trim()))?;
+    let end: Ipv4Addr = end.trim().parse().map_err(|_| format!("End IP \"{}\" isn't a valid IPv4 address", end.trim()))?;
+    let (s, e) = (u32::from(start), u32::from(end));
+    if s > e {
+        return Err("Start IP must come before or be the same as End IP".into());
+    }
+    let count = e as u64 - s as u64 + 1;
+    if count > MAX_RANGE {
+        return Err(format!("That range has {count} addresses; the limit is {MAX_RANGE}. Split it or use Entire network."));
+    }
+    Ok((s..=e).map(Ipv4Addr::from).collect())
+}
+
+/// "Find My Laser": choose USB or network; scans in the background and validates real answers.
 pub struct Finder {
-    rx: mpsc::Receiver<ScanEvent>,
+    page: FinderPage,
+    rx: Option<mpsc::Receiver<ScanEvent>>,
+    stop: Arc<AtomicBool>,
     found: Vec<Found>,
     skipped: Vec<(String, String)>,
     status: String,
     done: bool,
     selected: Option<usize>,
+    local: Option<LocalNetwork>,
+    net: NetworkForm,
+    net_active: bool,
+    usb_skip: Option<String>,
 }
 
 /// What the scan window asks of the Devices window this frame.
@@ -514,15 +744,60 @@ pub enum FinderOutcome {
     Add(Box<DeviceProfile>),
 }
 
+impl Drop for Finder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 impl Finder {
-    /// Starts scanning. `skip` is a port already in use by the connected machine.
-    pub fn start(skip: Option<String>) -> Self {
+    /// Opens the finder on its first page, asking whether the laser is USB or network.
+    pub fn new() -> Self {
+        let local = local_network();
+        Self {
+            page: FinderPage::Choice,
+            rx: None,
+            stop: Arc::new(AtomicBool::new(false)),
+            found: Vec::new(),
+            skipped: Vec::new(),
+            status: "Choose how your laser is connected.".into(),
+            done: false,
+            selected: None,
+            local,
+            net: NetworkForm::new(local),
+            net_active: false,
+            usb_skip: None,
+        }
+    }
+
+    fn clear_scan(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.stop = Arc::new(AtomicBool::new(false));
+        self.rx = None;
+        self.found.clear();
+        self.skipped.clear();
+        self.selected = None;
+        self.done = false;
+    }
+
+    /// Starts scanning USB serial ports. `skip` is a port already in use by the connected machine.
+    fn start_usb(&mut self, skip: Option<String>) {
+        self.clear_scan();
+        self.page = FinderPage::Usb;
+        self.usb_skip = skip.clone();
+        self.status = "Looking for serial ports…".into();
         let (tx, rx) = mpsc::channel();
+        let stop = self.stop.clone();
         std::thread::spawn(move || {
             // Lasers connect over USB; built-in serial ports (/dev/ttyS* on Linux) are skipped.
             let ports: Vec<_> = er_grbl::list_port_info().into_iter().filter(|p| Some(&p.name) != skip.as_ref() && !p.name.starts_with("/dev/ttyS")).collect();
             let count = ports.len();
+            let mut checked = 0;
             for p in ports {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                checked += 1;
                 let label = if p.description.is_empty() { p.name.clone() } else { format!("{} ({})", p.name, p.description) };
                 let _ = tx.send(ScanEvent::Checking(label));
                 // Ruida controllers use FTDI USB chips; ask them first, since their replies are
@@ -535,13 +810,37 @@ impl Finder {
                 }
                 // The LaserPecker 2 (CH340) answers binary frames, not G-code.
                 if p.is_ch340() && er_lp2::Controller::probe(&p.name).unwrap_or(false) {
-                    let found = Found { port: p.name.clone(), controller: ControllerKind::Lp2, dialect: Dialect::Grbl, baud: er_lp2::BAUD, ruida_model: RuidaModel::default(), info: "LaserPecker 2".into(), bed: None };
+                    let found = Found {
+                        port: p.name.clone(),
+                        network: false,
+                        ip: String::new(),
+                        network_port: 0,
+                        controller: ControllerKind::Lp2,
+                        dialect: Dialect::Grbl,
+                        baud: er_lp2::BAUD,
+                        ruida_model: RuidaModel::default(),
+                        info: "LaserPecker 2".into(),
+                        bed: None,
+                        addable: true,
+                    };
                     let _ = tx.send(ScanEvent::Found(found));
                     continue;
                 }
                 match er_grbl::probe::probe(&p.name) {
                     Ok(Some(f)) => {
-                        let _ = tx.send(ScanEvent::Found(Found { port: f.port, controller: ControllerKind::Grbl, dialect: f.dialect, baud: f.baud, ruida_model: RuidaModel::default(), info: f.info, bed: f.bed }));
+                        let _ = tx.send(ScanEvent::Found(Found {
+                            port: f.port,
+                            network: false,
+                            ip: String::new(),
+                            network_port: 0,
+                            controller: ControllerKind::Grbl,
+                            dialect: f.dialect,
+                            baud: f.baud,
+                            ruida_model: RuidaModel::default(),
+                            info: f.info,
+                            bed: f.bed,
+                            addable: true,
+                        }));
                     }
                     Ok(None) => {}
                     Err(why) => {
@@ -549,21 +848,104 @@ impl Finder {
                     }
                 }
             }
-            let _ = tx.send(ScanEvent::Done(count));
+            let _ = tx.send(ScanEvent::Done(if checked == count { count } else { checked }));
         });
-        Self { rx, found: Vec::new(), skipped: Vec::new(), status: "Looking for serial ports…".into(), done: false, selected: None }
+        self.rx = Some(rx);
+    }
+
+    fn start_network(&mut self, hosts: Vec<Ipv4Addr>, ports: Vec<u16>) {
+        self.clear_scan();
+        self.page = FinderPage::Network;
+        self.net_active = true;
+        self.status = "Starting network search…".into();
+        let (tx, rx) = mpsc::channel();
+        let stop = self.stop.clone();
+        let kind = self.net.kind;
+        std::thread::spawn(move || scan_network(tx, stop, hosts, ports, kind));
+        self.rx = Some(rx);
+    }
+
+    fn start_network_from_form(&mut self) {
+        let hosts = match self.net.hosts(self.local) {
+            Ok(h) => h,
+            Err(e) => {
+                self.net.error = Some(e);
+                return;
+            }
+        };
+        let ports = match self.net.kind {
+            NetKind::Ruida => Vec::new(),
+            _ if self.net.all_ports => (1..=65535).collect(),
+            _ => match parse_ports(&self.net.ports) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.net.error = Some(e);
+                    return;
+                }
+            },
+        };
+        self.net.error = None;
+        self.start_network(hosts, ports);
+    }
+
+    fn found_table(&mut self, ui: &mut egui::Ui, units: Units) {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_height(90.0);
+            ui.set_width(ui.available_width());
+            if self.found.is_empty() {
+                ui.weak(if self.done { "No lasers found." } else { "Nothing found yet." });
+                return;
+            }
+            egui::Grid::new("found-grid").num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
+                ui.strong("Controller");
+                ui.strong("Type");
+                ui.strong("Connection");
+                ui.strong("Work area");
+                ui.end_row();
+                for (i, f) in self.found.iter().enumerate() {
+                    if ui.selectable_label(self.selected == Some(i), &f.info).clicked() {
+                        self.selected = Some(i);
+                    }
+                    ui.label(f.kind_label());
+                    ui.label(if f.network { f.port.clone() } else { format!("{} @ {}", f.port, f.baud) });
+                    ui.label(match f.bed {
+                        Some((w, h)) => format!("{} × {}", units.format(w), units.format(h)),
+                        None => "—".into(),
+                    });
+                    ui.end_row();
+                }
+            });
+            if self.found.iter().any(|f| f.bed.is_some()) {
+                ui.weak("The work area came from the controller's own settings (GRBL: $130 × $131).");
+            }
+        });
     }
 
     pub fn show(&mut self, ctx: &egui::Context, units: Units) -> FinderOutcome {
-        while let Ok(e) = self.rx.try_recv() {
+        let mut events = Vec::new();
+        let mut disconnected = false;
+        if let Some(rx) = &self.rx {
+            loop {
+                match rx.try_recv() {
+                    Ok(e) => events.push(e),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for e in events {
             match e {
                 ScanEvent::Checking(port) => self.status = format!("Checking {port}…"),
+                ScanEvent::Progress(done, total) => self.status = format!("Checked {done} of {total}…"),
                 ScanEvent::Found(f) => {
                     self.found.push(f);
                     self.selected.get_or_insert(0);
                 }
                 ScanEvent::Skipped(port, why) => self.skipped.push((port, why)),
-                ScanEvent::Done(0) => {
+                ScanEvent::Done(0) if self.page == FinderPage::Usb => {
                     self.status = if cfg!(target_os = "linux") {
                         "No USB serial ports found. Is the laser plugged in and switched on? In a virtual machine, pass the USB device through to it.".into()
                     } else {
@@ -572,95 +954,407 @@ impl Finder {
                     self.done = true;
                 }
                 ScanEvent::Done(n) => {
-                    self.status = format!("Checked {n} port{}.", if n == 1 { "" } else { "s" });
+                    self.status = if self.page == FinderPage::Network {
+                        format!("Checked {n} network target{}.", if n == 1 { "" } else { "s" })
+                    } else {
+                        format!("Checked {n} port{}.", if n == 1 { "" } else { "s" })
+                    };
                     self.done = true;
                 }
             }
         }
-        if !self.done {
+        if disconnected && !self.done {
+            self.done = true;
+            self.status = "Search stopped.".into();
+        }
+        if self.done {
+            self.rx = None;
+        }
+        if self.rx.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+
         let mut outcome = FinderOutcome::Open;
         let mut open = true;
+        let (mut want_usb, mut want_network, mut back, mut rescan, mut start_net, mut new_net_search) = (false, false, false, false, false, false);
         crate::dialogs::centered(ctx, "Find My Laser").open(&mut open).resizable(false).auto_sized().collapsible(false).show(ctx, |ui| {
             // A set width, so long messages wrap instead of widening the window.
             ui.set_width(560.0);
-            ui.label("Looking for lasers plugged in over USB.");
-            ui.weak("Network (Ethernet) controllers aren't found this way: use Create Manually and enter the IP address.");
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if !self.done {
-                    ui.spinner();
-                }
-                ui.add(egui::Label::new(&self.status).wrap());
-            });
-            ui.add_space(4.0);
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_min_height(90.0);
-                ui.set_width(ui.available_width());
-                if self.found.is_empty() {
-                    ui.weak(if self.done { "No lasers found." } else { "Nothing found yet." });
-                    return;
-                }
-                egui::Grid::new("found-grid").num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
-                    ui.strong("Controller");
-                    ui.strong("Type");
-                    ui.strong("Connection");
-                    ui.strong("Work area");
-                    ui.end_row();
-                    for (i, f) in self.found.iter().enumerate() {
-                        if ui.selectable_label(self.selected == Some(i), &f.info).clicked() {
-                            self.selected = Some(i);
+            match self.page {
+                FinderPage::Choice => {
+                    ui.heading("Where is the laser connected?");
+                    ui.label("Choose how EtchRay should look for your laser.");
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new("USB").min_size(egui::vec2(150.0, 34.0))).on_hover_text("Scan serial ports for a laser plugged in by USB").clicked() {
+                            want_usb = true;
                         }
-                        ui.label(f.kind_label());
-                        ui.label(format!("{} @ {}", f.port, f.baud));
-                        ui.label(match f.bed {
-                            Some((w, h)) => format!("{} × {}", units.format(w), units.format(h)),
-                            None => "—".into(),
+                        if ui.add(egui::Button::new("Network").min_size(egui::vec2(150.0, 34.0))).on_hover_text("Scan an IP range for a laser on Ethernet or Wi-Fi").clicked() {
+                            want_network = true;
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.weak("USB checks serial ports and recognises GRBL, Marlin, Smoothieware, Ruida and LaserPecker 2. Network checks hosts and ports and only reports controllers that answer.");
+                    ui.add_space(6.0);
+                    ui.separator();
+                    if ui.button("Cancel").clicked() {
+                        outcome = FinderOutcome::Close;
+                    }
+                }
+                FinderPage::Usb => {
+                    ui.label("Looking for lasers plugged in over USB.");
+                    ui.weak("For a network (Ethernet or Wi-Fi) controller, click Back and choose Network.");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if !self.done {
+                            ui.spinner();
+                        }
+                        ui.add(egui::Label::new(&self.status).wrap());
+                    });
+                    ui.add_space(4.0);
+                    self.found_table(ui, units);
+                    for (port, why) in &self.skipped {
+                        ui.colored_label(ui.visuals().warn_fg_color, format!("Couldn't check {port}: {why}"));
+                    }
+                    if self.done && self.found.is_empty() {
+                        ui.weak("Check the cable and that the laser is on. Close other programs using the port, then look again. If the board needs a driver (CH340, CP210x), install it first.");
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Close").clicked() {
+                            outcome = FinderOutcome::Close;
+                        }
+                        if ui.button("Back").clicked() {
+                            back = true;
+                        }
+                        if ui.add_enabled(self.done, egui::Button::new("Look again")).clicked() {
+                            rescan = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let pick = self.selected.and_then(|i| self.found.get(i));
+                            if ui.add_enabled(pick.is_some_and(|f| f.addable), egui::Button::new(egui::RichText::new("Add Machine").strong())).clicked()
+                                && let Some(f) = pick
+                            {
+                                outcome = FinderOutcome::Add(Box::new(f.profile()));
+                            }
+                        });
+                    });
+                }
+                FinderPage::Network if !self.net_active => {
+                    ui.heading("Find My Laser on the network");
+                    ui.add_space(4.0);
+                    egui::Grid::new("finder-network").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                        ui.label("Addresses");
+                        ui.vertical(|ui| {
+                            ui.radio_value(&mut self.net.all_hosts, true, "Entire network");
+                            match self.local {
+                                Some(net) => {
+                                    ui.weak(format!(
+                                        "Local network: {}/{} — {} to {} ({} addresses, this computer: {})",
+                                        net.network,
+                                        net.prefix,
+                                        net.first_host(),
+                                        net.last_host(),
+                                        net.host_count(),
+                                        net.ip
+                                    ));
+                                }
+                                None => {
+                                    ui.weak("No IPv4 network address found on this computer; use an IP range.");
+                                }
+                            }
+                            ui.radio_value(&mut self.net.all_hosts, false, "IP address range");
                         });
                         ui.end_row();
+                        if !self.net.all_hosts {
+                            ui.label("Start IP");
+                            ui.add(egui::TextEdit::singleline(&mut self.net.start_ip).desired_width(150.0).hint_text("192.168.1.1"));
+                            ui.end_row();
+                            ui.label("End IP");
+                            ui.add(egui::TextEdit::singleline(&mut self.net.end_ip).desired_width(150.0).hint_text("192.168.1.254"));
+                            ui.end_row();
+                        }
+                        ui.label("Type");
+                        egui::ComboBox::from_id_salt("finder-net-kind").selected_text(self.net.kind.label()).show_ui(ui, |ui| {
+                            for k in NetKind::ALL {
+                                ui.selectable_value(&mut self.net.kind, k, k.label());
+                            }
+                        });
+                        ui.end_row();
+                        if self.net.kind == NetKind::Ruida {
+                            ui.label("Port");
+                            ui.label(format!("Fixed UDP {}", er_ruida::link::CONTROLLER_PORT));
+                            ui.end_row();
+                        } else {
+                            ui.label("Ports");
+                            ui.add_enabled(
+                                !self.net.all_ports,
+                                egui::TextEdit::singleline(&mut self.net.ports).desired_width(220.0).hint_text("22,23,1024-1066"),
+                            );
+                            ui.end_row();
+                            ui.label("");
+                            ui.checkbox(&mut self.net.all_ports, "Search all ports (1-65535)").on_hover_text("Check every TCP port on each address. This takes much longer.");
+                            ui.end_row();
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.weak(match self.net.kind {
+                        NetKind::Ruida => "Ruida uses fixed UDP port 50200. A host is reported only when a Ruida controller answers its card-ID query.",
+                        NetKind::Grbl => "GRBL has no standard network port: enter the port(s) your controller or Wi-Fi/Ethernet bridge uses. A host is reported only when it answers as GRBL, Marlin or Smoothieware.",
+                        NetKind::Other => "Enter the ports to check (for example 22,23,1024-1066). A service is listed only if it actually answers; an unidentified service is shown as Other and cannot be added automatically.",
+                    });
+                    if self.net.kind != NetKind::Ruida && self.net.all_ports {
+                        ui.colored_label(ui.visuals().warn_fg_color, "Searching all 65,535 TCP ports takes much longer, especially across a whole network.");
                     }
-                });
-                if self.found.iter().any(|f| f.bed.is_some()) {
-                    ui.weak("The work area came from the controller's own settings (GRBL: $130 × $131).");
-                }
-            });
-            for (port, why) in &self.skipped {
-                ui.colored_label(ui.visuals().warn_fg_color, format!("Couldn't check {port}: {why}"));
-            }
-            if self.done && self.found.is_empty() {
-                ui.weak("Check the cable and that the laser is on. Close other programs using the port, then look again. If the board needs a driver (CH340, CP210x), install it first.");
-            }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button("Close").clicked() {
-                    outcome = FinderOutcome::Close;
-                }
-                if ui.add_enabled(self.done, egui::Button::new("Look again")).clicked() {
-                    *self = Finder::start(None);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let pick = self.selected.and_then(|i| self.found.get(i));
-                    if ui.add_enabled(pick.is_some(), egui::Button::new(egui::RichText::new("Add Machine").strong())).clicked()
-                        && let Some(f) = pick
-                    {
-                        outcome = FinderOutcome::Add(Box::new(f.profile()));
+                    if let Some(e) = &self.net.error {
+                        ui.colored_label(ui.visuals().warn_fg_color, e);
                     }
-                });
-            });
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Close").clicked() {
+                            outcome = FinderOutcome::Close;
+                        }
+                        if ui.button("Back").clicked() {
+                            back = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(egui::RichText::new("Search").strong()).clicked() {
+                                start_net = true;
+                            }
+                        });
+                    });
+                }
+                FinderPage::Network => {
+                    ui.label("Searching the network.");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if !self.done {
+                            ui.spinner();
+                        }
+                        ui.add(egui::Label::new(&self.status).wrap());
+                    });
+                    ui.add_space(4.0);
+                    self.found_table(ui, units);
+                    if self.done && self.found.is_empty() {
+                        ui.weak("No controller answered. Check the IP range, the selected type and ports, and that the controller is on this network.");
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Close").clicked() {
+                            outcome = FinderOutcome::Close;
+                        }
+                        if ui.button("New search").clicked() {
+                            new_net_search = true;
+                        }
+                        if ui.add_enabled(self.done, egui::Button::new("Search again")).clicked() {
+                            rescan = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let pick = self.selected.and_then(|i| self.found.get(i));
+                            let add = ui.add_enabled(pick.is_some_and(|f| f.addable), egui::Button::new(egui::RichText::new("Add Machine").strong()));
+                            if add.clicked()
+                                && let Some(f) = pick
+                            {
+                                outcome = FinderOutcome::Add(Box::new(f.profile()));
+                            } else if pick.is_some_and(|f| !f.addable) {
+                                add.on_disabled_hover_text("This service answered but didn't identify as a supported controller. Use Create Manually if you know its settings.");
+                            }
+                        });
+                    });
+                }
+            }
         });
         if !open {
             outcome = FinderOutcome::Close;
         }
+        if !matches!(outcome, FinderOutcome::Close) {
+            if want_usb {
+                self.start_usb(None);
+            } else if want_network {
+                self.page = FinderPage::Network;
+                self.net_active = false;
+                self.net.error = None;
+            } else if back {
+                self.clear_scan();
+                self.page = FinderPage::Choice;
+                self.status = "Choose how your laser is connected.".into();
+            } else if new_net_search {
+                self.clear_scan();
+                self.net_active = false;
+                self.net.error = None;
+                self.status = "Choose the network search settings.".into();
+            } else if start_net {
+                self.start_network_from_form();
+            } else if rescan {
+                if self.page == FinderPage::Network {
+                    self.start_network_from_form();
+                } else {
+                    self.start_usb(self.usb_skip.clone());
+                }
+            }
+        }
         outcome
     }
+}
+
+/// Probes one IP for a Ruida controller using the actual Ruida card-ID exchange, with a short
+/// timeout so absent hosts fail quickly.
+fn probe_ruida_ip(ip: Ipv4Addr) -> Option<Found> {
+    for model in RuidaModel::ALL {
+        if let Ok((id, bed)) = er_ruida::Controller::probe(ip, model, Duration::from_millis(350)) {
+            let model_name = model.label().split(' ').next().unwrap_or("Ruida");
+            return Some(Found {
+                port: format!("{ip}:{} (UDP)", er_ruida::link::CONTROLLER_PORT),
+                network: true,
+                ip: ip.to_string(),
+                network_port: er_ruida::link::CONTROLLER_PORT,
+                controller: ControllerKind::Ruida,
+                dialect: Dialect::Grbl,
+                baud: 0,
+                ruida_model: model,
+                info: format!("Ruida {model_name} (card {id:X})"),
+                bed,
+                addable: true,
+            });
+        }
+    }
+    None
+}
+
+fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found> {
+    let hs = host.to_string();
+    match kind {
+        NetKind::Grbl => er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)).map(|f| Found {
+            port: format!("{host}:{port} (TCP)"),
+            network: true,
+            ip: hs,
+            network_port: port,
+            controller: ControllerKind::Grbl,
+            dialect: f.dialect,
+            baud: 0,
+            ruida_model: RuidaModel::default(),
+            info: f.info,
+            bed: f.bed,
+            addable: true,
+        }),
+        NetKind::Other => probe_tcp_banner(host, port).and_then(|text| {
+            let some = |dialect, info, bed, addable| {
+                Some(Found {
+                    port: format!("{host}:{port} (TCP)"),
+                    network: true,
+                    ip: hs.clone(),
+                    network_port: port,
+                    controller: ControllerKind::Grbl,
+                    dialect,
+                    baud: 0,
+                    ruida_model: RuidaModel::default(),
+                    info,
+                    bed,
+                    addable,
+                })
+            };
+            if let Some((dialect, info)) = er_grbl::probe::identify(&text) {
+                some(dialect, info, None, true)
+            } else {
+                let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("service responded");
+                let snippet: String = line.chars().take(80).collect();
+                some(Dialect::Grbl, format!("Other service: {snippet}"), None, false)
+            }
+        }),
+        NetKind::Ruida => None,
+    }
+}
+
+/// Sends a few harmless prompts and returns any reply, so a port must actually talk to be listed.
+fn probe_tcp_banner(host: Ipv4Addr, port: u16) -> Option<String> {
+    let addr = std::net::SocketAddr::from((host, port));
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(60)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
+    let start = Instant::now();
+    let mut heard = Vec::new();
+    let mut asked = false;
+    while start.elapsed() < Duration::from_millis(800) && heard.len() < 4096 {
+        if !asked && start.elapsed() > Duration::from_millis(120) {
+            let _ = stream.write_all(b"\r\n?\nM115\n");
+            let _ = stream.flush();
+            asked = true;
+        }
+        let mut buf = [0u8; 256];
+        match stream.read(&mut buf) {
+            Ok(n) if n > 0 => heard.extend_from_slice(&buf[..n]),
+            Ok(_) => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
+            Err(_) => break,
+        }
+    }
+    if heard.iter().any(|b| b.is_ascii_graphic()) { Some(String::from_utf8_lossy(&heard).into_owned()) } else { None }
+}
+
+fn scan_network(tx: mpsc::Sender<ScanEvent>, stop: Arc<AtomicBool>, hosts: Vec<Ipv4Addr>, ports: Vec<u16>, kind: NetKind) {
+    let hosts = Arc::new(hosts);
+    let ports = Arc::new(ports);
+    let total = if kind == NetKind::Ruida { hosts.len() } else { hosts.len().saturating_mul(ports.len()) };
+    if total == 0 {
+        let _ = tx.send(ScanEvent::Done(0));
+        return;
+    }
+    let next = Arc::new(AtomicUsize::new(0));
+    let progress_step = (total / 200).max(1);
+    let workers = if kind == NetKind::Ruida { 128 } else { 128 }.min(total);
+    let mut handles = Vec::new();
+    for _ in 0..workers {
+        let (tx, stop, hosts, ports, next) = (tx.clone(), stop.clone(), hosts.clone(), ports.clone(), next.clone());
+        handles.push(std::thread::spawn(move || loop {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= total {
+                break;
+            }
+            if i % progress_step == 0 {
+                let _ = tx.send(ScanEvent::Progress(i, total));
+            }
+            if kind == NetKind::Ruida {
+                if let Some(f) = probe_ruida_ip(hosts[i]) {
+                    let _ = tx.send(ScanEvent::Found(f));
+                }
+            } else if !ports.is_empty() {
+                let pc = ports.len();
+                let host = hosts[i / pc];
+                let port = ports[i % pc];
+                if let Some(f) = probe_network_port(host, port, kind) {
+                    let _ = tx.send(ScanEvent::Found(f));
+                }
+            }
+        }));
+    }
+    for h in handles {
+        let _ = h.join();
+    }
+    let _ = tx.send(ScanEvent::Done(total));
 }
 
 /// Asks a USB port for a Ruida controller's card ID, under each model's scrambling key.
 fn probe_ruida(port: &str) -> Option<Found> {
     RuidaModel::ALL.into_iter().find_map(|model| {
         let id = er_ruida::Controller::connect_usb(port, model).ok()?.card_id().ok()?;
-        Some(Found { port: port.to_string(), controller: ControllerKind::Ruida, dialect: Dialect::Grbl, baud: 115_200, ruida_model: model, info: format!("Ruida {}", model.label().split(' ').next().unwrap_or("")).trim().to_string() + &format!(" (card {id:X})"), bed: None })
+        Some(Found {
+            port: port.to_string(),
+            network: false,
+            ip: String::new(),
+            network_port: 0,
+            controller: ControllerKind::Ruida,
+            dialect: Dialect::Grbl,
+            baud: 115_200,
+            ruida_model: model,
+            info: format!("Ruida {}", model.label().split(' ').next().unwrap_or("")).trim().to_string() + &format!(" (card {id:X})"),
+            bed: None,
+            addable: true,
+        })
     })
 }
 
@@ -669,7 +1363,19 @@ mod tests {
     use super::*;
 
     fn found(bed: Option<(f64, f64)>) -> Found {
-        Found { port: "COM3".into(), controller: ControllerKind::Grbl, dialect: Dialect::Grbl, baud: 115_200, ruida_model: RuidaModel::default(), info: "Grbl 1.1h".into(), bed }
+        Found {
+            port: "COM3".into(),
+            network: false,
+            ip: String::new(),
+            network_port: 0,
+            controller: ControllerKind::Grbl,
+            dialect: Dialect::Grbl,
+            baud: 115_200,
+            ruida_model: RuidaModel::default(),
+            info: "Grbl 1.1h".into(),
+            bed,
+            addable: true,
+        }
     }
 
     #[test]
@@ -680,5 +1386,87 @@ mod tests {
     #[test]
     fn a_found_grbl_without_a_work_area_keeps_the_usual_size() {
         assert_eq!(found(None).profile().settings.bed, (400.0, 400.0));
+    }
+
+    #[test]
+    fn port_lists_accept_commas_spaces_and_ranges() {
+        assert_eq!(parse_ports("22,23,1024-1027").unwrap(), vec![22, 23, 1024, 1025, 1026, 1027]);
+        assert_eq!(parse_ports(" 22 23 ").unwrap(), vec![22, 23]);
+        assert_eq!(parse_ports("23,22,23").unwrap(), vec![22, 23]);
+        assert!(parse_ports("").is_err());
+        assert!(parse_ports("1027-1024").is_err());
+        assert!(parse_ports("70000").is_err());
+        assert!(parse_ports("abc").is_err());
+    }
+
+    #[test]
+    fn ip_ranges_parse_and_validate() {
+        let ips = parse_ip_range("192.168.1.10", "192.168.1.12").unwrap();
+        assert_eq!(ips, vec![Ipv4Addr::new(192, 168, 1, 10), Ipv4Addr::new(192, 168, 1, 11), Ipv4Addr::new(192, 168, 1, 12)]);
+        assert!(parse_ip_range("192.168.1.12", "192.168.1.10").is_err());
+        assert!(parse_ip_range("not-an-ip", "192.168.1.10").is_err());
+        assert_eq!(parse_ip_range("192.168.0.1", "192.168.255.254").unwrap().len(), 65534);
+        assert!(parse_ip_range("10.0.0.0", "11.255.255.255").is_err());
+    }
+
+    #[test]
+    fn local_network_uses_the_real_subnet_mask() {
+        let net = LocalNetwork::from_ip_mask(Ipv4Addr::new(192, 168, 1, 6), Ipv4Addr::new(255, 255, 0, 0)).unwrap();
+        assert_eq!(net.prefix, 16);
+        assert_eq!(net.network, Ipv4Addr::new(192, 168, 0, 0));
+        assert_eq!(net.broadcast, Ipv4Addr::new(192, 168, 255, 255));
+        assert_eq!(net.first_host(), Ipv4Addr::new(192, 168, 0, 1));
+        assert_eq!(net.last_host(), Ipv4Addr::new(192, 168, 255, 254));
+        assert_eq!(net.host_count(), 65_533);
+        let hosts = net.hosts();
+        assert_eq!(hosts.len(), 65_533);
+        assert!(!hosts.contains(&Ipv4Addr::new(192, 168, 1, 6)));
+        assert!(hosts.contains(&Ipv4Addr::new(192, 168, 2, 1)));
+        let small = LocalNetwork::from_ip_mask(Ipv4Addr::new(10, 0, 0, 5), Ipv4Addr::new(255, 255, 255, 0)).unwrap();
+        assert_eq!(small.prefix, 24);
+        assert_eq!(small.host_count(), 253);
+    }
+
+    #[test]
+    fn a_network_grbl_profile_connects_by_host_and_port() {
+        let f = Found {
+            port: "192.168.1.50:23 (TCP)".into(),
+            network: true,
+            ip: "192.168.1.50".into(),
+            network_port: 23,
+            controller: ControllerKind::Grbl,
+            dialect: Dialect::Grbl,
+            baud: 0,
+            ruida_model: RuidaModel::default(),
+            info: "Grbl 1.1h".into(),
+            bed: Some((300.0, 200.0)),
+            addable: true,
+        };
+        let p = f.profile();
+        assert!(p.settings.network);
+        assert_eq!(p.settings.ip, "192.168.1.50");
+        assert_eq!(p.settings.tcp_port, 23);
+        assert_eq!(p.settings.bed, (300.0, 200.0));
+    }
+
+    #[test]
+    fn a_network_ruida_profile_uses_ethernet() {
+        let f = Found {
+            port: "192.168.1.60:50200 (UDP)".into(),
+            network: true,
+            ip: "192.168.1.60".into(),
+            network_port: 50200,
+            controller: ControllerKind::Ruida,
+            dialect: Dialect::Grbl,
+            baud: 0,
+            ruida_model: RuidaModel::Rdc644x,
+            info: "Ruida RDC644x".into(),
+            bed: None,
+            addable: true,
+        };
+        let p = f.profile();
+        assert!(!p.settings.ruida_usb);
+        assert_eq!(p.settings.ip, "192.168.1.60");
+        assert!(!p.settings.network);
     }
 }
