@@ -726,6 +726,23 @@ impl JobPlacement {
     }
 }
 
+/// Estimated total and remaining seconds for a running job, recalculated from the fraction of
+/// the job that is done. Until there is enough progress to project from, uses the initial estimate.
+fn progress_times(elapsed: f64, fraction: f32, estimate: Option<f64>) -> Option<(f64, f64)> {
+    let fraction = (fraction as f64).clamp(0.0, 1.0);
+    if elapsed > 0.0 && fraction >= 0.02 {
+        let total = (elapsed / fraction).max(elapsed);
+        return Some((total, (total - elapsed).max(0.0)));
+    }
+    estimate.filter(|t| *t > 0.0).map(|total| (total, (total - elapsed).max(0.0)))
+}
+
+/// Local clock time at which a job will finish after `left_seconds` more, formatted HH:MM.
+fn completion_time(now: chrono::DateTime<chrono::Local>, left_seconds: f64) -> String {
+    let eta = now + chrono::Duration::milliseconds((left_seconds.max(0.0) * 1000.0).round() as i64);
+    eta.format("%H:%M").to_string()
+}
+
 pub struct Laser {
     /// The active machine's settings (a working copy of `profiles[active]`).
     pub settings: LaserSettings,
@@ -1231,7 +1248,7 @@ impl Laser {
             // Jogging moves X/Y only, so trace the frame as a laser-off job on the rotary's axis.
             let ring = vec![min, (max.0, min.1), max, (min.0, max.1), min];
             let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths: vec![(ring, 0.0)] };
-            self.device.send(DeviceCmd::Run(vec![layer]));
+            self.device.send(DeviceCmd::Run { layers: vec![layer], estimate: 0.0 });
         } else if self.settings.controller == ControllerKind::Lp2 {
             let centre = ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0);
             let roller = self.settings.lp2.roller();
@@ -1314,7 +1331,7 @@ impl Laser {
             == rfd::MessageDialogResult::Ok;
         if confirmed {
             *self.live_job.borrow_mut() = Some(placement);
-            self.device.send(DeviceCmd::Run(to_machine_job(&job, map)));
+            self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds });
             self.job_estimate.set(Some(stats.seconds));
         }
         Ok(confirmed)
@@ -1536,8 +1553,31 @@ impl Laser {
         if let Some(msg) = &self.device.message {
             ui.weak(msg);
         }
-        if let Some((done, total, what)) = self.device.progress {
-            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("{what} {:.0}%", 100.0 * done as f32 / total.max(1) as f32)));
+        let reports_progress = matches!(self.settings.controller, ControllerKind::Grbl | ControllerKind::Lp2);
+        if self.device.job_running() && !reports_progress {
+            // Ruida and galvo controllers run the job from their own memory and don't report how
+            // far through it is: show only how long it has been running.
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            ui.add(egui::ProgressBar::new(0.0).animate(true).text(format!("Running {}", crate::dialogs::format_clock(elapsed))));
+        } else if let Some((done, total, what)) = self.device.progress {
+            let fraction = done as f32 / total.max(1) as f32;
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            let text = if self.device.job_running()
+                && let Some((total_seconds, left)) = self.device.job_started.as_ref().and_then(|_| progress_times(elapsed, fraction, self.job_estimate.get()))
+            {
+                // Keep the clock moving while the controller is quiet.
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                format!(
+                    "{what} {} / {} (ETC {})",
+                    crate::dialogs::format_clock(elapsed),
+                    crate::dialogs::format_clock(total_seconds),
+                    completion_time(chrono::Local::now(), left)
+                )
+            } else {
+                format!("{what} {:.0}%", 100.0 * fraction)
+            };
+            ui.add(egui::ProgressBar::new(fraction).text(text));
         }
         let w = (ui.available_width() - 8.0) / 2.0;
         let big = |label: &str| egui::Button::new(label).min_size(egui::vec2(w, 30.0));
@@ -2566,6 +2606,30 @@ mod rotary_tests {
             let back = vert.to_design(vert.to_machine(p));
             assert!((back.x - p.x).abs() < 1e-9 && (back.y - p.y).abs() < 1e-9, "{p:?} -> {back:?}");
         }
+    }
+
+    #[test]
+    fn progress_times_recalculate_from_progress_fraction() {
+        // 60% done after 12:20: the whole job will take 20:33, so 8:13 remains.
+        let (total, left) = progress_times(740.0, 0.6, Some(1200.0)).unwrap();
+        assert!((total - 740.0 / 0.6).abs() < 1e-3, "{total}");
+        assert!((left - (total - 740.0)).abs() < 1e-9, "{left}");
+        // Before 2% progress, use the initial estimate.
+        let (total, left) = progress_times(10.0, 0.0, Some(1200.0)).unwrap();
+        assert_eq!(total, 1200.0);
+        assert_eq!(left, 1190.0);
+        // At 100%, the total has grown with the actual elapsed time and nothing remains.
+        let (total, left) = progress_times(1800.0, 1.0, Some(1200.0)).unwrap();
+        assert_eq!(total, 1800.0);
+        assert_eq!(left, 0.0);
+    }
+
+    #[test]
+    fn completion_time_is_the_local_clock_time() {
+        use chrono::TimeZone as _;
+        let now = chrono::Local.with_ymd_and_hms(2026, 12, 23, 7, 55, 0).single().expect("local time");
+        assert_eq!(completion_time(now, 5.0 * 60.0), "08:00");
+        assert_eq!(completion_time(now, 0.0), "07:55");
     }
 
     #[test]
