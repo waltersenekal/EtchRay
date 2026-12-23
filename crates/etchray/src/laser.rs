@@ -726,6 +726,21 @@ impl JobPlacement {
     }
 }
 
+/// The machine X position and the rotary coordinate, taken from whichever axis drives the
+/// rotary (Y when it replaces Y, Z or the fourth/A axis when wired there).
+fn machine_point_for_rotary(rotary: bool, axis: RotaryAxis, state: &crate::device::MachineStatus) -> (f64, f64) {
+    let y = if rotary {
+        match axis {
+            RotaryAxis::Y => state.y,
+            RotaryAxis::Z => state.z,
+            RotaryAxis::A => state.a.unwrap_or(state.y),
+        }
+    } else {
+        state.y
+    };
+    (state.x, y)
+}
+
 pub struct Laser {
     /// The active machine's settings (a working copy of `profiles[active]`).
     pub settings: LaserSettings,
@@ -1122,7 +1137,11 @@ impl Laser {
         let target = match self.settings.start_from {
             StartFrom::Absolute => None,
             StartFrom::CurrentPosition => Some(
-                self.device.state.as_ref().map(|s| (s.x, s.y)).ok_or("Start From is Current Position, but the head position isn't known yet. Connect to the laser first.")?,
+                self.device
+                    .state
+                    .as_ref()
+                    .map(|s| machine_point_for_rotary(self.rotary_scale().is_some(), self.rotary_axis(), s))
+                    .ok_or("Start From is Current Position, but the head position isn't known yet. Connect to the laser first.")?,
             ),
             StartFrom::UserOrigin => Some(self.settings.user_origin.ok_or("Start From is User Origin, but no user origin is set. Move the head there and click Set User Origin (Move tab).")?),
         };
@@ -1191,13 +1210,14 @@ impl Laser {
     /// Head position in design coordinates, if known.
     pub fn head_position(&self, bed: (f64, f64)) -> Option<Point> {
         let state = self.device.state.as_ref()?;
+        let machine = machine_point_for_rotary(self.rotary_scale().is_some(), self.rotary_axis(), state);
         if self.device.job_running()
             && let Some(placement) = *self.live_job.borrow()
         {
-            return Some(placement.to_design((state.x, state.y)));
+            return Some(placement.to_design(machine));
         }
         let (cfg, swapped) = self.job_config(bed);
-        Some(Self::to_design_point(&cfg, swapped, (state.x, state.y)))
+        Some(Self::to_design_point(&cfg, swapped, machine))
     }
 
     /// Checks that a job is non-empty and inside the bed.
@@ -2551,6 +2571,17 @@ mod rotary_tests {
         assert!(!applied.enabled);
         assert!((applied.object_diameter - 60.0).abs() < 1e-9);
         assert_eq!(applied.workpiece_height, 150.0);
+    }
+
+    #[test]
+    fn live_head_uses_the_selected_rotary_axis() {
+        let s = crate::device::MachineStatus { x: 10.0, y: 20.0, z: 30.0, a: Some(40.0), state: "Run".into() };
+        assert_eq!(machine_point_for_rotary(false, RotaryAxis::Z, &s), (10.0, 20.0));
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::Y, &s), (10.0, 20.0));
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::Z, &s), (10.0, 30.0));
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::A, &s), (10.0, 40.0));
+        let no_a = crate::device::MachineStatus { a: None, ..s };
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::A, &no_a), (10.0, 20.0));
     }
 
     #[test]
