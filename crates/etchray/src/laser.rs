@@ -2390,21 +2390,29 @@ impl Laser {
         ui.add_enabled_ui(enabled, |ui| {
             // Truncate within `width`, not within the rest of the row (see `panel`).
             ui.set_max_width(width);
-            let r = egui::ComboBox::from_id_salt(id).selected_text(shown.clone()).width(width).truncate().show_ui(ui, |ui| {
-                if self.ports.is_empty() {
-                    ui.weak("No serial ports found. Is the laser plugged in and switched on?");
-                }
-                for p in &self.ports {
-                    if ui.selectable_label(*p == current, p).clicked() {
-                        chosen = Some(p.clone());
+            let r = egui::ComboBox::from_id_salt(id)
+                .selected_text(shown.clone())
+                .width(width)
+                .truncate()
+                // Keep the menu open while typing in the path field or refreshing the list;
+                // the default closes on any click, including the click that focuses the field.
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show_ui(ui, |ui| {
+                    if self.ports.is_empty() {
+                        ui.weak("No serial ports found. Is the laser plugged in and switched on?");
                     }
-                }
-                ui.separator();
-                ui.label("Or type a path");
-                typed_changed |= ui.add(egui::TextEdit::singleline(&mut typed).desired_width(width)).changed();
-                ui.separator();
-                refresh = ui.button("⟳ Look again").clicked();
-            });
+                    for p in &self.ports {
+                        if ui.selectable_label(*p == current, p).clicked() {
+                            chosen = Some(p.clone());
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    ui.label("Or type a path");
+                    typed_changed |= ui.add(egui::TextEdit::singleline(&mut typed).desired_width(width)).changed();
+                    ui.separator();
+                    refresh = ui.button("⟳ Look again").clicked();
+                });
             refresh |= r.response.clicked();
             r.response.on_hover_text(format!("{shown}: the USB (serial) port this laser is plugged into"));
         });
