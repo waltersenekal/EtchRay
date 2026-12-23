@@ -1,10 +1,11 @@
 # EtchRay Farm — server and web console
 
-> Setting it up or trying the preview branch? Start with
+> Setting it up for the first time? Start with
 > [farm-getting-started.md](farm-getting-started.md); this document is the design rationale.
 
-Status: **early implementation (M0 skeleton)**. This document is the settled design; the section
-[Implemented so far](#implemented-so-far) lists exactly what runs today and what is still a stub.
+Status: **shipped in EtchRay 0.3.2 as the EtchRay Farm release bundle**. This document is the
+design rationale; the section [Implemented so far](#implemented-so-far) lists what runs today and
+what is still planned.
 
 ## The product
 
@@ -246,7 +247,7 @@ On a fresh install the startup banner prints the bootstrap token and a ready-mad
 shows the setup form, which asks for that token and the first admin account:
 
 ```
-EtchRay Farm 0.3.0
+EtchRay Farm 0.3.2
   config    /data/config.toml
   console   /app/web
   address   http://192.168.1.20:8788/?token=...
@@ -288,12 +289,12 @@ the recovery path.
 Planned before exposing the farm beyond a LAN: kiosk PIN and viewer role, CSRF tokens for
 state-changing browser requests (SameSite=Strict now), optional TOTP.
 
-Do not expose this early build directly to the internet. Use Tailscale/WireGuard.
+Do not expose the farm directly to the internet. Use Tailscale/WireGuard.
 
 ## Persistence and data
 
-All jobs are **in memory** in this slice; restarting `etchrayd` clears queues and history. That is
-intentional while the model settles, and must change before real use:
+Queues, built jobs, history and plans are persisted in SQLite; restarting `etchrayd` keeps them.
+An interrupted cut is left as a failed job for a person to clear.
 
 ```
 /data/
@@ -301,8 +302,9 @@ intentional while the model settles, and must change before real use:
   users.json          # accounts, argon2id hashes, API token hashes
   audit.log           # append-only audit trail (rotated: audit.1.log …)
   admin-token         # first start only; removed when the admin exists
-  etchray.db          # planned: jobs
-  jobs/<id>/          # planned: design.etchray, plan.json, log, camera stills
+  etchray.db          # SQLite: queues, specs, history, plans and schema metadata
+  jobs/<id>/          # design.etchray snapshots and plan/previews
+  Caddyfile, tls/     # HTTP/HTTPS front door configuration and self-signed certificate
 ```
 
 ## Docker and hardware notes
@@ -338,8 +340,10 @@ Working now:
 - runtime machine add/edit/delete from the console, written back to `config.toml`; importing a
   desktop device file, asking per machine for the serial port or IP the file cannot supply;
 - design planning: server-side build, bed fit check, time estimate and PNG preview;
-- committing a plan into layered jobs through the GRBL and Ruida drivers;
+- committing a plan into layered jobs through all four driver families (GRBL, Ruida, galvo and LaserPecker 2), with machine-space origin mapping and a short-timeout Ruida network probe;
 - the desktop **Send to Farm** window (plan, previews, queue) with a per-user API token;
+- network discovery for Ruida and TCP GRBL controllers in **Find My Laser**;
+- the release bundle (`EtchRayFarm-<version>-linux-x86_64.tar.gz`) with server, web console, Docker/Caddy files and docs;
 - the Caddy sidecar with a generated self-signed certificate and HTTP/HTTPS toggles;
 - the machine actor, multi-machine registry, per-machine queues, the Start gate and
   `awaiting_unload`, service lock;

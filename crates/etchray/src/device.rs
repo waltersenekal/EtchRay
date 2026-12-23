@@ -16,6 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(400);
+/// While streaming G-code, ask for the head position more often so the canvas marker moves smoothly.
+const POLL_INTERVAL_STREAMING: Duration = Duration::from_millis(100);
 /// How often the G-code stream is pumped while a job runs.
 const STREAM_INTERVAL: Duration = Duration::from_millis(5);
 /// Consecutive failed polls before the connection is considered lost. Ruida controllers can be
@@ -65,6 +67,7 @@ pub enum RuidaTarget {
 pub enum DeviceCmd {
     ConnectRuida { target: RuidaTarget, model: RuidaModel },
     ConnectGcode { port: String, baud: u32, dtr: bool, options: Box<GcodeOptions> },
+    ConnectGcodeTcp { host: String, port: u16, options: Box<GcodeOptions> },
     ConnectGalvo(Box<GalvoSettings>),
     /// `changed`: the settings were changed while disconnected, so they replace the machine's.
     ConnectLp2 { port: String, settings: er_lp2::Settings, changed: bool },
@@ -92,7 +95,11 @@ pub enum DeviceCmd {
     Frame((f64, f64), (f64, f64), f64),
     /// LaserPecker 2: show a rectangle (mm) with the preview light, in the given way.
     Lp2Frame((f64, f64), (f64, f64), er_lp2::PreviewKind),
-    Run(Vec<MachineLayer>),
+    Run {
+        layers: Vec<MachineLayer>,
+        /// Rough duration in seconds, used to detect a Ruida job ending when it never reports back.
+        estimate: f64,
+    },
     Pause,
     Resume,
     Stop,
@@ -102,6 +109,10 @@ pub enum DeviceCmd {
 pub struct MachineStatus {
     pub x: f64,
     pub y: f64,
+    /// Z axis as reported by the controller (used when the rotary is wired to Z).
+    pub z: f64,
+    /// Fourth (A) axis as reported by the controller, when it does.
+    pub a: Option<f64>,
     pub state: String,
 }
 
@@ -188,7 +199,7 @@ impl Device {
         let worker_abort = abort.clone();
         thread::Builder::new()
             .name("laser".into())
-            .spawn(move || Worker { rx: worker_rx, tx: worker_tx, ctx, backend: None, poll_failures: 0, abort: worker_abort, bed: None, last_state: None }.run())
+            .spawn(move || Worker { rx: worker_rx, tx: worker_tx, ctx, backend: None, poll_failures: 0, abort: worker_abort, bed: None, last_state: None, ruida_job: None }.run())
             .expect("spawn laser worker thread");
         Self {
             tx,
@@ -330,6 +341,14 @@ enum Backend {
     Lp2(Box<Lp2>),
 }
 
+/// Tracks a Ruida job, which reports no progress or completion: it ends when the controller
+/// stops moving after having started, or when it has run far past its estimated time.
+struct RuidaWatch {
+    started: Instant,
+    estimate: f64,
+    saw_moving: bool,
+}
+
 struct Worker {
     rx: Receiver<DeviceCmd>,
     tx: Sender<DeviceEvent>,
@@ -342,6 +361,8 @@ struct Worker {
     /// The machine state last sent to the window. A state is only sent when it changes, since
     /// each one redraws the window (costly where drawing is done in software).
     last_state: Option<MachineStatus>,
+    /// The running Ruida job, for detecting when it finishes.
+    ruida_job: Option<RuidaWatch>,
 }
 
 impl Worker {
@@ -366,7 +387,8 @@ impl Worker {
             if self.streaming() {
                 self.pump();
             }
-            if last_poll.elapsed() >= POLL_INTERVAL {
+            let poll = if self.streaming() { POLL_INTERVAL_STREAMING } else { POLL_INTERVAL };
+            if last_poll.elapsed() >= poll {
                 last_poll = Instant::now();
                 self.poll_state();
             }
@@ -386,13 +408,13 @@ impl Worker {
         let mut finished = false;
         let result: Result<Option<MachineStatus>, String> = match &mut self.backend {
             None => return,
-            Some(Backend::Ruida(c)) => c.state().map(|s| Some(MachineStatus { x: s.x, y: s.y, state: format!("0x{:X}", s.status) })).map_err(|e| e.to_string()),
+            Some(Backend::Ruida(c)) => c.state().map(|s| Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: format!("0x{:X}", s.status) })).map_err(|e| e.to_string()),
             Some(Backend::Gcode { grbl, .. }) => {
                 // While streaming, the reply arrives through the stream pump; report the latest known state.
                 let asked = if grbl.is_streaming() { grbl.request_status() } else { grbl.query_status(Duration::from_millis(300)).map(|_| ()) };
                 asked.map_err(|e| e.to_string()).map(|()| {
-                    let position = grbl.work_position();
-                    grbl.last_status.as_ref().zip(position).map(|(s, (x, y))| MachineStatus { x, y, state: s.state.clone() })
+                    let position = grbl.work_position_axes();
+                    grbl.last_status.as_ref().zip(position).map(|(s, p)| MachineStatus { x: p.x, y: p.y, z: p.z, a: p.a, state: s.state.clone() })
                 })
             }
             Some(Backend::Galvo(g)) => g.controller.poll().map_err(|e| e.to_string()).map(|running| {
@@ -400,7 +422,7 @@ impl Worker {
                     g.job = false;
                     finished = true;
                 }
-                Some(MachineStatus { x: g.at.0, y: g.at.1, state: if running { "Busy" } else { "Idle" }.into() })
+                Some(MachineStatus { x: g.at.0, y: g.at.1, z: 0.0, a: None, state: if running { "Busy" } else { "Idle" }.into() })
             }),
             Some(Backend::Lp2(l)) => lp2_poll(l, &self.tx, &self.ctx).map(|(state, done)| {
                 finished = done;
@@ -410,11 +432,27 @@ impl Worker {
         match result {
             Ok(state) => {
                 self.poll_failures = 0;
-                if let Some(s) = state
-                    && self.last_state.as_ref() != Some(&s)
-                {
-                    self.last_state = Some(s.clone());
-                    self.send(DeviceEvent::State(s));
+                if let Some(s) = state {
+                    if matches!(self.backend, Some(Backend::Ruida(_))) {
+                        if let Some(job) = self.ruida_job.as_mut() {
+                            let status = u64::from_str_radix(s.state.trim_start_matches("0x"), 16).unwrap_or(0);
+                            if status != 0 {
+                                job.saw_moving = true;
+                            }
+                            let elapsed = job.started.elapsed().as_secs_f64();
+                            let done = (job.saw_moving && status == 0) || (job.estimate > 0.0 && elapsed > job.estimate + 2.0);
+                            if done {
+                                finished = true;
+                            }
+                        }
+                        if finished {
+                            self.ruida_job = None;
+                        }
+                    }
+                    if self.last_state.as_ref() != Some(&s) {
+                        self.last_state = Some(s.clone());
+                        self.send(DeviceEvent::State(s));
+                    }
                 }
                 if finished {
                     self.send(DeviceEvent::JobFinished);
@@ -438,6 +476,7 @@ impl Worker {
     fn connected(&mut self, backend: Backend, description: String, bed: Option<(f64, f64)>) {
         self.poll_failures = 0;
         self.last_state = None;
+        self.ruida_job = None;
         self.backend = Some(backend);
         self.send(DeviceEvent::Connected { description, bed });
     }
@@ -469,6 +508,16 @@ impl Worker {
                     Err(e) => self.send(DeviceEvent::Disconnected(Some(format!("Could not connect on {port}: {e}")))),
                 }
             }
+            DeviceCmd::ConnectGcodeTcp { host, port, options } => {
+                self.backend = None;
+                match Grbl::open_tcp(&host, port, options.dialect, options.custom.clone()) {
+                    Ok(grbl) => {
+                        let name = format!("{} at {host}:{port}", options.dialect.label());
+                        self.connected(Backend::Gcode { grbl: Box::new(grbl), options }, name, None);
+                    }
+                    Err(e) => self.send(DeviceEvent::Disconnected(Some(format!("Could not connect to {host}:{port}: {e}")))),
+                }
+            }
             DeviceCmd::ConnectGalvo(settings) => {
                 self.backend = None;
                 let lens = settings.lens_size;
@@ -497,6 +546,7 @@ impl Worker {
             }
             DeviceCmd::Disconnect => {
                 self.backend = None;
+                self.ruida_job = None;
                 self.send(DeviceEvent::Disconnected(None));
             }
             DeviceCmd::Lp2Settings(settings) => {
@@ -519,6 +569,12 @@ impl Worker {
                 if matches!(other, DeviceCmd::MoveTo(..) | DeviceCmd::JogBy(..) | DeviceCmd::Frame(..)) {
                     self.abort.store(false, Ordering::SeqCst);
                 }
+                let was_ruida = matches!(self.backend, Some(Backend::Ruida(_)));
+                let ruida_estimate = match &other {
+                    DeviceCmd::Run { estimate, .. } => Some(*estimate),
+                    _ => None,
+                };
+                let stopping = matches!(&other, DeviceCmd::Stop);
                 let result = match &mut self.backend {
                     None => Err("Not connected".to_string()),
                     Some(Backend::Ruida(c)) => ruida_command(c, other, &self.tx, &self.ctx, &self.abort, self.bed),
@@ -527,9 +583,26 @@ impl Worker {
                     Some(Backend::Lp2(l)) => lp2_command(l, other, &self.tx, &self.ctx),
                 };
                 match result {
-                    Ok(Some(event)) => self.send(event),
-                    Ok(None) => {}
-                    Err(e) => self.send(DeviceEvent::Error(e)),
+                    Ok(Some(event)) => {
+                        if was_ruida && matches!(&event, DeviceEvent::JobStarted) {
+                            self.ruida_job = Some(RuidaWatch { started: Instant::now(), estimate: ruida_estimate.unwrap_or(0.0), saw_moving: false });
+                        }
+                        if stopping {
+                            self.ruida_job = None;
+                        }
+                        self.send(event);
+                    }
+                    Ok(None) => {
+                        if stopping {
+                            self.ruida_job = None;
+                        }
+                    }
+                    Err(e) => {
+                        if was_ruida {
+                            self.ruida_job = None;
+                        }
+                        self.send(DeviceEvent::Error(e));
+                    }
                 }
             }
         }
@@ -546,7 +619,7 @@ fn clamp_to_bed(bed: Option<(f64, f64)>, (x, y): (f64, f64)) -> (f64, f64) {
 
 fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui::Context, abort: &AtomicBool, bed: Option<(f64, f64)>) -> Result<Option<DeviceEvent>, String> {
     let report = |s: er_ruida::MachineState| {
-        let _ = tx.send(DeviceEvent::State(MachineStatus { x: s.x, y: s.y, state: format!("0x{:X}", s.status) }));
+        let _ = tx.send(DeviceEvent::State(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: format!("0x{:X}", s.status) }));
         ctx.request_repaint();
     };
     let stopped = || abort.load(Ordering::SeqCst);
@@ -572,7 +645,7 @@ fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: 
         DeviceCmd::Pause => c.pause(),
         DeviceCmd::Resume => c.resume(),
         DeviceCmd::Stop => c.stop(),
-        DeviceCmd::Run(layers) => {
+        DeviceCmd::Run { layers, .. } => {
             let rd: Vec<RdLayer> = layers.iter().map(to_ruida).collect();
             return c
                 .run_job(&rd, |sent, total| {
@@ -584,7 +657,7 @@ fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: 
                 .map_err(|e| e.to_string());
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -632,12 +705,12 @@ fn gcode_command(g: &mut Grbl, options: &GcodeOptions, cmd: DeviceCmd) -> Result
         DeviceCmd::Pause => g.pause(),
         DeviceCmd::Resume => g.resume(),
         DeviceCmd::Stop => g.stop(),
-        DeviceCmd::Run(layers) => {
+        DeviceCmd::Run { layers, .. } => {
             g.start_stream(er_grbl::generate(&to_gcode_layers(layers), options));
             return Ok(Some(DeviceEvent::JobStarted));
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -673,7 +746,7 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
         DeviceCmd::Pause => c.pause(),
         DeviceCmd::Resume => c.resume(),
         DeviceCmd::Stop => c.abort(),
-        DeviceCmd::Run(layers) => {
+        DeviceCmd::Run { layers, .. } => {
             let galvo_layers: Vec<GalvoLayer> = layers
                 .into_iter()
                 .map(|l| GalvoLayer {
@@ -694,7 +767,7 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             return Ok(Some(DeviceEvent::JobStarted));
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -866,7 +939,7 @@ fn lp2_poll(l: &mut Lp2, tx: &Sender<DeviceEvent>, ctx: &egui::Context) -> Resul
         er_lp2::State::Other(n) => format!("State 0x{n:02X}"),
     };
     // There's no head to show: put the marker in the middle of the field.
-    Ok((MachineStatus { x: er_lp2::FIELD.0 / 2.0, y: er_lp2::FIELD.0 / 2.0, state }, finished))
+    Ok((MachineStatus { x: er_lp2::FIELD.0 / 2.0, y: er_lp2::FIELD.0 / 2.0, z: 0.0, a: None, state }, finished))
 }
 
 fn lp2_command(l: &mut Lp2, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui::Context) -> Result<Option<DeviceEvent>, String> {
@@ -902,7 +975,7 @@ fn lp2_command(l: &mut Lp2, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui
             }
             Ok(())
         }
-        DeviceCmd::Run(layers) => {
+        DeviceCmd::Run { layers, .. } => {
             // Like the LP2 app, only a warning: the LP2 doesn't always report the roller as connected.
             if l.settings.roller() && !l.controller.query_status().map_err(|e| e.to_string())?.roller_connected {
                 let _ = tx.send(DeviceEvent::Console(vec!["The electric roller is switched on in Devices, but the LaserPecker doesn't report it as connected. Check it's plugged in.".into()]));
@@ -914,7 +987,7 @@ fn lp2_command(l: &mut Lp2, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui
             lp2_next(l, tx, ctx)?;
             return Ok(Some(DeviceEvent::JobStarted));
         }
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None)
 }

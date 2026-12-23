@@ -48,12 +48,19 @@ still be a mistake. You **must** say so before implementing it. Silence is not c
 
 ## Branch policy
 
+- **No unprefixed/root branches are allowed; only `main` may live at the root.** Every other branch
+  must be namespaced: `feature/`, `bug/`, `issue/`, or `release/`.
+- Unless the person directing the work names a different branch, commit **bug fixes on a
+  `bug/*` branch** and **new features on a `feature/*` branch**. Use a short descriptive suffix,
+  and include the issue number when there is one (for example `bug/#12_import_done_button` or
+  `feature/#10_find_ethernet_device`).
 - `main` is the stable line. Pull requests target the **current release branch** (currently
-  `release/V0_3_0`), never `main`. There is always exactly one open release branch; only a
+  `release/V0_3_2`), never `main`. There is always exactly one open release branch; only a
   maintainer merges it into `main`, at release time.
 - Anyone may open a pull request, but never one against `main`. `CONTRIBUTING.md` has the full
   rules; follow them, including the detailed description and the testing evidence.
-- Do not bump the version — the maintainer does that at release time.
+- Do not bump the version during ordinary feature or bug work — the maintainer does that on the
+  release branch at release time, when directing release preparation.
 
 ## Verify before you claim
 
@@ -92,6 +99,13 @@ bump is made on the release branch before the pull request; no workflow commits 
   are no longer read by the build.
 - Manual PDF: `scripts/build-manual.sh` with WeasyPrint (use a throwaway venv). Sources are
   `docs/manual/`; the PDF is a build product committed to the tree.
+- Website manual: `python3 scripts/build-site-manual.py` generates `site/manual.html`, copies
+  `docs/manual/assets/` into `site/assets/` and copies the PDF. Keep the website, README and manual
+  images current with every release and UI change.
+- Images: before opening screenshots, read `docs/IMAGE-GUIDE.md`; it lists what every manual,
+  README and website image shows and how to refresh it. Never leave outdated screenshots or claim
+  they are current without recapturing and checking them. `python3 scripts/check-docs.py` verifies
+  image references, site/manual copies, version stamps and the PDF build.
 
 ## Layout
 

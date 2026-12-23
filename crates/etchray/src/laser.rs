@@ -94,6 +94,12 @@ pub struct LaserSettings {
     pub ip: String,
     pub serial_port: String,
     pub baud: u32,
+    /// G-code controller reached at `ip`:`tcp_port` over TCP instead of a serial port.
+    #[serde(default)]
+    pub network: bool,
+    /// TCP port for a network G-code controller.
+    #[serde(default = "default_tcp_port")]
+    pub tcp_port: u16,
     /// G-code: the S value for full power (`$30` on GRBL).
     pub s_max: f64,
     pub dialect: Dialect,
@@ -427,6 +433,41 @@ impl Rotary {
             RotaryFacing::Vertical => (circumference, height),
         }
     }
+
+    /// The work area settings saved with a project. Height is only included while rotary is enabled.
+    pub fn to_project(self) -> er_doc::ProjectRotary {
+        er_doc::ProjectRotary {
+            enabled: self.enabled,
+            circumference: std::f64::consts::PI * self.object_diameter,
+            height: self.enabled.then_some(self.workpiece_height),
+            direction: match self.facing {
+                RotaryFacing::Horizontal => er_doc::RotaryDirection::Horizontal,
+                RotaryFacing::Vertical => er_doc::RotaryDirection::Vertical,
+            },
+            orientation: match self.orientation {
+                RotaryOrientation::Forward => er_doc::RotaryOrientation::Forward,
+                RotaryOrientation::Reverse => er_doc::RotaryOrientation::Reverse,
+            },
+        }
+    }
+
+    /// Applies the work area settings from an opened project. The saved height is applied only when
+    /// the project was saved with rotary enabled (and so carries one).
+    pub fn apply_project(&mut self, project: &er_doc::ProjectRotary) {
+        self.enabled = project.enabled;
+        self.object_diameter = (project.circumference / std::f64::consts::PI).clamp(1.0, 1000.0);
+        self.facing = match project.direction {
+            er_doc::RotaryDirection::Horizontal => RotaryFacing::Horizontal,
+            er_doc::RotaryDirection::Vertical => RotaryFacing::Vertical,
+        };
+        self.orientation = match project.orientation {
+            er_doc::RotaryOrientation::Forward => RotaryOrientation::Forward,
+            er_doc::RotaryOrientation::Reverse => RotaryOrientation::Reverse,
+        };
+        if let Some(height) = project.height {
+            self.workpiece_height = height.clamp(1.0, 5000.0);
+        }
+    }
 }
 
 /// The chuck's circumference (mm) as Rotary Setup shows it, for an object `diameter` mm across.
@@ -576,6 +617,10 @@ impl DeviceProfile {
     }
 }
 
+fn default_tcp_port() -> u16 {
+    23
+}
+
 impl Default for LaserSettings {
     fn default() -> Self {
         Self {
@@ -588,6 +633,8 @@ impl Default for LaserSettings {
             ip: "192.168.1.100".into(),
             serial_port: String::new(),
             baud: 115_200,
+            network: false,
+            tcp_port: default_tcp_port(),
             s_max: 1000.0,
             dialect: Dialect::Grbl,
             custom_gcode: CustomGcode::default(),
@@ -647,6 +694,70 @@ pub enum LaserAction {
     Preview,
 }
 
+/// How a running job was placed in machine coordinates, and how to map its live machine
+/// position back onto the design.
+#[derive(Clone, Copy)]
+struct JobPlacement {
+    cfg: MachineConfig,
+    swapped: bool,
+    /// Rotary Y scale and reference, when rotary is enabled.
+    rotary: Option<(f64, f64)>,
+    /// Start From translation (relative modes only).
+    offset: (f64, f64),
+}
+
+impl JobPlacement {
+    fn to_machine(self, p: Point) -> (f64, f64) {
+        let (x, y) = Laser::to_machine_point(&self.cfg, self.swapped, p);
+        let (x, y) = match self.rotary {
+            Some((k, y_ref)) => (x, y_ref + (y - y_ref) * k),
+            None => (x, y),
+        };
+        (x + self.offset.0, y + self.offset.1)
+    }
+
+    fn to_design(self, (x, y): (f64, f64)) -> Point {
+        let (x, y) = (x - self.offset.0, y - self.offset.1);
+        let (x, y) = match self.rotary {
+            Some((k, y_ref)) if k.abs() > 1e-12 => (x, y_ref + (y - y_ref) / k),
+            _ => (x, y),
+        };
+        Laser::to_design_point(&self.cfg, self.swapped, (x, y))
+    }
+}
+
+/// Estimated total and remaining seconds for a running job, recalculated from the fraction of
+/// the job that is done. Until there is enough progress to project from, uses the initial estimate.
+fn progress_times(elapsed: f64, fraction: f32, estimate: Option<f64>) -> Option<(f64, f64)> {
+    let fraction = (fraction as f64).clamp(0.0, 1.0);
+    if elapsed > 0.0 && fraction >= 0.02 {
+        let total = (elapsed / fraction).max(elapsed);
+        return Some((total, (total - elapsed).max(0.0)));
+    }
+    estimate.filter(|t| *t > 0.0).map(|total| (total, (total - elapsed).max(0.0)))
+}
+
+/// Local clock time at which a job will finish after `left_seconds` more, formatted HH:MM.
+fn completion_time(now: chrono::DateTime<chrono::Local>, left_seconds: f64) -> String {
+    let eta = now + chrono::Duration::milliseconds((left_seconds.max(0.0) * 1000.0).round() as i64);
+    eta.format("%H:%M").to_string()
+}
+
+/// The machine X position and the rotary coordinate, taken from whichever axis drives the
+/// rotary (Y when it replaces Y, Z or the fourth/A axis when wired there).
+fn machine_point_for_rotary(rotary: bool, axis: RotaryAxis, state: &crate::device::MachineStatus) -> (f64, f64) {
+    let y = if rotary {
+        match axis {
+            RotaryAxis::Y => state.y,
+            RotaryAxis::Z => state.z,
+            RotaryAxis::A => state.a.unwrap_or(state.y),
+        }
+    } else {
+        state.y
+    };
+    (state.x, y)
+}
+
 pub struct Laser {
     /// The active machine's settings (a working copy of `profiles[active]`).
     pub settings: LaserSettings,
@@ -656,6 +767,8 @@ pub struct Laser {
     pending_bed: Option<(f64, f64)>,
     /// Estimated duration (s) of the last job sent.
     pub job_estimate: std::cell::Cell<Option<f64>>,
+    /// Placement of the currently running job, for showing the head on the design.
+    live_job: std::cell::RefCell<Option<JobPlacement>>,
     /// LaserPecker 2: its settings were changed while disconnected, to be written when it connects
     /// (otherwise the machine's own are kept).
     lp2_changed: bool,
@@ -690,7 +803,7 @@ impl Laser {
         let store = store.unwrap_or_else(|| DeviceStore { profiles: legacy.into_iter().map(|settings| DeviceProfile { name: "My laser".into(), settings }).collect(), active: 0 });
         let active = store.active.min(store.profiles.len().saturating_sub(1));
         let settings = store.profiles.get(active).map(|p| p.settings.clone()).unwrap_or_default();
-        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
+        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), live_job: std::cell::RefCell::new(None), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
     }
 
     /// The device list for saving.
@@ -945,6 +1058,16 @@ impl Laser {
         }
     }
 
+    /// The rotary work area setup to store in the current project.
+    pub fn project_rotary(&self) -> er_doc::ProjectRotary {
+        self.settings.rotary.to_project()
+    }
+
+    /// Applies the rotary work area setup stored in an opened project.
+    pub fn apply_project_rotary(&mut self, project: &er_doc::ProjectRotary) {
+        self.settings.rotary.apply_project(project);
+    }
+
     /// The rotary's Y scale, when a rotary is in use (galvos and the LP2 have no rotary support).
     pub fn rotary_scale(&self) -> Option<f64> {
         let r = &self.settings.rotary;
@@ -1014,9 +1137,9 @@ impl Laser {
         if swapped { Point::new(p.y, p.x) } else { p }
     }
 
-    /// Design → machine coordinates for `job`, including the rotary stretch about the job's top edge.
-    /// Design point → machine position for a job, including where Start From puts it.
-    fn job_mapper(&self, job: &Job, bed: (f64, f64)) -> Result<impl Fn(Point) -> (f64, f64) + use<>, String> {
+    /// How `job` is placed in machine coordinates, including the rotary stretch about the job's
+    /// top edge and where Start From puts it.
+    fn job_placement(&self, job: &Job, bed: (f64, f64)) -> Result<JobPlacement, String> {
         let (cfg, swapped) = self.job_config(bed);
         let to_machine = move |p: Point| Self::to_machine_point(&cfg, swapped, p);
         let rotary = self.rotary_scale().zip(job.bounds()).map(|(k, (top_left, _))| (k, to_machine(top_left).1));
@@ -1031,7 +1154,11 @@ impl Laser {
         let target = match self.settings.start_from {
             StartFrom::Absolute => None,
             StartFrom::CurrentPosition => Some(
-                self.device.state.as_ref().map(|s| (s.x, s.y)).ok_or("Start From is Current Position, but the head position isn't known yet. Connect to the laser first.")?,
+                self.device
+                    .state
+                    .as_ref()
+                    .map(|s| machine_point_for_rotary(self.rotary_scale().is_some(), self.rotary_axis(), s))
+                    .ok_or("Start From is Current Position, but the head position isn't known yet. Connect to the laser first.")?,
             ),
             StartFrom::UserOrigin => Some(self.settings.user_origin.ok_or("Start From is User Origin, but no user origin is set. Move the head there and click Set User Origin (Move tab).")?),
         };
@@ -1042,23 +1169,30 @@ impl Laser {
             }
             _ => (0.0, 0.0),
         };
-        Ok(move |p: Point| {
-            let (x, y) = base(p);
-            (x + offset.0, y + offset.1)
-        })
+        Ok(JobPlacement { cfg, swapped, rotary, offset })
+    }
+
+    /// Design → machine coordinates for `job`, including the rotary stretch about the job's top edge.
+    /// Design point → machine position for a job, including where Start From puts it.
+    fn job_mapper(&self, job: &Job, bed: (f64, f64)) -> Result<impl Fn(Point) -> (f64, f64) + use<>, String> {
+        let placement = self.job_placement(job, bed)?;
+        Ok(move |p: Point| placement.to_machine(p))
     }
 
     /// Checks a job can run: not empty, and inside the work area where Start From puts it.
     fn check_placed(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
-        Self::check(job, bed).or_else(|e| if self.settings.start_from == StartFrom::Absolute || job.is_empty() { Err(e) } else { Ok(()) })?;
-        if self.settings.start_from == StartFrom::Absolute {
-            return Ok(());
-        }
+        let area = self.rotary_workarea().unwrap_or(bed);
+        Self::check(job, area).or_else(|e| if self.settings.start_from == StartFrom::Absolute || job.is_empty() { Err(e) } else { Ok(()) })?;
         let map = self.job_mapper(job, bed)?;
         let (min, max) = job.bounds().expect("non-empty job");
         let corners = [map(min), map(max), map(Point::new(min.x, max.y)), map(Point::new(max.x, min.y))];
         let (w, h) = self.machine(bed).bed;
-        if corners.iter().any(|(x, y)| *x < -1e-6 || *y < -1e-6 || *x > w + 1e-6 || *y > h + 1e-6) {
+        let rotary = self.rotary_scale().is_some();
+        let outside_x = corners.iter().any(|(x, _)| *x < -1e-6 || *x > w + 1e-6);
+        // With a rotary, machine Y is rotation and can make as many turns as the job needs:
+        // only the linear axis has a bed limit.
+        let outside_y = !rotary && corners.iter().any(|(_, y)| *y < -1e-6 || *y > h + 1e-6);
+        if outside_x || outside_y {
             return Err(format!(
                 "Placed at the {}, the job would run outside the {w:.0} × {h:.0} mm work area. Move the head, or pick another job origin point.",
                 if self.settings.start_from == StartFrom::CurrentPosition { "head's current position" } else { "user origin" }
@@ -1092,8 +1226,15 @@ impl Laser {
 
     /// Head position in design coordinates, if known.
     pub fn head_position(&self, bed: (f64, f64)) -> Option<Point> {
+        let state = self.device.state.as_ref()?;
+        let machine = machine_point_for_rotary(self.rotary_scale().is_some(), self.rotary_axis(), state);
+        if self.device.job_running()
+            && let Some(placement) = *self.live_job.borrow()
+        {
+            return Some(placement.to_design(machine));
+        }
         let (cfg, swapped) = self.job_config(bed);
-        self.device.state.as_ref().map(|s| Self::to_design_point(&cfg, swapped, (s.x, s.y)))
+        Some(Self::to_design_point(&cfg, swapped, machine))
     }
 
     /// Checks that a job is non-empty and inside the bed.
@@ -1127,7 +1268,7 @@ impl Laser {
             // Jogging moves X/Y only, so trace the frame as a laser-off job on the rotary's axis.
             let ring = vec![min, (max.0, min.1), max, (min.0, max.1), min];
             let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths: vec![(ring, 0.0)] };
-            self.device.send(DeviceCmd::Run(vec![layer]));
+            self.device.send(DeviceCmd::Run { layers: vec![layer], estimate: 0.0 });
         } else if self.settings.controller == ControllerKind::Lp2 {
             let centre = ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0);
             let roller = self.settings.lp2.roller();
@@ -1164,7 +1305,8 @@ impl Laser {
     pub fn start(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
         let job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
-        let map = self.job_mapper(&job, bed)?;
+        let placement = self.job_placement(&job, bed)?;
+        let map = move |p: Point| placement.to_machine(p);
         let cfg = self.machine(bed);
         let start = self.head_position(bed).unwrap_or(Point::ORIGIN);
         let stats = job.stats(start, cfg.rapid_speed);
@@ -1189,11 +1331,14 @@ impl Laser {
                 RotaryAxis::A => ", A axis).",
                 RotaryAxis::Z => ", Z axis).",
             };
-            if let Some((a, b)) = job.bounds()
-                && r.kind == RotaryKind::Chuck
-                && b.y - a.y > r.surface_per_turn()
-            {
-                summary += " The design is taller than the object's circumference, so it will overlap itself.";
+            if let Some((a, b)) = job.bounds() {
+                let wrap = match r.facing {
+                    RotaryFacing::Horizontal => b.y - a.y,
+                    RotaryFacing::Vertical => b.x - a.x,
+                };
+                if r.kind == RotaryKind::Chuck && wrap > r.surface_per_turn() {
+                    summary += " The design is taller than the object's circumference, so it will overlap itself.";
+                }
             }
         }
         match self.settings.start_from {
@@ -1205,7 +1350,8 @@ impl Laser {
         let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
             == rfd::MessageDialogResult::Ok;
         if confirmed {
-            self.device.send(DeviceCmd::Run(to_machine_job(&job, map)));
+            *self.live_job.borrow_mut() = Some(placement);
+            self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds });
             self.job_estimate.set(Some(stats.seconds));
         }
         Ok(confirmed)
@@ -1290,7 +1436,9 @@ impl Laser {
             return;
         }
         let s = &self.settings;
-        let needs_port = matches!(s.controller, ControllerKind::Grbl | ControllerKind::Lp2) || (s.controller == ControllerKind::Ruida && s.ruida_usb);
+        let needs_port = matches!(s.controller, ControllerKind::Lp2)
+            || (s.controller == ControllerKind::Grbl && !s.network)
+            || (s.controller == ControllerKind::Ruida && s.ruida_usb);
         if needs_port && s.serial_port.is_empty() {
             self.device.message = Some("Choose the serial port in the drop-down next to the machine".into());
             return;
@@ -1308,8 +1456,17 @@ impl Laser {
                 Err(_) => self.device.message = Some("Enter an IPv4 address like 192.168.1.100 (Devices…)".into()),
             },
             ControllerKind::Grbl => {
-                self.device.send(DeviceCmd::ConnectGcode { port: s.serial_port.clone(), baud: s.baud, dtr: s.dtr, options: Box::new(self.gcode_options()) });
-                self.device.message = Some(format!("Connecting on {}…", self.settings.serial_port));
+                if s.network {
+                    if s.ip.trim().is_empty() || s.tcp_port == 0 {
+                        self.device.message = Some("Enter the network controller's IP address and TCP port".into());
+                        return;
+                    }
+                    self.device.send(DeviceCmd::ConnectGcodeTcp { host: s.ip.trim().to_string(), port: s.tcp_port, options: Box::new(self.gcode_options()) });
+                    self.device.message = Some(format!("Connecting to {}:{}…", s.ip.trim(), s.tcp_port));
+                } else {
+                    self.device.send(DeviceCmd::ConnectGcode { port: s.serial_port.clone(), baud: s.baud, dtr: s.dtr, options: Box::new(self.gcode_options()) });
+                    self.device.message = Some(format!("Connecting on {}…", self.settings.serial_port));
+                }
             }
             ControllerKind::Galvo => {
                 self.device.send(DeviceCmd::ConnectGalvo(Box::new(s.galvo.clone())));
@@ -1329,6 +1486,7 @@ impl Laser {
         match s.controller {
             ControllerKind::Ruida if s.ruida_usb => format!("Ruida {port}"),
             ControllerKind::Ruida => format!("Ruida {}", s.ip),
+            ControllerKind::Grbl if s.network => format!("{} {}:{}", s.dialect.label(), s.ip, s.tcp_port),
             ControllerKind::Grbl => format!("{} {port}", s.dialect.label()),
             ControllerKind::Galvo => format!("Galvo {} {:.0} mm", s.galvo.source.label(), s.galvo.lens_size),
             ControllerKind::Lp2 => format!("LaserPecker 2 {port}"),
@@ -1415,8 +1573,31 @@ impl Laser {
         if let Some(msg) = &self.device.message {
             ui.weak(msg);
         }
-        if let Some((done, total, what)) = self.device.progress {
-            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("{what} {:.0}%", 100.0 * done as f32 / total.max(1) as f32)));
+        let reports_progress = matches!(self.settings.controller, ControllerKind::Grbl | ControllerKind::Lp2);
+        if self.device.job_running() && !reports_progress {
+            // Ruida and galvo controllers run the job from their own memory and don't report how
+            // far through it is: show only how long it has been running.
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            ui.add(egui::ProgressBar::new(0.0).animate(true).text(format!("Running {}", crate::dialogs::format_clock(elapsed))));
+        } else if let Some((done, total, what)) = self.device.progress {
+            let fraction = done as f32 / total.max(1) as f32;
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            let text = if self.device.job_running()
+                && let Some((total_seconds, left)) = self.device.job_started.as_ref().and_then(|_| progress_times(elapsed, fraction, self.job_estimate.get()))
+            {
+                // Keep the clock moving while the controller is quiet.
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                format!(
+                    "{what} {} / {} (ETC {})",
+                    crate::dialogs::format_clock(elapsed),
+                    crate::dialogs::format_clock(total_seconds),
+                    completion_time(chrono::Local::now(), left)
+                )
+            } else {
+                format!("{what} {:.0}%", 100.0 * fraction)
+            };
+            ui.add(egui::ProgressBar::new(fraction).text(text));
         }
         let w = (ui.available_width() - 8.0) / 2.0;
         let big = |label: &str| egui::Button::new(label).min_size(egui::vec2(w, 30.0));
@@ -1799,14 +1980,29 @@ impl Laser {
                                     self.settings.s_max = dialect.default_s_max();
                                 }
                                 ui.end_row();
-                                self.port_row(ui);
-                                ui.label("Baud rate");
-                                egui::ComboBox::from_id_salt("baud").selected_text(self.settings.baud.to_string()).show_ui(ui, |ui| {
-                                    for b in [57_600, 115_200, 230_400, 250_000, 460_800, 921_600] {
-                                        ui.selectable_value(&mut self.settings.baud, b, b.to_string());
-                                    }
+                                ui.label("Connection");
+                                ui.horizontal(|ui| {
+                                    ui.radio_value(&mut self.settings.network, false, "USB serial");
+                                    ui.radio_value(&mut self.settings.network, true, "Network (TCP)");
                                 });
                                 ui.end_row();
+                                if self.settings.network {
+                                    ui.label("IP address");
+                                    ui.add(egui::TextEdit::singleline(&mut self.settings.ip).desired_width(140.0));
+                                    ui.end_row();
+                                    ui.label("TCP port");
+                                    ui.add(egui::DragValue::new(&mut self.settings.tcp_port).range(1..=65535));
+                                    ui.end_row();
+                                } else {
+                                    self.port_row(ui);
+                                    ui.label("Baud rate");
+                                    egui::ComboBox::from_id_salt("baud").selected_text(self.settings.baud.to_string()).show_ui(ui, |ui| {
+                                        for b in [57_600, 115_200, 230_400, 250_000, 460_800, 921_600] {
+                                            ui.selectable_value(&mut self.settings.baud, b, b.to_string());
+                                        }
+                                    });
+                                    ui.end_row();
+                                }
                                 ui.label("Full-power S value").on_hover_text("GRBL: $30 (usually 1000). Marlin: 255. Smoothieware: 1.");
                                 ui.add(egui::DragValue::new(&mut self.settings.s_max).range(0.01..=100_000.0));
                                 ui.end_row();
@@ -2055,9 +2251,9 @@ impl Laser {
             ui.vertical(|ui| {
                 let full = egui::vec2(140.0, 0.0);
                 let button = |ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str| ui.add_enabled(enabled, egui::Button::new(text).min_size(full)).on_hover_text(tip).clicked();
-                if button(ui, !connected && self.finder.is_none(), "Find My Laser", "Look for lasers plugged in over USB") {
+                if button(ui, !connected && self.finder.is_none(), "Find My Laser", "Look for lasers over USB or on the network") {
                     self.wizard = None;
-                    self.finder = Some(Finder::start(None));
+                    self.finder = Some(Finder::new());
                 }
                 if button(ui, !connected && self.wizard.is_none(), "Create Manually", "Add a machine step by step: controller, connection, size and origin") {
                     self.finder = None;
@@ -2232,7 +2428,8 @@ impl Laser {
     /// Whether the selected machine connects through a serial (USB) port.
     fn uses_serial_port(&self) -> bool {
         match self.settings.controller {
-            ControllerKind::Grbl | ControllerKind::Lp2 => true,
+            ControllerKind::Grbl => !self.settings.network,
+            ControllerKind::Lp2 => true,
             ControllerKind::Ruida => self.settings.ruida_usb,
             ControllerKind::Galvo => false,
         }
@@ -2253,21 +2450,29 @@ impl Laser {
         ui.add_enabled_ui(enabled, |ui| {
             // Truncate within `width`, not within the rest of the row (see `panel`).
             ui.set_max_width(width);
-            let r = egui::ComboBox::from_id_salt(id).selected_text(shown.clone()).width(width).truncate().show_ui(ui, |ui| {
-                if self.ports.is_empty() {
-                    ui.weak("No serial ports found. Is the laser plugged in and switched on?");
-                }
-                for p in &self.ports {
-                    if ui.selectable_label(*p == current, p).clicked() {
-                        chosen = Some(p.clone());
+            let r = egui::ComboBox::from_id_salt(id)
+                .selected_text(shown.clone())
+                .width(width)
+                .truncate()
+                // Keep the menu open while typing in the path field or refreshing the list;
+                // the default closes on any click, including the click that focuses the field.
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show_ui(ui, |ui| {
+                    if self.ports.is_empty() {
+                        ui.weak("No serial ports found. Is the laser plugged in and switched on?");
                     }
-                }
-                ui.separator();
-                ui.label("Or type a path");
-                typed_changed |= ui.add(egui::TextEdit::singleline(&mut typed).desired_width(width)).changed();
-                ui.separator();
-                refresh = ui.button("⟳ Look again").clicked();
-            });
+                    for p in &self.ports {
+                        if ui.selectable_label(*p == current, p).clicked() {
+                            chosen = Some(p.clone());
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    ui.label("Or type a path");
+                    typed_changed |= ui.add(egui::TextEdit::singleline(&mut typed).desired_width(width)).changed();
+                    ui.separator();
+                    refresh = ui.button("⟳ Look again").clicked();
+                });
             refresh |= r.response.clicked();
             r.response.on_hover_text(format!("{shown}: the USB (serial) port this laser is plugged into"));
         });
@@ -2378,6 +2583,92 @@ mod rotary_tests {
         assert!(text.contains("\"axis\":\"Z\""), "{text}");
         assert!(!text.contains("a_axis"), "{text}");
         assert_eq!(serde_json::from_str::<Rotary>(&text).unwrap().axis, RotaryAxis::Z);
+    }
+
+    #[test]
+    fn rotary_project_settings_round_trip_and_apply() {
+        let r = Rotary {
+            enabled: true,
+            object_diameter: 75.0,
+            workpiece_height: 180.0,
+            facing: RotaryFacing::Vertical,
+            orientation: RotaryOrientation::Reverse,
+            ..Rotary::default()
+        };
+        let project = r.to_project();
+        assert!(project.enabled);
+        assert!((project.circumference - 75.0 * std::f64::consts::PI).abs() < 1e-9);
+        assert_eq!(project.height, Some(180.0));
+        assert_eq!(project.direction, er_doc::RotaryDirection::Vertical);
+        assert_eq!(project.orientation, er_doc::RotaryOrientation::Reverse);
+        let mut applied = Rotary::default();
+        applied.apply_project(&project);
+        assert!(applied.enabled);
+        assert!((applied.object_diameter - 75.0).abs() < 1e-9);
+        assert_eq!(applied.workpiece_height, 180.0);
+        assert_eq!(applied.facing, RotaryFacing::Vertical);
+        assert_eq!(applied.orientation, RotaryOrientation::Reverse);
+
+        // A disabled rotary does not save or overwrite the height.
+        let disabled = Rotary { enabled: false, object_diameter: 60.0, workpiece_height: 222.0, ..Rotary::default() };
+        let project = disabled.to_project();
+        assert!(!project.enabled);
+        assert_eq!(project.height, None);
+        let mut applied = Rotary { workpiece_height: 150.0, ..Rotary::default() };
+        applied.apply_project(&project);
+        assert!(!applied.enabled);
+        assert!((applied.object_diameter - 60.0).abs() < 1e-9);
+        assert_eq!(applied.workpiece_height, 150.0);
+    }
+
+    #[test]
+    fn live_head_uses_the_selected_rotary_axis() {
+        let s = crate::device::MachineStatus { x: 10.0, y: 20.0, z: 30.0, a: Some(40.0), state: "Run".into() };
+        assert_eq!(machine_point_for_rotary(false, RotaryAxis::Z, &s), (10.0, 20.0));
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::Y, &s), (10.0, 20.0));
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::Z, &s), (10.0, 30.0));
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::A, &s), (10.0, 40.0));
+        let no_a = crate::device::MachineStatus { a: None, ..s };
+        assert_eq!(machine_point_for_rotary(true, RotaryAxis::A, &no_a), (10.0, 20.0));
+    }
+
+    #[test]
+    fn job_placement_maps_a_live_head_position_back_to_the_design() {
+        let cfg = MachineConfig { bed: (210.0, 220.0), origin: OriginCorner::BottomLeft, rapid_speed: 300.0 };
+        let rot = JobPlacement { cfg, swapped: false, rotary: Some((1.637, 150.0)), offset: (40.0, -12.0) };
+        for p in [Point::new(0.0, 0.0), Point::new(50.0, 80.0), Point::new(210.0, 220.0)] {
+            let back = rot.to_design(rot.to_machine(p));
+            assert!((back.x - p.x).abs() < 1e-9 && (back.y - p.y).abs() < 1e-9, "{p:?} -> {back:?}");
+        }
+        let vert = JobPlacement { cfg, swapped: true, rotary: Some((0.8, 100.0)), offset: (-5.0, 25.0) };
+        for p in [Point::new(10.0, 20.0), Point::new(180.0, 90.0)] {
+            let back = vert.to_design(vert.to_machine(p));
+            assert!((back.x - p.x).abs() < 1e-9 && (back.y - p.y).abs() < 1e-9, "{p:?} -> {back:?}");
+        }
+    }
+
+    #[test]
+    fn progress_times_recalculate_from_progress_fraction() {
+        // 60% done after 12:20: the whole job will take 20:33, so 8:13 remains.
+        let (total, left) = progress_times(740.0, 0.6, Some(1200.0)).unwrap();
+        assert!((total - 740.0 / 0.6).abs() < 1e-3, "{total}");
+        assert!((left - (total - 740.0)).abs() < 1e-9, "{left}");
+        // Before 2% progress, use the initial estimate.
+        let (total, left) = progress_times(10.0, 0.0, Some(1200.0)).unwrap();
+        assert_eq!(total, 1200.0);
+        assert_eq!(left, 1190.0);
+        // At 100%, the total has grown with the actual elapsed time and nothing remains.
+        let (total, left) = progress_times(1800.0, 1.0, Some(1200.0)).unwrap();
+        assert_eq!(total, 1800.0);
+        assert_eq!(left, 0.0);
+    }
+
+    #[test]
+    fn completion_time_is_the_local_clock_time() {
+        use chrono::TimeZone as _;
+        let now = chrono::Local.with_ymd_and_hms(2026, 12, 23, 7, 55, 0).single().expect("local time");
+        assert_eq!(completion_time(now, 5.0 * 60.0), "08:00");
+        assert_eq!(completion_time(now, 0.0), "07:55");
     }
 
     #[test]

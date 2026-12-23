@@ -1,0 +1,15 @@
+# Optional host-networking override for Linux.
+#
+#   docker compose -f compose.yaml -f compose.host.yaml up -d --build
+#
+# Gives the container the host's network so Ethernet Ruida controllers work directly. Add USB
+# devices under services.etchrayd.devices when needed; see README.md.
+services:
+  etchrayd:
+    network_mode: host
+    ports: !reset []
+    environment:
+      ETCHRAY_UPSTREAM: 127.0.0.1:8788
+  caddy:
+    network_mode: host
+    ports: !reset []

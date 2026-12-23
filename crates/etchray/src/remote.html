@@ -147,7 +147,15 @@ function render(s) {
   $('jobtitle').innerHTML = s.job_running ? '<b>Job running</b>' : (s.elapsed_s != null ? '<b>Last job finished</b>' : '<b>No job running</b>');
   $('what').textContent = s.progress ? `${s.progress[1]} ${(s.progress[0] * 100).toFixed(0)}%` : (s.job_running && s.end_not_reported ? 'This controller doesn\'t report when it finishes; time left is an estimate.' : (s.description || ''));
   $('elapsed').textContent = fmt(s.elapsed_s);
-  $('remaining').textContent = s.job_running && s.estimate_s != null && s.elapsed_s != null ? fmt(s.estimate_s - s.elapsed_s) : '–';
+  let remaining = null;
+  if (s.job_running && s.elapsed_s != null) {
+    if (fraction != null && fraction >= 0.02) {
+      remaining = Math.max(0, s.elapsed_s / fraction - s.elapsed_s);
+    } else if (s.estimate_s != null) {
+      remaining = Math.max(0, s.estimate_s - s.elapsed_s);
+    }
+  }
+  $('remaining').textContent = remaining != null ? fmt(remaining) : '–';
   $('pos').textContent = s.position ? `${s.position[0].toFixed(0)}, ${s.position[1].toFixed(0)}` : '–';
   $('message').textContent = s.message || (s.connected ? s.state : 'The laser isn\'t connected in EtchRay.');
   $('pause').disabled = !s.connected;

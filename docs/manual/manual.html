@@ -21,7 +21,7 @@
   <p class="origin">
     Build source: <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a><br>
     Original project and code: <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a><br>
-    Exact branch and commit: <b>Help → About EtchRay</b>
+    Exact branch and commit: <b>Help → About</b>
   </p>
   <p class="safety"><strong>Read the safety chapter first.</strong> A laser cutter can cause serious eye injury, burns and fires. Never leave a job running unattended.</p>
 </section>
@@ -56,10 +56,10 @@
   </div>
 
   <h2>About this manual</h2>
-  <p>This manual describes EtchRay <b>{{VERSION}}</b> as built from the <b>EtchRay repository</b>. The menus and wording may change in later versions; use <b>Help → About EtchRay</b> to see the branch and commit of the build you are running.</p>
+  <p>This manual describes EtchRay <b>{{VERSION}}</b> as built from the <b>EtchRay repository</b>. The menus and wording may change in later versions; use <b>Help → About</b> to see the branch and commit of the build you are running.</p>
   <p>EtchRay is free software under the GNU General Public License, version 3 or later. The original project is at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. EtchRay is an independent fork of BurnCraft and continues as its own project.</p>
 
-  <p class="cover-note">Manual edition 2 · December 2026 · Written for EtchRay {{VERSION}} · Screenshots use a GRBL machine and a demonstration sign.</p>
+  <p class="cover-note">Manual edition 3 · December 2026 · Written for EtchRay {{VERSION}} · Screenshots use a GRBL machine and a demonstration sign.</p>
 </section>
 
 <!-- ============================== 1. Welcome ============================== -->
@@ -187,9 +187,11 @@
 <p><b>Machine origin</b> follows the Origin corner set in <b>Devices</b> for the selected machine. Use Bottom left or Top left when you want the on-screen numbers to stay fixed regardless of the machine profile. Grid snapping, rulers and the origin marker follow the same choice.</p>
 
 <figure class="figure-wide">
-  <img src="assets/settings-origin-fonts.png" alt="Settings window with Count X and Y from set to Machine origin and Embed fonts used in saved projects enabled">
-  <figcaption><b>Settings.</b> Positions can count from the machine origin (the machine's own corner), Bottom left or Top left. The same window carries the font embedding option.</figcaption>
+  <img src="assets/settings-origin-fonts.png" alt="Settings window with Count X and Y from set to Machine origin, Embed fonts used in saved projects and Check for updates on startup enabled">
+  <figcaption><b>Settings.</b> Positions can count from the machine origin (the machine's own corner), Bottom left or Top left. The same window carries the font embedding option and the startup update check.</figcaption>
 </figure>
+
+<p><b>Updates and Help.</b> Under <b>Settings → Updates</b>, <b>Check for updates on startup</b> is on by default; turn it off to stop the startup GitHub release check. In the <b>Help</b> menu, <b>Help guide</b> opens the online manual, <b>Check for updates</b> checks GitHub now and shows a popup with a link when a newer release exists, and <b>About</b> (at the end of the menu) shows the version, branch and commit.</p>
 
 <!-- ============================== 4. Machines ============================== -->
 <h1 id="machines">4. Add and connect your laser</h1>
@@ -199,7 +201,7 @@
 <h2>Open Devices</h2>
 <p>Click <b>Devices</b> at the bottom of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
 <ul>
-  <li><b>Find My Laser</b> scans USB serial ports and recognises common GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices.</li>
+  <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers.</li>
   <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
   <li><b>Import…</b> loads a LightBurn <span class="code">.lbdev</span> / <span class="code">.lbzip</span> device file or an EtchRay <span class="code">.erdev</span> file. Older <span class="code">.bcdev</span> files still open.</li>
   <li><b>Edit</b>, <b>Duplicate</b>, <b>Remove</b>, <b>Export…</b>, <b>Export All…</b> and <b>Export Selected…</b> manage the list. Export Selected asks which machines to put in one file, for the farm or another computer.</li>
@@ -207,7 +209,16 @@
 
 <figure class="figure-mid">
   <img src="assets/devices-dialog.png" alt="The Devices window with options to find a laser, create a machine manually or import a profile">
-  <figcaption><b>Devices on a fresh install.</b> Start with <b>Find My Laser</b>; use <b>Create Manually</b> for a network Ruida or a machine that is not detected.</figcaption>
+  <figcaption><b>Devices on a fresh install.</b> Start with <b>Find My Laser</b>; it asks whether the laser is on USB or the network. Use <b>Create Manually</b> for a machine that is not detected.</figcaption>
+</figure>
+
+<h2>Find My Laser on USB or the network</h2>
+<p><b>Find My Laser</b> opens with a choice: <b>USB</b> or <b>Network</b>. Network scans either the whole local subnet, using the computer's real netmask and excluding its own address, or an IP range you enter. Choose the controller type from <b>Other</b>, <b>GRBL / G-code</b> or <b>Ruida</b>. Ruida uses its fixed UDP port 50200; GRBL and Other accept a port list such as <span class="code">22,23,1024-1066</span>, or an all-ports search (1–65535) with a longer-search warning.</p>
+<p>Only devices that actually answer are listed: Ruida is identified by its card-ID query and GRBL, Marlin and Smoothieware by a real firmware reply. An unidentified service may appear as <b>Other</b>, but it cannot be added automatically. Selecting a found machine and pressing <b>Add Machine</b> creates the profile; a network G-code controller is stored with its host and TCP port and connects over TCP instead of a serial port.</p>
+
+<figure class="figure-wide">
+  <img src="assets/find-my-laser-network.png" alt="Find My Laser on the network page showing the local subnet, controller type and TCP port options">
+  <figcaption><b>Find My Laser on the network.</b> The local subnet is filled in from the computer's real netmask, or choose an IP range. The type list starts with Other, then GRBL / G-code, then Ruida; only real replies are reported.</figcaption>
 </figure>
 
 <h2>Connect</h2>
@@ -223,7 +234,7 @@
 
 <h3>GRBL, Marlin, Smoothieware and custom G-code</h3>
 <ul>
-  <li>Pick the firmware, serial port and baud rate. 115200 is common.</li>
+  <li>Pick the firmware, serial port and baud rate. 115200 is common. For a Wi-Fi or Ethernet serial bridge, choose <b>Connection → Network (TCP)</b> and enter the IP address and TCP port instead; a network controller found by <b>Find My Laser</b> is set up this way automatically.</li>
   <li>Set the full-power S value: GRBL is usually <span class="code">1000</span> (<span class="code">$30</span>), Marlin <span class="code">255</span>, Smoothieware <span class="code">1</span>.</li>
   <li>For GRBL, enable laser mode with <span class="code">$32=1</span> so the beam turns off during travel moves.</li>
   <li>Use <b>Read from machine</b> to fetch the work area from <span class="code">$130</span> and <span class="code">$131</span>.</li>
@@ -234,7 +245,7 @@
 <h3>Ruida</h3>
 <ul>
   <li>Pick the board family; <b>RDC644x / 654x</b> covers most current CO₂ controllers, including the RDC6445G.</li>
-  <li>Ethernet: enter the controller's IP address. Both devices must be on the same network.</li>
+  <li>Ethernet: enter the controller's IP address (or find it with <b>Find My Laser → Network → Ruida</b>). Both devices must be on the same network.</li>
   <li>USB: select the controller's COM port.</li>
   <li>Set the origin corner to match where the machine homes; many CO₂ cutters home top-right.</li>
   <li>Connect and read the work area. If your machine supports Z or U axes, enable them in the profile.</li>
@@ -575,6 +586,10 @@
 <p>The canvas always shrinks to this rotary work area: Horizontal shows the workpiece height across and the circumference vertically; Vertical swaps them. Light dotted lines mark the centre (50%) and quarter (25% and 75%) positions on both axes, so images and lettering can be aligned against them. The job, <b>Frame</b> and saved G-code are clipped to the rotary work area, so nothing outside it is burned.</p>
 <p>Use <b>Laser → Rotary Setup</b> (<span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">R</span>) for the rotary type, calibration, controller axis and <b>Rotate once</b> test. Galvos and the LaserPecker 2 do not offer rotary.</p>
 
+<h2>While a job runs</h2>
+<p>The Laser panel shows the job's progress: for controllers that report progress (GRBL and LaserPecker 2) it shows elapsed time, estimated total time and <b>ETC</b> as the local clock time, recalculated from the progress actually reported. Ruida and galvo controllers run from their own memory and do not report progress, so they show elapsed running time instead; a Ruida job is treated as finished when the controller stops moving after starting. The remote monitoring page recalculates its remaining time in the same way.</p>
+<p>On the design canvas, the live nozzle marker shows where the head actually is during the job, not a display-only reverse animation. With <b>Rotary</b> enabled it follows whichever axis drives the rotary: <b>Y</b> when the rotary replaces Y, or <b>Z</b> / the fourth (<b>A</b>) axis when it is wired there. GRBL and Marlin status parsing carries the Z and A positions into the live marker and the Move tab's Current Position.</p>
+
 <h2>Before you press Start</h2>
 <ul class="checklist">
   <li>The correct machine profile is selected and connected.</li>
@@ -660,7 +675,7 @@
 </ul>
 
 <h2>Remote monitoring</h2>
-<p>Enable <b>Settings → Remote monitoring</b> to watch the job from a phone or another computer on the same network. The page shows the machine, progress, elapsed and remaining time, position and the live camera. It is PIN-protected and off by default. Pause, Resume and Stop are available there; the page beeps and vibrates when a job finishes.</p>
+<p>Enable <b>Settings → Remote monitoring</b> to watch the job from a phone or another computer on the same network. The page shows the machine, progress, elapsed time and remaining time recalculated from progress, position and the live camera. It is PIN-protected and off by default. Pause, Resume and Stop are available there; the page beeps and vibrates when a job finishes.</p>
 
 <h2>Share to Device</h2>
 <p><b>File → Share to Device…</b> saves the project and opens a QR code for a phone or tablet on the same network. Scanning it downloads the saved project over the local network. Sharing uses a random address, stops after 15 minutes or when the window is closed, and never uploads the file to the internet. If the phone cannot connect, allow EtchRay through the computer's firewall on private networks.</p>
@@ -744,7 +759,7 @@
   <li>If the window never appears, read <span class="code">crash.log</span> in the app data folder. The path is shown in the error dialog.</li>
   <li>If the graphics driver cannot start, EtchRay tries OpenGL automatically. To force it, set the environment variable <span class="code">ETCHRAY_RENDERER=gl</span> before launching.</li>
   <li>Update the graphics driver. EtchRay needs DirectX 12, Vulkan or OpenGL 2 or newer.</li>
-  <li>Note the branch and commit shown in <b>Help → About EtchRay</b> and report them with the problem.</li>
+  <li>Note the branch and commit shown in <b>Help → About</b> and report them with the problem.</li>
 </ul>
 
 <h2>The machine is not found</h2>
@@ -802,7 +817,7 @@
 <p>If EtchRay closes unexpectedly, start it again. If a recovery file exists, EtchRay offers to restore it. The recovery files are in the app data folder under <span class="code">recovery</span>. Do not delete them before deciding whether the newer work is worth keeping.</p>
 
 <h2>Reporting problems</h2>
-<p>Include the version, the fork, the branch and commit from <b>Help → About EtchRay</b>, the machine/controller, what you expected and what happened, and any message from <span class="code">crash.log</span>. A photo of the material and the Preview screenshot are often useful.</p>
+<p>Include the version, the fork, the branch and commit from <b>Help → About</b>, the machine/controller, what you expected and what happened, and any message from <span class="code">crash.log</span>. A photo of the material and the Preview screenshot are often useful.</p>
 
 <h2>More quick checks</h2>
 <ul>
@@ -859,12 +874,12 @@
 <p>EtchRay is free software: you can redistribute it and/or modify it under the terms of the <b>GNU General Public License, version 3 or later</b>. It comes with no warranty, including without the implied warranty of merchantability or fitness for a particular purpose. See <span class="code">LICENSE</span> in the source tree.</p>
 
 <h2>This build</h2>
-<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About EtchRay</b> and in <span class="code">BUILD-INFO.txt</span> in the Windows zip.</p>
+<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About</b> and in <span class="code">BUILD-INFO.txt</span> in the Windows zip.</p>
 <p>No warranty is offered. If you distribute a modified build, keep the GPL notices, make the corresponding source available, and do not imply that it is the original project.</p>
 
 <figure class="figure-small">
-  <img src="assets/about-dialog.png" alt="The About EtchRay window showing the version, branch, commit and original project link">
-  <figcaption><b>Help → About EtchRay.</b> A build says exactly where it came from. The exact wording depends on the branch and commit it was compiled from.</figcaption>
+  <img src="assets/about-dialog.png" alt="The About window showing the version, branch, commit and original project link">
+  <figcaption><b>Help → About.</b> A build says exactly where it came from. The exact wording depends on the branch and commit it was compiled from.</figcaption>
 </figure>
 
 
@@ -890,13 +905,14 @@
 <h2>Setting it up</h2>
 <ol>
   <li>Use a Linux PC, mini-PC or VM with Docker on the same wired network as the lasers.</li>
-  <li>Start the preview build:
-    <pre>git clone -b 'feature/#6_docker_web_ui' https://github.com/waltersenekal/EtchRay.git etchray
-cd etchray
-docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</pre>
+  <li>Download <span class="code">EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz</span> from the EtchRay releases page, unpack it and start the bundled stack:
+    <pre>tar xzf EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz
+cd EtchRayFarm-&lt;version&gt;-linux-x86_64
+docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
+    From a source checkout of <span class="code">release/V0_3_2</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
   </li>
   <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
-  <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL and the LaserPecker 2 by the serial path <i>inside the container</i>, and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
+  <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
   <li>Create accounts under <b>Users</b>. Admins manage users, machines, access and the audit; users run the machines. Each person can make an API token under <b>Account</b> for the desktop.</li>
   <li>Under <b>Access</b>, choose HTTP and/or HTTPS and their ports. HTTPS uses a self-signed certificate, so each browser warns once.</li>
 </ol>
@@ -918,54 +934,39 @@ docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build<
   <li><b>Access</b> — HTTP/HTTPS switches and ports, with the self-signed certificate.</li>
 </ul>
 
-<div class="callout warning">
-  <span class="label">Preview build</span>
-  <p>The farm is on a test branch. Queues, history and plans are stored in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+<div class="callout note">
+  <span class="label">Farm status</span>
+  <p>The farm is included in EtchRay 0.3.2 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
 </div>
 
 <h1 id="changes">Appendix: recent changes</h1>
 
-<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes include:</p>
+<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay {{VERSION}} include:</p>
 
 <h2>Added</h2>
 <ul>
-  <li>Machine profiles with fill spot size, interval/overlap fill spacing, GRBL maximum-speed limits and a material library.</li>
-  <li>Preview improvements: zoom and pan, fill-window mode, remembered travel setting, opening at 100% stopped, and a hidden head marker at the start and end.</li>
-  <li>A <b>Close Shape</b> repair for outlines that arrived as separate segments.</li>
-  <li>External Tools → boxes.py, with clear attribution and no bundled boxes.py code.</li>
-  <li>An About window with the version, branch, commit and original project link.</li>
-  <li>This PDF user manual and a project changelog.</li>
-  <li><b>EtchRay Farm server</b> (preview): a Docker-hosted server and browser console that own several machines, with per-machine queues, a human Start gate, bulk actions and job history.</li>
-  <li>Farm drivers for all four controller families: GRBL serial (GRBL-M3, Smoothieware and Marlin dialects), Ruida Ethernet or USB, galvo (BJJCZ) and LaserPecker 2.</li>
-  <li>SQLite persistence for the farm: queues, built jobs, history and plans survive a restart, and an interrupted cut is left for a person to clear instead of being resumed.</li>
-  <li>Accounts with <b>admin</b>/<b>user</b> roles, first-run setup, per-user API tokens, login lockout and an append-only audit trail.</li>
-  <li>HTTP and HTTPS in front of the farm through Caddy, on configurable ports, with a self-signed certificate.</li>
-  <li><b>Send to Farm</b> in the desktop: plan a design on the server (fit, estimate, preview) and queue it on the chosen machines. The farm address and token live in Settings.</li>
-  <li>EtchRay device files are now <span class="code">.erdev</span> (older <span class="code">.bcdev</span> files still open), with <b>Export Selected…</b> for a ticked subset.</li>
-  <li><b>Rotary work area:</b> diameter/circumference quick setup, workpiece height, Horizontal/Vertical direction with two orientations each, a canvas that shrinks to the work area, dotted centre and quarter alignment guides, and a turning cylinder Preview. Jobs and framing are clipped to the rotary area.</li>
-  <li><b>Origin-aware positions:</b> count X and Y from Machine origin, Bottom left or Top left in Settings; rulers, grid snapping, status, edit bar and Move tab follow the choice.</li>
-  <li><b>Embed fonts in projects:</b> optional Settings checkbox stores the font files used by text inside the <span class="code">.etchray</span> file so text stays editable on another PC without installing the font.</li>
-  <li><b>Nested grouping:</b> grouping an existing group inside a larger group keeps the inner group, and ungrouping restores it; Group/Ungroup toolbar icons appear enabled only when applicable.</li>
-  <li><b>Share to Device:</b> save the project and scan a QR code on the same local network to download it.</li>
-  <li>Linux <span class="code">.deb</span> and AppImage packages alongside the portable archive.</li>
+  <li><b>Network discovery in Find My Laser:</b> choose USB or Network, scan the local subnet using the real netmask or an IP range, choose Other, GRBL / G-code or Ruida, use port lists or an all-ports warning, and only report controllers that actually answer. Network G-code controllers connect over TCP.</li>
+  <li><b>Update checks:</b> Settings → Updates → Check for updates on startup (on by default), and Help → Check for updates with a result popup and release link. Help guide opens the online manual and About moves to the end of the Help menu.</li>
+  <li><b>Live progress and finish time:</b> elapsed, total and ETC as local clock time for controllers that report progress; running time for Ruida and galvo; Ruida completion detection; remote-page remaining time recalculated from progress.</li>
+  <li><b>Live nozzle on the design:</b> the marker shows the actual head position during a job and follows the selected rotary axis (Y, Z or A); GRBL/Marlin Z and fourth-axis positions are parsed.</li>
+  <li><b>Rotary project settings:</b> rotary enabled state, circumference, height, direction and orientation are saved with the project and applied when it opens; jobs and framing stay clipped to the rotary work area.</li>
+  <li><b>EtchRay Farm release bundle:</b> Linux releases include <span class="code">EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz</span> with the server, built web console, Dockerfile, Compose files (with Caddy for HTTP/HTTPS), setup guide and release documents. Farm jobs honour each machine's origin corner; legacy 0.3.1 plans and queued jobs are migrated.</li>
+  <li><b>Still included from 0.3.1:</b> rotary work area and turning-cylinder preview, origin-aware positions, embedded project fonts, nested groups, Share to Device, Linux .deb/AppImage packages, and faster vector/SVG fills.</li>
 </ul>
 
 <h2>Changed</h2>
 <ul>
-  <li>Canvas fills now draw the real toolpaths at the machine spot width instead of a raster approximation, including edge contours.</li>
-  <li>Nested outlines are treated as holes and duplicate outlines count once.</li>
-  <li>Offset fills step inward from the previous ring, avoiding stalls on complex artwork.</li>
-  <li>SVG text uses installed fonts for generic families such as <span class="code">sans-serif</span>, instead of silently dropping text.</li>
-  <li>Imported designs are framed on the canvas; curve flattening matches the Preview's quality more closely.</li>
-  <li>Complex vector and SVG fills are much faster: parallel region conversion, faster union and scan-line generation, and batched canvas fill drawing.</li>
+  <li>Farm new-machine origins default to the controller's usual home corner (GRBL bottom-left, Ruida top-right, galvo and LaserPecker top-left); imported and existing origins are preserved.</li>
+  <li>The serial port picker stays open while typing a path or refreshing the list; the farm import summary closes with Done.</li>
+  <li>Progress bars on controllers without progress are indeterminate with running time instead of showing a misleading percentage.</li>
 </ul>
 
 <h2>Fixed</h2>
 <ul>
-  <li>Missing top and bottom edges on mirrored box walls caused by collinear points in egui's miter joins.</li>
-  <li>Offset-fill freezes on dense or nested shapes.</li>
-  <li>SVG labels disappearing when the generic font family pointed at a missing Arial.</li>
-  <li>Preview panning, zoom and travel settings not being remembered.</li>
+  <li>Live rotary head coordinates now follow the controller's configured Y, Z or A rotary axis instead of always using Y.</li>
+  <li>Rotary jobs are clipped to the rotary work area so nothing outside it is burned.</li>
+  <li>Closed fill regions with mixed outline winding directions now fill correctly.</li>
+  <li>Farm jobs and stored plans/queues created before 0.3.2 are mapped to machine coordinates using each machine's origin corner instead of cutting as if every origin were top-left.</li>
 </ul>
 
 <p class="end">EtchRay {{VERSION}} · github.com/waltersenekal/EtchRay build · December 2026<br>

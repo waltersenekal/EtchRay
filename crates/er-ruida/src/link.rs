@@ -384,6 +384,11 @@ impl UdpLink {
         self.ack_timeout = timeout;
     }
 
+    /// How many times a timed-out packet is resent. Probing uses 0 so an absent host is not retried.
+    pub fn set_retries(&mut self, retries: u32) {
+        self.retries = retries;
+    }
+
     fn recv(&self, deadline: Instant) -> Result<Vec<u8>> {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {

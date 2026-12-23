@@ -29,12 +29,16 @@ screenshots change.
 
 ## Screenshots
 
-The screenshots are from the real EtchRay app, not mocked up. `workspace-annotated.png`,
-`preview.png`, `rotary-workspace.png`, `rotary-preview.png` and `settings-origin-fonts.png`
-use a GRBL machine and the demonstration sign. The rotary screenshots use the Rotary work area
-and cylinder preview; the settings screenshot shows the origin and embedded-font options. If you
-change a dialog significantly, update the matching image in `assets/` and the figure in
-`manual.html`.
+The screenshots are from the real EtchRay app, not mocked up. They show EtchRay 0.3.2 with a GRBL
+machine (Falcon A1) and `assets/demo-sign.svg`. `docs/IMAGE-GUIDE.md` is the complete index of
+what each screenshot and image contains, where it is used and how to recapture it — read it before
+rechecking images. If you change a dialog or the UI/version, update the matching image in `assets/`
+(and its README copy in `assets/screenshots/` if used there), update the figure in `manual.html`,
+then rebuild the PDF and website manual and run `python3 scripts/check-docs.py`.
+
+The current set covers the annotated workspace, main window, Settings (origin, fonts and updates),
+Devices, Find My Laser on the network, Art panel, Cut Settings, Test patterns, Preview, Rotary
+workspace/preview and About.
 
 ## Website
 
@@ -52,4 +56,4 @@ and replaces `{{VERSION}}` from `Cargo.toml`.
 
 The manual uses `{{VERSION}}` in its HTML and CSS. `scripts/build-manual.sh` fills it from the
 workspace version in `Cargo.toml`, so the cover and page header follow the current release. The
-exact build branch and commit are shown by **Help → About EtchRay** in the app.
+exact build branch and commit are shown by **Help → About** in the app.

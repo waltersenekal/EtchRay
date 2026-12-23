@@ -92,6 +92,51 @@ impl EmbeddedFont {
 /// saves only the layers that differ from their defaults.
 pub const FORMAT_VERSION: u32 = 2;
 
+/// Which way the rotary cylinder lies on the machine bed, saved with a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RotaryDirection {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+/// Which way around the cylinder the design runs, saved with a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RotaryOrientation {
+    #[default]
+    Forward,
+    Reverse,
+}
+
+/// The rotary work area setup saved in a project and applied when it is opened.
+/// The machine calibration (travel per rotation, roller/object type, axis) stays with the device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectRotary {
+    pub enabled: bool,
+    /// Distance around the workpiece at the engraving spot, in mm.
+    pub circumference: f64,
+    /// Workpiece length along the rotary axis, in mm. Only stored while rotary is enabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// Which way the rotary cylinder lies on the bed.
+    pub direction: RotaryDirection,
+    /// Which way around the cylinder the design runs.
+    pub orientation: RotaryOrientation,
+}
+
+impl Default for ProjectRotary {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            circumference: 80.0 * std::f64::consts::PI,
+            height: None,
+            direction: RotaryDirection::Horizontal,
+            orientation: RotaryOrientation::Forward,
+        }
+    }
+}
+
 /// The standard colours (RGB) of the first 30 cut layers, then of Tool1 and Tool2. Later layers get
 /// generated colours (see [`Layer::color`]).
 pub const LAYER_COLORS: [[u8; 3]; LEGACY_CUT_LAYERS + 2] = [
@@ -771,6 +816,9 @@ pub struct Document {
     /// Font files carried inside the project for editable text on other computers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub embedded_fonts: Vec<EmbeddedFont>,
+    /// Rotary work area setup saved with the project, applied when it is opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotary: Option<ProjectRotary>,
     next_id: u64,
 }
 
@@ -785,6 +833,7 @@ impl Default for Document {
             guides: Vec::new(),
             params: constraints::Parametric::default(),
             embedded_fonts: Vec::new(),
+            rotary: None,
             next_id: 1,
         }
     }

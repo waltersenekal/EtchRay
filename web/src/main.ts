@@ -332,6 +332,7 @@ function render(current: Route): void {
         break;
       }
       viewEl.innerHTML = machinesAdminHtml();
+      bindMachineForm();
       break;
     case "users":
       document.title = "Users — EtchRay Farm";
@@ -837,6 +838,28 @@ async function loadSettings(): Promise<void> {
   }
 }
 
+/** Usual home corner for each controller, matching the desktop's device defaults. */
+function defaultOrigin(driver: MachineConfig["driver"]): MachineConfig["origin"] {
+  switch (driver) {
+    case "ruida":
+      return "TopRight";
+    case "grbl":
+      return "BottomLeft";
+    case "galvo":
+    case "lp2":
+      return "TopLeft";
+  }
+}
+
+function bindMachineForm(): void {
+  const driver = viewEl.querySelector<HTMLSelectElement>("#m-driver");
+  const origin = viewEl.querySelector<HTMLSelectElement>("#m-origin");
+  if (!driver || !origin || editingMachine) return;
+  driver.onchange = () => {
+    origin.value = defaultOrigin(driver.value as MachineConfig["driver"]);
+  };
+}
+
 function machinesAdminHtml(): string {
   if (!snapshot) return "";
   const editing: MachineConfig | undefined = editingMachine
@@ -860,6 +883,7 @@ function machinesAdminHtml(): string {
     )
     .join("");
   const driver = editing?.driver ?? "grbl";
+  const origin = editing?.origin ?? defaultOrigin(driver);
   return `<section class="panel">
     <h1>Machines</h1>
     <p class="muted">Changing a machine restarts its connection. Stop it and clear its queue first.</p>
@@ -912,7 +936,7 @@ function machinesAdminHtml(): string {
     <div class="row">
       <select id="m-origin">
         ${["TopRight", "BottomLeft", "TopLeft", "BottomRight"]
-          .map((o) => `<option value="${o}"${(editing?.origin ?? "TopRight") === o ? " selected" : ""}>origin: ${o}</option>`)
+          .map((o) => `<option value="${o}"${origin === o ? " selected" : ""}>origin: ${o}</option>`)
           .join("")}
       </select>
       <input id="m-rapid" type="number" min="1" placeholder="Travel mm/s" value="${editing?.rapid_speed ?? 100}" />
@@ -1154,6 +1178,9 @@ async function act(action: string, element: HTMLElement): Promise<void> {
         return;
       case "import-skip":
         await skipImport();
+        return;
+      case "close-modal":
+        closeModal();
         return;
       case "pick-machine": {
         const id = element.dataset.machine ?? "";

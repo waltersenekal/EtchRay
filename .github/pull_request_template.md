@@ -2,7 +2,7 @@
 
 <!-- Read CONTRIBUTING.md. The one rule: never open a pull request against main. -->
 
-- [ ] This pull request targets the **current release branch** (currently `release/V0_3_0`), not
+- [ ] This pull request targets the **current release branch** (currently `release/V0_3_2`), not
       `main`.
 
 ## What this changes

@@ -1,9 +1,10 @@
 //! GRBL connection: line streaming with character-counting flow control.
 
 use crate::gcode::{CustomGcode, Dialect};
-use crate::protocol::{alarm_text, parse_line, Response, Status};
+use crate::protocol::{alarm_text, parse_line, Position, Response, Status};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 /// GRBL's serial receive buffer (bytes). Keeping the in-flight total under this keeps the planner full.
@@ -84,7 +85,7 @@ pub struct Grbl {
     acked: usize,
     pub last_status: Option<Status>,
     /// Work coordinate offset, remembered from the last status that included it.
-    wco: (f64, f64, f64),
+    wco: Position,
     dialect: Dialect,
     /// Homing and laser-off commands for the custom dialect.
     custom: CustomGcode,
@@ -112,6 +113,30 @@ impl Grbl {
         Ok(grbl)
     }
 
+    /// Opens a G-code controller reached over TCP/IP (for example a Wi-Fi or Ethernet serial
+    /// bridge) and checks that it answers.
+    pub fn open_tcp(host: &str, port: u16, dialect: Dialect, custom: CustomGcode) -> Result<Self> {
+        let addr = (host, port)
+            .to_socket_addrs()?
+            .next()
+            .ok_or_else(|| GrblError::Io(io::Error::new(io::ErrorKind::InvalidInput, "no address for host")))?;
+        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(Duration::from_millis(30)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        let mut grbl = Self::with_link(Box::new(stream)).with_dialect(dialect, custom);
+        if dialect.is_grbl() {
+            grbl.wait_for_banner(Duration::from_secs(2))?;
+        } else {
+            let until = Instant::now() + Duration::from_millis(2500);
+            while Instant::now() < until {
+                grbl.read_responses()?;
+            }
+            grbl.command("G90", Duration::from_secs(3))?;
+        }
+        Ok(grbl)
+    }
+
     pub fn with_link(link: Box<dyn Link>) -> Self {
         Self {
             link,
@@ -121,7 +146,7 @@ impl Grbl {
             total: 0,
             acked: 0,
             last_status: None,
-            wco: (0.0, 0.0, 0.0),
+            wco: Position::default(),
             dialect: Dialect::Grbl,
             custom: CustomGcode::default(),
             held: false,
@@ -191,7 +216,7 @@ impl Grbl {
         if !self.has_realtime_status() {
             let lines = self.console("M114", timeout)?;
             let pos = lines.iter().find_map(|l| parse_m114(l)).ok_or(GrblError::Timeout("position"))?;
-            let status = Status { state: if self.held { "Hold".into() } else { "Idle".into() }, mpos: None, wpos: Some((pos.0, pos.1, 0.0)), wco: None };
+            let status = Status { state: if self.held { "Hold".into() } else { "Idle".into() }, mpos: None, wpos: Some(pos), wco: None };
             self.last_status = Some(status.clone());
             return Ok(status);
         }
@@ -217,10 +242,26 @@ impl Grbl {
         if self.has_realtime_status() { self.realtime(STATUS_QUERY) } else { Ok(()) }
     }
 
+    /// Work position in machine coordinates, including Z and the fourth (A) axis when reported.
+    pub fn work_position_axes(&self) -> Option<Position> {
+        let s = self.last_status.as_ref()?;
+        let wco = self.wco;
+        s.wpos.or_else(|| {
+            s.mpos.map(|m| Position {
+                x: m.x - wco.x,
+                y: m.y - wco.y,
+                z: m.z - wco.z,
+                a: match (m.a, wco.a) {
+                    (Some(a), Some(o)) => Some(a - o),
+                    (a, _) => a,
+                },
+            })
+        })
+    }
+
     /// Work position (x, y) from the last status report.
     pub fn work_position(&self) -> Option<(f64, f64)> {
-        let s = self.last_status.as_ref()?;
-        s.wpos.map(|(x, y, _)| (x, y)).or_else(|| s.mpos.map(|(x, y, _)| (x - self.wco.0, y - self.wco.1)))
+        self.work_position_axes().map(|p| (p.x, p.y))
     }
 
     /// Sends one command line and waits for `ok` (only when no job is streaming).
@@ -497,9 +538,9 @@ impl Grbl {
     }
 }
 
-/// Parses Marlin's `M114` reply, e.g. `X:10.00 Y:20.00 Z:0.00 E:0.00 Count X:...`.
-fn parse_m114(line: &str) -> Option<(f64, f64)> {
+/// Parses Marlin's `M114` reply, e.g. `X:10.00 Y:20.00 Z:0.00 A:0.00 Count X:...`.
+fn parse_m114(line: &str) -> Option<Position> {
     let head = line.split("Count").next()?;
     let field = |name: &str| head.split_whitespace().find_map(|t| t.strip_prefix(name)).and_then(|v| v.parse::<f64>().ok());
-    Some((field("X:")?, field("Y:")?))
+    Some(Position { x: field("X:")?, y: field("Y:")?, z: field("Z:").unwrap_or(0.0), a: field("A:") })
 }

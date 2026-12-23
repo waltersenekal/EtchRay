@@ -1,15 +1,25 @@
 //! Parsing GRBL's responses.
 
+/// A reported position. X, Y and Z are always present (0 when not reported); `a` is the fourth
+/// axis when the controller reports one, for a rotary wired to A.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub a: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
     /// "Idle", "Run", "Hold:0", "Jog", "Alarm", "Door:0", "Home", ...
     pub state: String,
     /// Machine position, if reported.
-    pub mpos: Option<(f64, f64, f64)>,
+    pub mpos: Option<Position>,
     /// Work position, if reported.
-    pub wpos: Option<(f64, f64, f64)>,
+    pub wpos: Option<Position>,
     /// Work coordinate offset, if reported.
-    pub wco: Option<(f64, f64, f64)>,
+    pub wco: Option<Position>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,12 +34,13 @@ pub enum Response {
     Other(String),
 }
 
-fn xyz(s: &str) -> Option<(f64, f64, f64)> {
+fn xyz(s: &str) -> Option<Position> {
     let mut it = s.split(',').map(|v| v.trim().parse::<f64>());
     let x = it.next()?.ok()?;
     let y = it.next()?.ok()?;
     let z = it.next().and_then(Result::ok).unwrap_or(0.0);
-    Some((x, y, z))
+    let a = it.next().and_then(Result::ok);
+    Some(Position { x, y, z, a })
 }
 
 pub fn parse_line(line: &str) -> Response {
@@ -116,5 +127,19 @@ pub fn error_text(code: u32) -> &'static str {
         37 => "the tool length offset can only apply to its own axis",
         38 => "the tool number is too high",
         _ => "the controller reported an error",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_parses_xyz_and_fourth_axis() {
+        let Response::Status(s) = parse_line("<Run|MPos:1.5,2.5,3.5,4.5|WCO:0,0,0,0>") else { panic!() };
+        assert_eq!(s.mpos, Some(Position { x: 1.5, y: 2.5, z: 3.5, a: Some(4.5) }));
+        assert_eq!(s.wco, Some(Position { x: 0.0, y: 0.0, z: 0.0, a: Some(0.0) }));
+        let Response::Status(s) = parse_line("<Idle|WPos:10,20,30>") else { panic!() };
+        assert_eq!(s.wpos, Some(Position { x: 10.0, y: 20.0, z: 30.0, a: None }));
     }
 }

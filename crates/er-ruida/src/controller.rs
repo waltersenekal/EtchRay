@@ -73,6 +73,18 @@ impl Controller {
         Ok(controller)
     }
 
+    /// Probes an Ethernet controller with a short timeout and no retries, returning its card ID
+    /// and the work area it reports. Used by network discovery so absent addresses fail quickly.
+    pub fn probe(ip: Ipv4Addr, model: RuidaModel, timeout: Duration) -> Result<(i64, Option<(f64, f64)>)> {
+        let mut link = UdpLink::connect(ip, model.magic())?;
+        link.set_timeout(timeout);
+        link.set_retries(0);
+        let controller = Self { link: Box::new(link) };
+        let id = controller.card_id()?;
+        let bed = controller.bed_size().ok().filter(|(w, h)| *w > 0.0 && *h > 0.0);
+        Ok((id, bed))
+    }
+
     pub fn card_id(&self) -> Result<i64> {
         self.link.read_param(mem::CARD_ID)
     }
