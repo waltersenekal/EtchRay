@@ -153,7 +153,7 @@ pub fn encode(toolpath: &Toolpath, cfg: &EncodeConfig) -> Result<Program, Encode
                 Move::Travel { .. } => {}
             }
         }
-        if max_power > 0.0 {
+        if max_power > 0.0 && !cfg.hardware_power {
             warnings.push(Warning::PowerIgnored {
                 block: bi,
                 pct: max_power,

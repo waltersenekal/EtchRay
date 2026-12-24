@@ -84,6 +84,16 @@ impl<T: Transport> LhySession<T> {
         }
     }
 
+    /// Envía la potencia PWM de hardware de la M3 Nano (`AT1 m n`, relleno de ceros).
+    /// Debe llamarse con la placa en reposo, antes de un trabajo.
+    pub fn set_pwm_power(&mut self, power_scale: f64, power_pct: f64) -> Result<(), SessionError> {
+        self.require_idle()?;
+        let ctl = JobControl::new();
+        self.last_confirmed = None;
+        let frame = crate::packet::at_pwm_frame(power_scale, power_pct);
+        self.send_frame(&frame, 0, &ctl)
+    }
+
     /// Comprueba que la placa no haya rechazado tarde el último paquete confirmado; si lo hizo,
     /// lo reenvía. Se usa antes de dar un trabajo por terminado o de esperar su fin.
     pub(super) fn resolve_late_crc(

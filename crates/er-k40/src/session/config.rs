@@ -34,6 +34,8 @@ pub struct SessionConfig {
     pub home_timeout: Duration,
     /// Margen (s) sobre el tiempo estimado de un salto antes de darlo por terminado.
     pub motion_margin_s: f64,
+    /// La placa tiene PWM de hardware (M3) y la potencia de cada capa se manda con `AT`.
+    pub hardware_power: bool,
 }
 
 impl Default for SessionConfig {
@@ -55,6 +57,7 @@ impl Default for SessionConfig {
             strict_finish: true,
             home_timeout: Duration::from_secs(60),
             motion_margin_s: 3.0,
+            hardware_power: false,
         }
     }
 }

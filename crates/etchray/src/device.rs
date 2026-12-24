@@ -69,7 +69,7 @@ pub enum DeviceCmd {
     ConnectGcode { port: String, baud: u32, dtr: bool, options: Box<GcodeOptions> },
     ConnectGcodeTcp { host: String, port: u16, options: Box<GcodeOptions> },
     ConnectGalvo(Box<GalvoSettings>),
-    ConnectK40 { bed: (f64, f64) },
+    ConnectK40 { bed: (f64, f64), settings: Box<er_k40::controller::Settings> },
     ConnectMoshi { bed: (f64, f64), settings: Box<er_moshi::Settings> },
     ConnectNewly { bed: (f64, f64), settings: Box<er_newly::Settings> },
     /// `changed`: the settings were changed while disconnected, so they replace the machine's.
@@ -590,10 +590,13 @@ impl Worker {
                     Err(e) => self.send(DeviceEvent::Disconnected(Some(format!("Could not connect to the galvo: {e}")))),
                 }
             }
-            DeviceCmd::ConnectK40 { bed } => {
+            DeviceCmd::ConnectK40 { bed, settings } => {
                 self.backend = None;
-                match er_k40::controller::Controller::connect(bed) {
-                    Ok(c) => self.connected(Backend::K40(Box::new(K40 { controller: c, job: false })), "K40 (Lihuiyu M2 Nano)".into(), Some(bed)),
+                match er_k40::controller::Controller::connect_with_settings(bed, (*settings).clone()) {
+                    Ok(c) => {
+                        let name = if c.settings().board == er_k40::speed::Board::M3 { "K40 (Lihuiyu M3 Nano)" } else { "K40 (Lihuiyu M2 Nano)" };
+                        self.connected(Backend::K40(Box::new(K40 { controller: c, job: false })), name.into(), Some(bed));
+                    }
                     Err(e) => self.send(DeviceEvent::Disconnected(Some(format!("Could not connect to the K40: {e}")))),
                 }
             }
@@ -893,6 +896,7 @@ fn k40_command(k: &mut K40, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui
                 .map(|l| er_k40::controller::Layer {
                     speed_mm_s: l.speed,
                     paths: l.paths.into_iter().map(|(points, power)| (points, power > 0.0)).collect(),
+                    power_pct: l.max_power.clamp(0.0, 100.0),
                 })
                 .collect();
             // K40 streaming blocks this worker until the board drains, so announce the start before.

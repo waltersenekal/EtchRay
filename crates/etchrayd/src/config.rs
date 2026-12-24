@@ -177,6 +177,15 @@ pub struct MachineConfig {
     /// NewlyDraw / Newly controller settings.
     #[serde(default)]
     pub newly: er_newly::Settings,
+    /// K40: board is the M3 Nano (for M3 speed codes and hardware PWM).
+    #[serde(default)]
+    pub k40_m3: bool,
+    /// K40 M3: send hardware-PWM AT commands before each layer.
+    #[serde(default)]
+    pub k40_pwm: bool,
+    /// K40 M3: PWM maximum laser power percentage.
+    #[serde(default = "default_k40_power_scale")]
+    pub k40_power_scale: f64,
     /// LaserPecker 2: use the Versatile Electric Roller.
     #[serde(default)]
     pub lp2_roller: bool,
@@ -190,6 +199,10 @@ pub struct MachineConfig {
 
 fn default_rapid_speed() -> f64 {
     100.0
+}
+
+fn default_k40_power_scale() -> f64 {
+    30.0
 }
 
 fn default_galvo_source() -> String {
@@ -235,6 +248,9 @@ impl Default for MachineConfig {
             moshi_flip_y: false,
             moshi_swap_xy: false,
             newly: er_newly::Settings::default(),
+            k40_m3: false,
+            k40_pwm: false,
+            k40_power_scale: default_k40_power_scale(),
             lp2_roller: false,
             origin: er_job::OriginCorner::default(),
             rapid_speed: default_rapid_speed(),
@@ -299,7 +315,7 @@ impl DriverKind {
             DriverKind::Grbl => "GRBL (serial)",
             DriverKind::Ruida => "Ruida (Ethernet)",
             DriverKind::Galvo => "Galvo (BJJCZ, USB)",
-            DriverKind::K40 => "K40 / Lihuiyu M2 Nano (USB)",
+            DriverKind::K40 => "K40 / Lihuiyu M2/M3 Nano (USB)",
             DriverKind::Moshi => "Moshiboard MS10105 (USB)",
             DriverKind::Newly => "NewlyDraw / Newly (USB)",
             DriverKind::Lp2 => "LaserPecker 2 (USB)",
@@ -448,6 +464,12 @@ pub fn validate_machine(machine: &mut MachineConfig) -> Result<(), String> {
         DriverKind::K40 => {
             // K40 uses its USB CH341 board; the bed size is validated above.
             machine.origin = er_job::OriginCorner::TopLeft;
+            if machine.k40_pwm && !machine.k40_m3 {
+                return Err(format!("K40 machine {:?} enables hardware PWM without the M3 Nano board", machine.id));
+            }
+            if !(machine.k40_power_scale.is_finite() && (0.0..=100.0).contains(&machine.k40_power_scale)) {
+                return Err(format!("K40 machine {:?} has an invalid PWM power scale (use 0..100 %)", machine.id));
+            }
         }
         DriverKind::Moshi => {
             // Moshiboard also uses a CH341 USB board with a top-left origin.
@@ -696,6 +718,17 @@ bed = [600.0, 400.0]
         config.machines[1].serial_port = "/dev/ttyUSB0".into();
         config.machines.push(second);
         validate(&mut config).expect("USB controllers do not share the IP field");
+    }
+
+    #[test]
+    fn k40_pwm_needs_the_m3_board_and_valid_scale() {
+        let mut machine = MachineConfig { id: "k40".into(), name: "K40".into(), driver: DriverKind::K40, k40_pwm: true, ..MachineConfig::default() };
+        let err = validate_machine(&mut machine).expect_err("M2 has no hardware PWM");
+        assert!(err.contains("M3"), "{err}");
+        machine.k40_m3 = true;
+        validate_machine(&mut machine).unwrap();
+        machine.k40_power_scale = 101.0;
+        assert!(validate_machine(&mut machine).is_err());
     }
 
     #[test]

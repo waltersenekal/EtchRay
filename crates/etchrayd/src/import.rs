@@ -79,6 +79,12 @@ struct DeviceSettings {
     #[serde(default)]
     newly: Option<er_newly::Settings>,
     #[serde(default)]
+    k40_m3: bool,
+    #[serde(default)]
+    k40_pwm: bool,
+    #[serde(default)]
+    k40_power_scale: Option<f64>,
+    #[serde(default)]
     lp2: Option<Lp2In>,
 }
 
@@ -237,6 +243,11 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
                 }
                 DriverKind::K40 => {
                     draft.origin = OriginCorner::TopLeft;
+                    draft.k40_m3 = settings.k40_m3;
+                    draft.k40_pwm = settings.k40_m3 && settings.k40_pwm;
+                    if let Some(scale) = settings.k40_power_scale.filter(|v| v.is_finite() && *v > 0.0 && *v <= 100.0) {
+                        draft.k40_power_scale = scale;
+                    }
                 }
                 DriverKind::Moshi => {
                     draft.origin = OriginCorner::TopLeft;
@@ -364,6 +375,17 @@ mod tests {
         assert_eq!(device.draft.driver, DriverKind::K40);
         assert_eq!(device.draft.bed, [300.0, 200.0]);
         assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+    }
+
+    #[test]
+    fn a_k40_m3_device_keeps_its_pwm_settings() {
+        let file = r#"{"devices":[{"name":"M3","settings":{"controller":"K40","bed":[300.0,200.0],"k40_m3":true,"k40_pwm":true,"k40_power_scale":40.0}}]}"#;
+        let device = &parse(file, &[]).expect("parses")[0];
+        assert!(device.supported);
+        assert_eq!(device.draft.driver, DriverKind::K40);
+        assert!(device.draft.k40_m3);
+        assert!(device.draft.k40_pwm);
+        assert_eq!(device.draft.k40_power_scale, 40.0);
     }
 
     #[test]
