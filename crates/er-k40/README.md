@@ -1,6 +1,6 @@
 # er-k40
 
-Driver for **K40 / Lihuiyu M2 Nano** CO₂ laser controllers using the LHYMICRO-GL
+Driver for **K40 / Lihuiyu M2 / M3 Nano** CO₂ laser controllers using the LHYMICRO-GL
 protocol over the CH341 USB bridge (`1a86:5512`).
 
 The protocol and encoder are adapted from:
@@ -36,3 +36,13 @@ Changes for EtchRay:
 - The upstream project calls its hardware support experimental; treat the first
   run on a new board as a bench test (low power, scrap material, hand on the
   switch).
+
+
+## M3 Nano hardware PWM
+
+The controller accepts board `M3` (speed-code selection differs from M2) and an optional
+`pwm_enabled` / `power_scale` setting. With hardware PWM on, `run_job` sends each layer as its own
+program and precedes it with MeerK40t's zero-padded `AT1 m n` frame for the layer's power, scaled
+by the max-power percentage (default 30 %). The encoder suppresses its "power ignored" warning
+when hardware power is active. M3 PWM is covered by packet/emulator tests but has not been tried
+on a real M3 Nano.

@@ -8,6 +8,39 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.4] — 2026-12-24
+
+### Added
+
+- **Moshiboard MS10105 support:** older CO₂ lasers with a Moshiboard MS10105 V4.XX controller are
+  supported through the CH341 USB board (`crates/er-moshi`). Desktop and farm support connecting,
+  homing, jogging, laser-off framing and streamed jobs, with flip/swap orientation settings and
+  speeds up to 256 mm/s. Moshi programs are built with the protocol ported from MeerK40t (MIT,
+  credited in `NOTICE`); layer power is ignored because power is set on the machine's knob.
+  Pause/resume is not supported yet, and the driver needs hardware validation.
+- **NewlyDraw / Newly support:** controllers with USB ID `0471:0999` are supported through
+  `crates/er-newly`, porting MeerK40t's USB transfer (interrupt length/confirmation plus bulk
+  payload) and HPGL command builder (MIT, credited in `NOTICE`). Settings cover layer power under
+  a configurable maximum, optional PWM and PWM frequency, cut/move currents, travel speed and
+  flip/swap orientation. Desktop and farm support home, jog, laser-off framing, streamed jobs and
+  pause/resume/stop commands. Raster scanline output and live position/job-status reporting remain
+  unimplemented; hardware validation is needed.
+- **K40 M3 Nano board selection and hardware PWM:** the existing K40/Lihuiyu driver can be set to
+  the M3 Nano board (M3 speed codes) and optionally to send the M3 hardware-PWM `AT1 m n` command
+  before each layer, scaling layer power under a configurable maximum (default 30 %). This is
+  intended for M3 Nano firmware 2024.01.18g or newer; older M3 boards behave like an M2+ and
+  should leave PWM off. Desktop, farm and `.erdev` import expose the new options. Hardware
+  validation is needed, and setting the maximum too high can damage a tube.
+
+### Changed
+
+- **macOS release build:** Apple Silicon and Intel builds, universal app assembly, signing,
+  packaging and DMG creation now run in one `macos-15` job instead of three separate macOS runner
+  jobs. The job cross-compiles `x86_64-apple-darwin` on the Apple Silicon runner and keeps the
+  same universal zip and DMG artifact names. This reduces exposure to GitHub's hosted macOS
+  runner capacity queues; the first run of the cross-compiled job needs to be checked in Actions.
+- README, release documentation and the user manual cover the new controllers and M3 PWM.
+
 ## [0.3.3] — 2026-12-24
 
 ### Added

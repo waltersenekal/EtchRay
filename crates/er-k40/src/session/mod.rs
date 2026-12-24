@@ -143,6 +143,7 @@ impl<T: Transport> LhySession<T> {
             max_speed_mm_s: self.cfg.max_speed_mm_s,
             constant_speed: self.cfg.constant_speed,
             fix_speeds: self.cfg.fix_speeds,
+            hardware_power: self.cfg.hardware_power,
             ..EncodeConfig::default()
         })
     }

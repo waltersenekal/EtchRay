@@ -55,7 +55,7 @@ export interface Settings {
 export interface MachineConfig {
   id: string;
   name: string;
-  driver: "grbl" | "ruida" | "galvo" | "k40" | "lp2";
+  driver: "grbl" | "ruida" | "galvo" | "k40" | "moshi" | "newly" | "lp2";
   bed: [number, number];
   max_queue: number;
   start_authority: "any" | "local" | "button";
@@ -86,6 +86,24 @@ export interface MachineConfig {
   galvo_flip_x: boolean;
   galvo_flip_y: boolean;
   galvo_swap_xy: boolean;
+  moshi_flip_x: boolean;
+  moshi_flip_y: boolean;
+  moshi_swap_xy: boolean;
+  k40_m3: boolean;
+  k40_pwm: boolean;
+  k40_power_scale: number;
+  newly: {
+    max_power: number;
+    max_pulse_power: number;
+    pwm_enabled: boolean;
+    pwm_frequency: number;
+    cut_dc: number;
+    move_dc: number;
+    moving_speed: number;
+    flip_x: boolean;
+    flip_y: boolean;
+    swap_xy: boolean;
+  };
   lp2_roller: boolean;
   origin: "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight";
   rapid_speed: number;

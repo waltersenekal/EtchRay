@@ -75,7 +75,27 @@ struct DeviceSettings {
     #[serde(default)]
     galvo: Option<GalvoIn>,
     #[serde(default)]
+    moshi: Option<MoshiIn>,
+    #[serde(default)]
+    newly: Option<er_newly::Settings>,
+    #[serde(default)]
+    k40_m3: bool,
+    #[serde(default)]
+    k40_pwm: bool,
+    #[serde(default)]
+    k40_power_scale: Option<f64>,
+    #[serde(default)]
     lp2: Option<Lp2In>,
+}
+
+#[derive(Deserialize, Default)]
+struct MoshiIn {
+    #[serde(default)]
+    flip_x: bool,
+    #[serde(default)]
+    flip_y: bool,
+    #[serde(default)]
+    swap_xy: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -117,19 +137,22 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
             "Grbl" => (DriverKind::Grbl, true, None),
             "Galvo" => (DriverKind::Galvo, true, None),
             "K40" => (DriverKind::K40, true, None),
+            "Moshi" => (DriverKind::Moshi, true, None),
+            "Newly" => (DriverKind::Newly, true, None),
             "Lp2" => (DriverKind::Lp2, true, None),
             other => (DriverKind::Grbl, false, Some(format!("the farm has no {} driver yet", if other.is_empty() { "unknown" } else { other }))),
         };
 
-        let mut bed = settings.bed.unwrap_or([600.0, 400.0]);
+        let fallback_bed = if driver == DriverKind::Newly { [310.0, 220.0] } else { [600.0, 400.0] };
+        let mut bed = settings.bed.unwrap_or(fallback_bed);
         if !(bed[0] > 0.0 && bed[1] > 0.0) {
-            bed = [600.0, 400.0];
-            notes.push("the file has no work area; 600×400 mm was assumed".into());
+            bed = fallback_bed;
+            notes.push(format!("the file has no work area; {}×{} mm was assumed", fallback_bed[0], fallback_bed[1]));
         }
         let origin = settings.origin.unwrap_or(match driver {
             DriverKind::Ruida => OriginCorner::TopRight,
             DriverKind::Grbl => OriginCorner::BottomLeft,
-            DriverKind::Galvo | DriverKind::K40 | DriverKind::Lp2 => OriginCorner::TopLeft,
+            DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi | DriverKind::Newly | DriverKind::Lp2 => OriginCorner::TopLeft,
         });
         let rapid_speed = settings.rapid_speed.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(100.0);
 
@@ -220,6 +243,25 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
                 }
                 DriverKind::K40 => {
                     draft.origin = OriginCorner::TopLeft;
+                    draft.k40_m3 = settings.k40_m3;
+                    draft.k40_pwm = settings.k40_m3 && settings.k40_pwm;
+                    if let Some(scale) = settings.k40_power_scale.filter(|v| v.is_finite() && *v > 0.0 && *v <= 100.0) {
+                        draft.k40_power_scale = scale;
+                    }
+                }
+                DriverKind::Moshi => {
+                    draft.origin = OriginCorner::TopLeft;
+                    if let Some(moshi) = &settings.moshi {
+                        draft.moshi_flip_x = moshi.flip_x;
+                        draft.moshi_flip_y = moshi.flip_y;
+                        draft.moshi_swap_xy = moshi.swap_xy;
+                    }
+                }
+                DriverKind::Newly => {
+                    draft.origin = OriginCorner::TopLeft;
+                    if let Some(newly) = &settings.newly {
+                        draft.newly = newly.clone();
+                    }
                 }
                 DriverKind::Lp2 => {
                     draft.serial_port = settings.serial_port.trim().to_string();
@@ -333,6 +375,44 @@ mod tests {
         assert_eq!(device.draft.driver, DriverKind::K40);
         assert_eq!(device.draft.bed, [300.0, 200.0]);
         assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+    }
+
+    #[test]
+    fn a_k40_m3_device_keeps_its_pwm_settings() {
+        let file = r#"{"devices":[{"name":"M3","settings":{"controller":"K40","bed":[300.0,200.0],"k40_m3":true,"k40_pwm":true,"k40_power_scale":40.0}}]}"#;
+        let device = &parse(file, &[]).expect("parses")[0];
+        assert!(device.supported);
+        assert_eq!(device.draft.driver, DriverKind::K40);
+        assert!(device.draft.k40_m3);
+        assert!(device.draft.k40_pwm);
+        assert_eq!(device.draft.k40_power_scale, 40.0);
+    }
+
+    #[test]
+    fn a_newly_device_keeps_its_bed_and_settings() {
+        let file = r#"{"devices":[{"name":"Newly","settings":{"controller":"Newly","bed":[500.0,300.0],"origin":"BottomRight","newly":{"max_power":35.0,"pwm_enabled":true,"pwm_frequency":20,"flip_x":true}}}]}"#;
+        let device = &parse(file, &[]).expect("parses")[0];
+        assert!(device.supported);
+        assert_eq!(device.draft.driver, DriverKind::Newly);
+        assert_eq!(device.draft.bed, [500.0, 300.0]);
+        assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+        assert_eq!(device.draft.newly.max_power, 35.0);
+        assert!(device.draft.newly.pwm_enabled);
+        assert_eq!(device.draft.newly.pwm_frequency, 20);
+        assert!(device.draft.newly.flip_x);
+    }
+
+    #[test]
+    fn a_moshi_device_keeps_its_bed_orientation_and_offsets() {
+        let file = r#"{"devices":[{"name":"Moshi","settings":{"controller":"Moshi","bed":[330.0,210.0],"origin":"BottomRight","moshi":{"flip_x":true,"flip_y":false,"swap_xy":true}}}]}"#;
+        let device = &parse(file, &[]).expect("parses")[0];
+        assert!(device.supported);
+        assert_eq!(device.draft.driver, DriverKind::Moshi);
+        assert_eq!(device.draft.bed, [330.0, 210.0]);
+        assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+        assert!(device.draft.moshi_flip_x);
+        assert!(!device.draft.moshi_flip_y);
+        assert!(device.draft.moshi_swap_xy);
     }
 
     #[test]

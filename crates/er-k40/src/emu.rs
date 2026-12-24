@@ -151,6 +151,10 @@ pub struct EmuBoard {
     pub garbage_bytes: usize,
     /// Códigos de velocidad que no se entendieron.
     pub bad_speed_codes: usize,
+    /// Comandos AT de potencia PWM (M3) aceptados.
+    pub pwm_commands: usize,
+    /// Último valor PWM (m*254+n) recibido.
+    pub pwm_value: Option<u16>,
     /// Cargas aceptadas, en orden.
     pub packets: Vec<[u8; PAYLOAD_LEN]>,
     /// Estado del riel según el último `S1P`/`S2P`.
@@ -178,6 +182,8 @@ impl EmuBoard {
             received: 0,
             polls: 0,
             accepted: 0,
+            pwm_commands: 0,
+            pwm_value: None,
             rejected: 0,
             overruns: 0,
             pause_toggles: 0,
@@ -424,6 +430,7 @@ impl EmuBoard {
         let tail_is_pad = |from: usize| payload[from..].iter().all(|&b| b == b'F');
         let realtime_pause = payload.starts_with(b"PN") && tail_is_pad(2);
         let realtime_abort = payload[0] == b'I' && tail_is_pad(1);
+        let at_pwm = payload.starts_with(b"AT1") && payload[5..].iter().all(|&b| b == 0);
         if !realtime_pause && !realtime_abort && self.queue.len() >= self.cfg.buffer_packets {
             // En la placa real la escritura se detendría; aquí se cuenta y se descarta.
             self.overruns += 1;
@@ -446,6 +453,11 @@ impl EmuBoard {
         if realtime_abort {
             self.aborts += 1;
             self.abort();
+            return;
+        }
+        if at_pwm {
+            self.pwm_commands += 1;
+            self.pwm_value = Some(u16::from(payload[3]) * 254 + u16::from(payload[4]));
             return;
         }
         self.activity = true;

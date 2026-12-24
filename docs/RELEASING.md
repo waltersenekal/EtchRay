@@ -4,15 +4,17 @@ EtchRay uses GitHub Actions to build and publish official binaries for Windows, 
 The repository is public, so the standard GitHub-hosted runners are **free and unlimited** for
 this project. No self-hosted machine is needed.
 
-macOS builds run on GitHub's macOS runners: Apple Silicon and Intel jobs build natively, then a
-universal job merges the two binaries with `lipo`, builds and ad-hoc signs `EtchRay.app`, checks
-the minimum macOS version (`scripts/check-macos-minos.sh`), smoke-tests `--version`, packages the
-zip and builds the DMG with `hdiutil`.
+macOS builds run in a single GitHub-hosted `macos-15` job: it cross-compiles both
+`aarch64-apple-darwin` and `x86_64-apple-darwin`, merges them with `lipo`, builds and ad-hoc signs
+`EtchRay.app`, checks the minimum macOS version (`scripts/check-macos-minos.sh`), smoke-tests
+`--version`, packages the zip and builds the DMG with `hdiutil`. Keeping this to one job avoids
+the extra GitHub-hosted macOS runner acquisitions that made releases vulnerable to runner
+capacity queues.
 
 ## The branching model
 
 ```
-your branch  ──►  release/V0_3_3  ──►  main  ──►  tag + build + release
+your branch  ──►  release/V0_3_4  ──►  main  ──►  tag + build + release
                (work accumulates)     (the release)      (automatic)
 ```
 
@@ -35,7 +37,7 @@ release pull request.
 
 ### Pull requests into a release branch
 
-**No automation.** A pull request into `release/V0_3_3` only adds commits to that branch; nothing
+**No automation.** A pull request into `release/V0_3_4` only adds commits to that branch; nothing
 builds, tests or publishes. Review it and run the checks yourself before merging:
 
 ```bash
@@ -85,8 +87,8 @@ The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cove
 always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
 (<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
 
-**The branch name should match the bump.** A `patch` bump on `release/V0_3_3` publishes
-`0.3.3`; a `minor` bump would publish `0.4.0` under the `0.3.3` name, so rename the branch or use
+**The branch name should match the bump.** A `patch` bump on `release/V0_3_4` publishes
+`0.3.4`; a `minor` bump would publish `0.4.0` under the `0.3.4` name, so rename the branch or use
 the matching bump.
 
 ## After the release

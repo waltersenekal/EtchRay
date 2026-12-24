@@ -97,6 +97,8 @@ pub struct EncodeConfig {
     /// Usar la pendiente medida por MeerK40t en vez de la del software chino.
     pub fix_speeds: bool,
     pub d_ratio: Option<f64>,
+    /// La potencia se controla por PWM de hardware (M3): no avisar de que se ignora.
+    pub hardware_power: bool,
 }
 
 impl Default for EncodeConfig {
@@ -113,6 +115,7 @@ impl Default for EncodeConfig {
             constant_speed: false,
             fix_speeds: false,
             d_ratio: None,
+            hardware_power: false,
         }
     }
 }

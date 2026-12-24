@@ -160,3 +160,52 @@ fn dist_point_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     };
     ((p.0 - (a.0 + t * abx)).powi(2) + (p.1 - (a.1 + t * aby)).powi(2)).sqrt()
 }
+
+
+#[test]
+fn m3_hardware_pwm_command_and_job_work_in_the_emulator() {
+    let (t, b) = emulator(EmuConfig::default());
+    let mut cfg = fast_cfg();
+    cfg.board = crate::speed::Board::M3;
+    cfg.hardware_power = true;
+    let mut s = LhySession::new(t, cfg);
+    s.assume_at_home();
+    s.set_pwm_power(30.0, 100.0).unwrap();
+    {
+        let e = board(&b);
+        assert_eq!(e.pwm_commands, 1);
+        assert_eq!(e.pwm_value, Some(300));
+        assert!(!e.laser_on());
+    }
+    let program = s.encode(&square(10.0, 150.0, 20.0, 1200.0)).unwrap();
+    assert!(
+        !program.warnings.iter().any(|w| matches!(w, Warning::PowerIgnored { .. })),
+        "hardware PWM controls power, so the ignored-power warning is suppressed"
+    );
+    let report = s.send_job(&program, &mut no_progress()).unwrap();
+    assert!(report.finish_confirmed);
+    let mut e = board(&b);
+    e.run_to_idle();
+    assert_eq!(e.pwm_commands, 1);
+    assert_eq!(e.pwm_value, Some(300));
+    assert_eq!(e.rejected, 0);
+    assert_eq!(e.overruns, 0);
+    let (lo, hi) = e.burn_bbox_mm().unwrap();
+    assert!((lo.0 - 10.0).abs() < 0.1 && (hi.0 - 30.0).abs() < 0.1, "{lo:?} {hi:?}");
+    assert!((lo.1 - 30.0).abs() < 0.1 && (hi.1 - 50.0).abs() < 0.1, "{lo:?} {hi:?}");
+}
+
+#[test]
+fn m3_pwm_power_scales_before_and_after_half_power() {
+    let (t, b) = emulator(EmuConfig::default());
+    let mut cfg = fast_cfg();
+    cfg.board = crate::speed::Board::M3;
+    cfg.hardware_power = true;
+    let mut s = LhySession::new(t, cfg);
+    s.assume_at_home();
+    s.set_pwm_power(30.0, 50.0).unwrap();
+    s.set_pwm_power(30.0, 20.0).unwrap();
+    let e = board(&b);
+    assert_eq!(e.pwm_commands, 2);
+    assert_eq!(e.pwm_value, Some(60));
+}

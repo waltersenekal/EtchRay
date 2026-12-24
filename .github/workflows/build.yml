@@ -139,25 +139,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  macos:
-    name: macOS ${{ matrix.label }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Apple Silicon (arm64)
-            os: macos-15
-            target: aarch64-apple-darwin
-            artifact: macos-bin-arm
-          - label: Intel (x86_64)
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            artifact: macos-bin-intel
+  macos-universal:
+    name: macOS universal app and DMG
+    runs-on: macos-15
     env:
       CARGO_TERM_COLOR: always
       ETCHRAY_BUILD_BRANCH: ${{ inputs.branch }}
       SOURCE_BRANCH: ${{ inputs.branch }}
+      VERSION: ${{ inputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - name: Check out source
@@ -180,10 +169,14 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Add macOS Rust targets
+        shell: bash
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.artifact }}
+          shared-key: macos-universal
 
       - name: Verify version
         shell: bash
@@ -194,64 +187,20 @@ jobs:
             exit 1
           fi
 
-      - name: Build EtchRay
+      - name: Build arm64 and Intel binaries
         shell: bash
         run: |
-          cargo build --release -p etchray --locked --target "${{ matrix.target }}"
-          BIN="target/${{ matrix.target }}/release/etchray"
-          file "$BIN"
-          "$BIN" --version
-
-      - name: Upload macOS binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: target/${{ matrix.target }}/release/etchray
-          if-no-files-found: error
-          retention-days: 7
-
-  macos-universal:
-    name: macOS universal app and DMG
-    needs: macos
-    runs-on: macos-15
-    env:
-      CARGO_TERM_COLOR: always
-      ETCHRAY_BUILD_BRANCH: ${{ inputs.branch }}
-      SOURCE_BRANCH: ${{ inputs.branch }}
-      VERSION: ${{ inputs.version }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-          fetch-depth: 1
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Download Apple Silicon binary
-        uses: actions/download-artifact@v4
-        with:
-          name: macos-bin-arm
-          path: artifacts/arm
-
-      - name: Download Intel binary
-        uses: actions/download-artifact@v4
-        with:
-          name: macos-bin-intel
-          path: artifacts/intel
+          cargo build --release -p etchray --locked --target aarch64-apple-darwin
+          cargo build --release -p etchray --locked --target x86_64-apple-darwin
+          file target/aarch64-apple-darwin/release/etchray target/x86_64-apple-darwin/release/etchray
 
       - name: Create universal binary
         shell: bash
         run: |
           mkdir -p target/release
-          chmod +x artifacts/arm/etchray artifacts/intel/etchray
-          file artifacts/arm/etchray artifacts/intel/etchray
           lipo -create \
-            artifacts/arm/etchray \
-            artifacts/intel/etchray \
+            target/aarch64-apple-darwin/release/etchray \
+            target/x86_64-apple-darwin/release/etchray \
             -output target/release/etchray-universal
           lipo -info target/release/etchray-universal
           lipo -archs target/release/etchray-universal | grep -q arm64

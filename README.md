@@ -135,7 +135,9 @@ import summary closes properly and the serial port picker stays open while typin
 | **Marlin** (laser feature) | USB serial | 3D-printer-based lasers | ⚠️ Untested on hardware |
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
-| **K40 / Lihuiyu M2 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
+| **K40 / Lihuiyu M2 / M3 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
+| **Moshiboard MS10105** | USB (CH341) | Older CO₂ lasers | ⚠️ Needs hardware validation |
+| **NewlyDraw / Newly** (`0471:0999`) | USB (interrupt + bulk) | Older CO₂ lasers running NewlyDraw | ⚠️ Needs hardware validation |
 | **BJJCZ / LMC galvo** (EZCad2 and BSL / DBK2JP boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware by EtchRay · BSL CO2/fiber verified by CtrlBSL author |
 | **LaserPecker 2** (its own USB protocol) | USB serial (CH340) | LaserPecker LP2 | ✅ Tested on hardware · Roller/Trolley still need work|
 
@@ -466,14 +468,39 @@ The LP2 doesn't speak G-code, so it has its own controller type instead of a dev
 </details>
 
 <details>
-<summary><b>K40 / Lihuiyu M2 Nano (LHYMICRO-GL)</b></summary>
+<summary><b>K40 / Lihuiyu M2 / M3 Nano (LHYMICRO-GL)</b></summary>
 
 1. On Windows, bind the K40's CH341 USB board (`1a86:5512`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close K40 Whisperer, MeerK40t and LaserDRW first: only one program can hold the board. On Linux, add a udev rule for `1a86:5512` or run as root.
-2. Choose **K40 / Lihuiyu M2 Nano**, set its work area (usually about 300 × 200 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
-3. **Power is set on the machine's knob.** The stock M2 Nano has no software power control; layer power above 0 fires the laser and 0 keeps it off. Speed works up to 140 mm/s.
-4. Set each layer's speed, then **Frame** traces the outline with the laser off, as on the other gantry controllers.
+2. Choose **K40 / Lihuiyu M2/M3 Nano**, set its work area (usually about 300 × 200 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
+3. **M2 Nano power is set on the machine's knob.** The stock M2 Nano has no software power control; layer power above 0 fires the laser and 0 keeps it off. Speed works up to 140 mm/s.
+4. **M3 Nano (purple board) hardware PWM:** tick **M3 Nano** under the controller settings; for firmware 2024.01.18g or newer also tick **Hardware PWM** and set the max power percentage (default 30 %). EtchRay sends the M3 `AT1 m n` power command before each layer, scaling layer power under that maximum. Leave PWM off for older M3 revisions (they behave like an M2+); this path still needs hardware validation, and setting the maximum too high can damage a tube.
+5. Set each layer's speed, then **Frame** traces the outline with the laser off, as on the other gantry controllers.
 
 K40/Lihuiyu support uses the open-source [Tlaku](https://github.com/jahziel1/tlaku) Lihuiyu driver (MIT) and MeerK40t protocol work; see `crates/er-k40` and `NOTICE`. It is tested against the simulated board and needs hardware validation — please report how it goes.
+
+</details>
+
+<details>
+<summary><b>Moshiboard MS10105</b></summary>
+
+1. On Windows, bind the Moshiboard's CH341 USB board (`1a86:5512`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close LaserDRW, CorelLaser and MeerK40t first: only one program can hold the board. On Linux, add a udev rule for `1a86:5512` or run as root.
+2. Choose **Moshiboard (MS10105)**, set its work area (commonly about 330 × 210 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
+3. **Power is set on the machine's knob.** Moshiboards have no software power control; layer power above 0 fires the laser and 0 keeps it off. Each layer is sent as its own program with its speed, up to 256 mm/s. `Flip X`, `Flip Y` and `Swap X/Y` are available under the controller settings if the axes are mirrored or rotated.
+4. Set each layer's speed, then **Frame** traces the outline with the laser off.
+
+Moshi support ports the protocol and program builder from [MeerK40t](https://github.com/meerk40t/meerk40t) (MIT); see `crates/er-moshi` and `NOTICE`. Pause/resume is not supported by the protocol yet. It is tested against a simulated board and needs hardware validation — please report how it goes.
+
+</details>
+
+<details>
+<summary><b>NewlyDraw / Newly (0471:0999)</b></summary>
+
+1. On Windows, bind the Newly controller's USB device (`0471:0999`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close NewlyDraw and MeerK40t first: only one program can hold the device. On Linux, add a udev rule for `0471:0999` or run as root.
+2. Choose **NewlyDraw / Newly**, set the work area (commonly about 310 × 220 mm, but machines vary), and connect. The board reports no live position or job status, so click **Home** (or keep **Home when connecting** ticked) before moving; EtchRay tracks the last commanded position and reports a job finished once the transfer is accepted.
+3. **Power:** layer power scales under **Max power** (default 20 %, a conservative starting point; raise it for your tube). **PWM** (PL, kHz) and cut/move currents are optional and under the controller settings. `Flip X`, `Flip Y` and `Swap X/Y` are available if the axes are mirrored or rotated.
+4. Set each layer's speed (mm/s) and power, then **Frame** traces the outline with the laser off. Vector and Fill layers are sent as vectors; raster scanline output is not implemented yet. Pause/Resume/Stop send the protocol's `ZT`/`ZG`/`ZQ` commands.
+
+Newly support ports the protocol, USB transfer and command builder from [MeerK40t](https://github.com/meerk40t/meerk40t) (MIT; Newly protocol documentation by Betaeta and Lynxis); see `crates/er-newly` and `NOTICE`. It is tested against a simulated transport and needs hardware validation — please report how it goes.
 
 </details>
 
@@ -543,12 +570,12 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_3`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_4`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_3`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_4`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
 release-branch pull request beforehand, so no automation commits to `main`. macOS is built as a
@@ -571,7 +598,7 @@ settings it needs.
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
-- [ ] Hardware validation of the BSL / DBK2JP galvo driver and the K40 / Lihuiyu M2 Nano driver
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2/M3 Nano driver (including M3 hardware PWM), Moshiboard driver and Newly driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
@@ -591,10 +618,11 @@ EtchRay's controller support is built from publicly available documentation and 
 
 - [DnG-Crafts](https://github.com/DnG-Crafts) and the BurnCraft contributors, whose original codebase EtchRay is built on.
 
-- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida, galvo and Lihuiyu (K40) drivers were an invaluable protocol reference.
+- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida, galvo, Lihuiyu (K40), Moshiboard and Newly drivers were an invaluable protocol reference (portions are adapted under MIT; see `NOTICE`).
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
+- Betaeta and [Lynxis](https://github.com/lynxis/laserusb): Newly protocol documentation and measurements used by MeerK40t.
 - The EduTech Wiki's *Ruida* protocol page.
 - The [GRBL](https://github.com/gnea/grbl), [Marlin](https://marlinfw.org) and [Smoothieware](https://smoothieware.org) documentation.
 - The Rust libraries EtchRay is built on, including [egui](https://github.com/emilk/egui), [kurbo](https://github.com/linebender/kurbo), [geo](https://github.com/georust/geo), [usvg](https://github.com/linebender/resvg), [tiny-skia](https://github.com/linebender/tiny-skia), [image](https://github.com/image-rs/image), [serialport](https://github.com/serialport/serialport-rs), [rusb](https://github.com/a1ien/rusb) and [nokhwa](https://github.com/l1npengtul/nokhwa).
