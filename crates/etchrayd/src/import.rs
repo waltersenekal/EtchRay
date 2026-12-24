@@ -75,7 +75,19 @@ struct DeviceSettings {
     #[serde(default)]
     galvo: Option<GalvoIn>,
     #[serde(default)]
+    moshi: Option<MoshiIn>,
+    #[serde(default)]
     lp2: Option<Lp2In>,
+}
+
+#[derive(Deserialize, Default)]
+struct MoshiIn {
+    #[serde(default)]
+    flip_x: bool,
+    #[serde(default)]
+    flip_y: bool,
+    #[serde(default)]
+    swap_xy: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -117,6 +129,7 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
             "Grbl" => (DriverKind::Grbl, true, None),
             "Galvo" => (DriverKind::Galvo, true, None),
             "K40" => (DriverKind::K40, true, None),
+            "Moshi" => (DriverKind::Moshi, true, None),
             "Lp2" => (DriverKind::Lp2, true, None),
             other => (DriverKind::Grbl, false, Some(format!("the farm has no {} driver yet", if other.is_empty() { "unknown" } else { other }))),
         };
@@ -129,7 +142,7 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
         let origin = settings.origin.unwrap_or(match driver {
             DriverKind::Ruida => OriginCorner::TopRight,
             DriverKind::Grbl => OriginCorner::BottomLeft,
-            DriverKind::Galvo | DriverKind::K40 | DriverKind::Lp2 => OriginCorner::TopLeft,
+            DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi | DriverKind::Lp2 => OriginCorner::TopLeft,
         });
         let rapid_speed = settings.rapid_speed.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(100.0);
 
@@ -220,6 +233,14 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
                 }
                 DriverKind::K40 => {
                     draft.origin = OriginCorner::TopLeft;
+                }
+                DriverKind::Moshi => {
+                    draft.origin = OriginCorner::TopLeft;
+                    if let Some(moshi) = &settings.moshi {
+                        draft.moshi_flip_x = moshi.flip_x;
+                        draft.moshi_flip_y = moshi.flip_y;
+                        draft.moshi_swap_xy = moshi.swap_xy;
+                    }
                 }
                 DriverKind::Lp2 => {
                     draft.serial_port = settings.serial_port.trim().to_string();
@@ -333,6 +354,19 @@ mod tests {
         assert_eq!(device.draft.driver, DriverKind::K40);
         assert_eq!(device.draft.bed, [300.0, 200.0]);
         assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+    }
+
+    #[test]
+    fn a_moshi_device_keeps_its_bed_orientation_and_offsets() {
+        let file = r#"{"devices":[{"name":"Moshi","settings":{"controller":"Moshi","bed":[330.0,210.0],"origin":"BottomRight","moshi":{"flip_x":true,"flip_y":false,"swap_xy":true}}}]}"#;
+        let device = &parse(file, &[]).expect("parses")[0];
+        assert!(device.supported);
+        assert_eq!(device.draft.driver, DriverKind::Moshi);
+        assert_eq!(device.draft.bed, [330.0, 210.0]);
+        assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+        assert!(device.draft.moshi_flip_x);
+        assert!(!device.draft.moshi_flip_y);
+        assert!(device.draft.moshi_swap_xy);
     }
 
     #[test]

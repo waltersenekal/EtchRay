@@ -136,6 +136,7 @@ import summary closes properly and the serial port picker stays open while typin
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
 | **K40 / Lihuiyu M2 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
+| **Moshiboard MS10105** | USB (CH341) | Older CO₂ lasers | ⚠️ Needs hardware validation |
 | **BJJCZ / LMC galvo** (EZCad2 and BSL / DBK2JP boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware by EtchRay · BSL CO2/fiber verified by CtrlBSL author |
 | **LaserPecker 2** (its own USB protocol) | USB serial (CH340) | LaserPecker LP2 | ✅ Tested on hardware · Roller/Trolley still need work|
 
@@ -478,6 +479,18 @@ K40/Lihuiyu support uses the open-source [Tlaku](https://github.com/jahziel1/tla
 </details>
 
 <details>
+<summary><b>Moshiboard MS10105</b></summary>
+
+1. On Windows, bind the Moshiboard's CH341 USB board (`1a86:5512`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close LaserDRW, CorelLaser and MeerK40t first: only one program can hold the board. On Linux, add a udev rule for `1a86:5512` or run as root.
+2. Choose **Moshiboard (MS10105)**, set its work area (commonly about 330 × 210 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
+3. **Power is set on the machine's knob.** Moshiboards have no software power control; layer power above 0 fires the laser and 0 keeps it off. Each layer is sent as its own program with its speed, up to 256 mm/s. `Flip X`, `Flip Y` and `Swap X/Y` are available under the controller settings if the axes are mirrored or rotated.
+4. Set each layer's speed, then **Frame** traces the outline with the laser off.
+
+Moshi support ports the protocol and program builder from [MeerK40t](https://github.com/meerk40t/meerk40t) (MIT); see `crates/er-moshi` and `NOTICE`. Pause/resume is not supported by the protocol yet. It is tested against a simulated board and needs hardware validation — please report how it goes.
+
+</details>
+
+<details>
 <summary><b>Galvo (BJJCZ / EZCad2 and BSL / DBK2JP boards)</b></summary>
 
 1. On Windows, a **BJJCZ / EZCad2** board needs its EZCad driver replaced with **WinUSB** using [Zadig](https://zadig.akeo.ie/); EZCad won't be able to use the board until you switch the driver back. A **BSL / SeaCAD DBK2JP** board uses its stock Cypress CYUSB3 driver and needs no driver swap.
@@ -571,7 +584,7 @@ settings it needs.
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
-- [ ] Hardware validation of the BSL / DBK2JP galvo driver and the K40 / Lihuiyu M2 Nano driver
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2 Nano driver and Moshiboard driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
@@ -591,7 +604,7 @@ EtchRay's controller support is built from publicly available documentation and 
 
 - [DnG-Crafts](https://github.com/DnG-Crafts) and the BurnCraft contributors, whose original codebase EtchRay is built on.
 
-- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida, galvo and Lihuiyu (K40) drivers were an invaluable protocol reference.
+- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida, galvo, Lihuiyu (K40), Moshiboard and Newly drivers were an invaluable protocol reference (portions are adapted under MIT; see `NOTICE`).
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.

@@ -91,11 +91,17 @@ enum Backend {
     Ruida(Box<Controller>),
     Galvo(Box<Galvo>),
     K40(Box<K40>),
+    Moshi(Box<Moshi>),
     Lp2(Box<Lp2>),
 }
 
 struct K40 {
     controller: er_k40::controller::Controller,
+    job: bool,
+}
+
+struct Moshi {
+    controller: er_moshi::Controller,
     job: bool,
 }
 
@@ -261,6 +267,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                                 g.controller.goto(g.at).map_err(|e| e.to_string())
                             }
                             Backend::K40(k) => k.controller.jog_by(dx, dy),
+                            Backend::Moshi(m) => m.controller.jog_by(dx, dy),
                             Backend::Lp2(_) => Err("The LaserPecker 2 has no head to move".to_string()),
                         };
                         if let Err(error) = result {
@@ -279,6 +286,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                                 g.controller.goto(g.at).map_err(|e| e.to_string())
                             }
                             Backend::K40(k) => k.controller.home(),
+                            Backend::Moshi(m) => m.controller.home(),
                             Backend::Lp2(_) => Err("The LaserPecker 2 has no head to home".to_string()),
                         };
                         if let Err(error) = result {
@@ -298,6 +306,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                         Backend::Ruida(controller) => start_ruida(controller, &spec, &events),
                         Backend::Galvo(galvo) => start_galvo(galvo, &spec, &events, &stop),
                         Backend::K40(k40) => start_k40(k40, &spec, &events, &stop, &pause),
+                        Backend::Moshi(moshi) => start_moshi(moshi, &spec, &events, &stop, &pause),
                         Backend::Lp2(lp2) => start_lp2(lp2, &spec, &events),
                     };
                     match result {
@@ -323,6 +332,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                                 k40.controller.pause();
                                 Ok(())
                             }
+                            Backend::Moshi(m) => m.controller.pause(),
                             Backend::Lp2(lp2) => lp2.controller.job_state(Lp2JobState::Hold).map_err(|e| e.to_string()),
                         };
                         if let Err(error) = result {
@@ -343,6 +353,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                                 k40.controller.resume();
                                 Ok(())
                             }
+                            Backend::Moshi(m) => m.controller.resume(),
                             Backend::Lp2(lp2) => lp2.controller.job_state(Lp2JobState::Continue).map_err(|e| e.to_string()),
                         };
                         if let Err(error) = result {
@@ -358,6 +369,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                             Backend::Ruida(controller) => controller.stop().map_err(|e| e.to_string()),
                             Backend::Galvo(galvo) => galvo.controller.abort().map_err(|e| e.to_string()),
                             Backend::K40(k40) => k40.controller.stop(),
+                            Backend::Moshi(m) => m.controller.stop(),
                             Backend::Lp2(lp2) => {
                                 lp2.queue.clear();
                                 if lp2.running.take().is_some() {
@@ -430,6 +442,17 @@ fn connect(cfg: &MachineConfig) -> Result<(Backend, String, bool), String> {
                 .map_err(|e| format!("K40 on USB: {e}"))?;
             Ok((Backend::K40(Box::new(K40 { controller, job: false })), "K40 (Lihuiyu M2 Nano, USB)".into(), false))
         }
+        DriverKind::Moshi => {
+            let settings = er_moshi::Settings {
+                flip_x: cfg.moshi_flip_x,
+                flip_y: cfg.moshi_flip_y,
+                swap_xy: cfg.moshi_swap_xy,
+                travel_speed: cfg.rapid_speed.clamp(1.0, 256.0),
+            };
+            let controller = er_moshi::Controller::connect((cfg.bed[0], cfg.bed[1]), settings)
+                .map_err(|e| format!("Moshiboard on USB: {e}"))?;
+            Ok((Backend::Moshi(Box::new(Moshi { controller, job: false })), "Moshiboard (MS10105, USB)".into(), false))
+        }
         DriverKind::Lp2 => {
             let settings = lp2_settings(cfg);
             let mut controller = er_lp2::Controller::connect(&cfg.serial_port, &settings, false).map_err(|e| format!("LaserPecker 2 on {}: {e}", cfg.serial_port))?;
@@ -471,6 +494,9 @@ fn stop_backend(backend: &mut Backend) {
         }
         Backend::K40(k40) => {
             let _ = k40.controller.stop();
+        }
+        Backend::Moshi(m) => {
+            let _ = m.controller.stop();
         }
         Backend::Lp2(lp2) => {
             lp2.queue.clear();
@@ -662,6 +688,36 @@ fn start_k40(k40: &mut K40, spec: &JobSpec, events: &Sender<DriverEvent>, stop: 
     Ok(())
 }
 
+fn start_moshi(moshi: &mut Moshi, spec: &JobSpec, events: &Sender<DriverEvent>, stop: &AtomicBool, pause: &AtomicBool) -> Result<(), String> {
+    let layers: Vec<er_moshi::Layer> = spec
+        .layers
+        .layers
+        .iter()
+        .map(|layer| er_moshi::Layer {
+            speed_mm_s: layer.settings.speed,
+            paths: layer.paths.iter().map(|path| (path.points.iter().map(|p| (p.x, p.y)).collect(), path.power > 0.0)).collect(),
+        })
+        .collect();
+    if layers.iter().all(|layer| layer.paths.is_empty()) {
+        return Err("The job has no path".into());
+    }
+    let _ = events.send(DriverEvent::Progress { fraction: 0.0 });
+    moshi
+        .controller
+        .run_job(
+            &layers,
+            |sent, total| {
+                let fraction = if total > 0 { sent as f64 / total as f64 } else { 0.0 };
+                let _ = events.send(DriverEvent::Progress { fraction });
+            },
+            stop,
+            pause,
+        )
+        .map_err(|e| format!("Moshiboard job failed: {e}"))?;
+    moshi.job = true;
+    Ok(())
+}
+
 fn start_lp2(lp2: &mut Lp2, spec: &JobSpec, events: &Sender<DriverEvent>) -> Result<(), String> {
     lp2.queue = lp2_files(&spec.layers, lp2.settings.roller())?;
     lp2.files = lp2.queue.len();
@@ -847,6 +903,24 @@ fn poll_backend(
             }
             send_state(events, last_state, s.x, s.y, s.state.into(), s.state == "Busy");
         }
+        Backend::Moshi(m) => match m.controller.status() {
+            Ok(s) => {
+                if m.job && s.state == "Idle" {
+                    m.job = false;
+                    let _ = events.send(DriverEvent::JobFinished);
+                    *job = None;
+                }
+                send_state(events, last_state, s.x, s.y, s.state, false);
+            }
+            Err(error) => {
+                *failures += 1;
+                if *failures >= 5 {
+                    let _ = events.send(DriverEvent::Disconnected(Some(format!("Connection lost: {error}"))));
+                    *backend = None;
+                    *job = None;
+                }
+            }
+        },
         Backend::Lp2(lp2) => match lp2_poll(lp2, events) {
             Ok((label, moving, finished)) => {
                 if finished {
