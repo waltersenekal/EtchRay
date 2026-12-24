@@ -1,20 +1,20 @@
 # Releases
 
-EtchRay uses GitHub Actions to build and publish official binaries for Windows, macOS and Linux.
-The repository is public, so the standard GitHub-hosted runners are **free and unlimited** for
-this project. No self-hosted machine is needed.
+EtchRay uses GitHub Actions to build and publish official binaries for Windows and Linux. The
+repository is public, so the standard GitHub-hosted runners are **free and unlimited** for this
+project. No self-hosted machine is needed.
 
-macOS builds run in a single GitHub-hosted `macos-15` job: it cross-compiles both
-`aarch64-apple-darwin` and `x86_64-apple-darwin`, merges them with `lipo`, builds and ad-hoc signs
-`EtchRay.app`, checks the minimum macOS version (`scripts/check-macos-minos.sh`), smoke-tests
-`--version`, packages the zip and builds the DMG with `hdiutil`. Keeping this to one job avoids
-the extra GitHub-hosted macOS runner acquisitions that made releases vulnerable to runner
-capacity queues.
+**Prebuilt macOS downloads are temporarily paused.** GitHub-hosted macOS runners are
+capacity-constrained and jobs repeatedly timed out waiting for a runner. Releases currently attach
+only Windows and Linux artifacts; macOS users build locally with the Xcode command-line tools and
+`sh scripts/macos-app.sh` (or package with `scripts/package.py --platform macos`). Prebuilt macOS
+artifacts will be added back when GitHub capacity allows. The macOS build and packaging scripts
+remain in the repository for local builds and future CI use.
 
 ## The branching model
 
 ```
-your branch  ──►  release/V0_3_4  ──►  main  ──►  tag + build + release
+your branch  ──►  release/V0_3_5  ──►  main  ──►  tag + build + release
                (work accumulates)     (the release)      (automatic)
 ```
 
@@ -37,7 +37,7 @@ release pull request.
 
 ### Pull requests into a release branch
 
-**No automation.** A pull request into `release/V0_3_4` only adds commits to that branch; nothing
+**No automation.** A pull request into `release/V0_3_5` only adds commits to that branch; nothing
 builds, tests or publishes. Review it and run the checks yourself before merging:
 
 ```bash
@@ -48,8 +48,7 @@ cargo clippy --workspace --all-targets
 ### The release pull request (release branch → `main`)
 
 The only pull request into `main` is the release one. `.github/workflows/pull-request.yml` builds
-it for Windows, Linux and macOS (universal app and DMG) and runs `cargo test --workspace --locked`
-on Linux. A green run here is the pre-release check.
+it for Windows and Linux and runs `cargo test --workspace --locked` on Linux. A green run here is the pre-release check.
 
 ### Merging into `main`
 
@@ -58,7 +57,7 @@ The push to `main` starts `.github/workflows/release.yml`, which:
 1. reads the version from `Cargo.toml` — the release pull request already bumped it;
 2. tags the merged commit `v<version>`, and **fails if that tag already exists** on a fresh run,
    which catches a forgotten version bump;
-3. builds and packages Windows, Linux and macOS (universal app zip and DMG);
+3. builds and packages Windows and Linux;
 4. publishes a GitHub release with the archives and `SHA256SUMS.txt`.
 
 The workflow never commits to `main`. It only pushes the tag, and tags are not covered by the
@@ -87,8 +86,8 @@ The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cove
 always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
 (<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
 
-**The branch name should match the bump.** A `patch` bump on `release/V0_3_4` publishes
-`0.3.4`; a `minor` bump would publish `0.4.0` under the `0.3.4` name, so rename the branch or use
+**The branch name should match the bump.** A `patch` bump on `release/V0_3_5` publishes
+`0.3.5`; a `minor` bump would publish `0.4.0` under the `0.3.5` name, so rename the branch or use
 the matching bump.
 
 ## After the release
@@ -133,8 +132,6 @@ Each release contains:
 | File | Contents |
 |---|---|
 | `EtchRay-<version>-windows-x86_64.zip` | `etchray.exe`, manual PDF, README, changelog, licence, notices, build info |
-| `EtchRay-<version>-macos-universal.zip` | `EtchRay.app` (universal, ad-hoc signed) plus manual PDF, README, changelog, licence, notices, build info |
-| `EtchRay-<version>-macos-universal.dmg` | Disk image containing `EtchRay.app` and an Applications shortcut |
 | `EtchRay-<version>-linux-x86_64.tar.gz` | `etchray`, manual PDF, README, changelog, licence, notices, build info |
 | `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, desktop entry, icons and documentation |
 | `EtchRay-<version>-linux-x86_64.AppImage` | Portable AppImage with desktop file, icons and documentation |
@@ -142,9 +139,10 @@ Each release contains:
 | `SHA256SUMS.txt` | checksums for the archives |
 
 Windows binaries are not code-signed, so Windows SmartScreen may ask for confirmation the first
-time. This is expected for an unsigned build. The macOS app is ad-hoc signed but not notarised
-with an Apple Developer certificate, so Gatekeeper may also ask for confirmation the first time
-it is opened.
+time. This is expected for an unsigned build. macOS is not attached to releases for now: build
+locally with `sh scripts/macos-app.sh`; the local app is ad-hoc signed but not notarised, so
+Gatekeeper may ask for confirmation the first time it is opened. Prebuilt macOS downloads will
+return when GitHub-hosted macOS capacity allows.
 
 ## Failure and re-runs
 

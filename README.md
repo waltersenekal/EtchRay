@@ -333,7 +333,7 @@ You can also drag files onto the window to import them.
 ## Help
 
 - **[Online user manual](https://etchray.com/manual.html)** — browsable guide with every chapter and feature, including network discovery, rotary, origin, updates and the farm.
-- **[User manual (PDF)](docs/manual/EtchRay-User-Manual.pdf)** — the same illustrated guide for offline reading, included with the Windows zip and the macOS app.
+- **[User manual (PDF)](docs/manual/EtchRay-User-Manual.pdf)** — the same illustrated guide for offline reading, included with the packaged builds.
 - **[Changelog](CHANGELOG.md)** — what changed in each version.
 - **Check for updates** — in the Help menu, or automatically on startup (can be turned off in Settings → Updates).
 - **[Contributing](CONTRIBUTING.md)** — branch workflow, coding expectations and how to send changes.
@@ -341,7 +341,9 @@ You can also drag files onto the window to import them.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11, **macOS** (universal app bundle and DMG for Apple silicon and Intel) and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb` and an AppImage; macOS builds are ad-hoc signed (not notarised), so Gatekeeper may ask for confirmation the first time the app is opened. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+
+**macOS downloads are temporarily paused.** GitHub-hosted macOS runners are capacity-constrained and release jobs kept timing out waiting for one, so prebuilt macOS app/DMG downloads are not attached to releases for now. macOS users can build locally from source with the Xcode command-line tools and `sh scripts/macos-app.sh` (see below); prebuilt macOS downloads will return when GitHub has enough macOS capacity.
 
 ### Requirements
 
@@ -570,18 +572,19 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_4`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_5`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_4`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_5`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
-release-branch pull request beforehand, so no automation commits to `main`. macOS is built as a
-universal app bundle and DMG on GitHub-hosted macOS runners. See
-[`docs/RELEASING.md`](docs/RELEASING.md) for the workflow, version rules and the repository
-settings it needs.
+release-branch pull request beforehand, so no automation commits to `main`. Prebuilt macOS
+app/DMG downloads are temporarily paused because GitHub-hosted macOS runners have been
+capacity-constrained; macOS users build locally with `sh scripts/macos-app.sh`. They will return
+when GitHub capacity allows. See [`docs/RELEASING.md`](docs/RELEASING.md) for the workflow,
+version rules and the repository settings it needs.
 
 ## Roadmap
 

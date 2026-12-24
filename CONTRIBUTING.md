@@ -9,7 +9,7 @@ you start: **which branch your pull request targets.**
 Pull requests must target the **current release branch**, never `main`.
 
 ```
-feature/… · bug/… · issue/…  ──►  release/V0_3_4  ──►  main
+feature/… · bug/… · issue/…  ──►  release/V0_3_5  ──►  main
                                     (you open it)      (maintainer, at release time)
 ```
 
@@ -26,7 +26,7 @@ feature/… · bug/… · issue/…  ──►  release/V0_3_4  ──►  main
   `issue/` or `release/`; only `main` lives at the root. If a bug already has an issue, use
   `issue/` — that is the one that ties the work to the report. These are conventions for clarity,
   not gates: nothing rejects a pull request because of its source branch name.
-- There is **exactly one open release branch at a time**. Right now it is `release/V0_3_4`.
+- There is **exactly one open release branch at a time**. Right now it is `release/V0_3_5`.
   If this file and the branch list disagree, the branch list is right — or open an issue and ask.
 - Branches named `release/*` are maintained by the maintainer. Do not open a pull request against
   an older release branch that has already been merged.
@@ -37,8 +37,8 @@ This is the step people miss. When you open the pull request, GitHub picks the b
 you, and for a fork it defaults to `main`. Change it:
 
 1. Open <https://github.com/waltersenekal/EtchRay/compare> and pick your branch in **compare**.
-2. Change the **base** dropdown from `main` to the current release branch (`release/V0_3_4`).
-3. Check the sentence under the title reads **"into `release/V0_3_4` from `<your branch>`"**
+2. Change the **base** dropdown from `main` to the current release branch (`release/V0_3_5`).
+3. Check the sentence under the title reads **"into `release/V0_3_5` from `<your branch>`"**
    before you click *Create pull request*.
 
 The pull request template repeats this as a checkbox, because it matters more than anything else
@@ -91,7 +91,7 @@ request cannot be merged, so it cannot be reviewed against reality:
 ```bash
 git switch <your-branch>
 git fetch origin
-git rebase origin/release/V0_3_4     # rebase, or merge the release branch in
+git rebase origin/release/V0_3_5     # rebase, or merge the release branch in
 # resolve the conflicts, then:
 cargo test --workspace
 git push --force-with-lease

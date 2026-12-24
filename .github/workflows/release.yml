@@ -108,7 +108,6 @@ jobs:
 
             - **Windows:** `EtchRay-*-windows-x86_64.zip`
             - **Linux:** `EtchRay-*-linux-x86_64.tar.gz`, `EtchRay-*-linux-x86_64.deb` and `EtchRay-*-linux-x86_64.AppImage`
-            - **macOS (universal, Apple silicon and Intel):** `EtchRay-*-macos-universal.zip` (app bundle) and `EtchRay-*-macos-universal.dmg`
             - **EtchRay Farm (Linux server bundle):** `EtchRayFarm-*-linux-x86_64.tar.gz` (`etchrayd` server, web console and farm docs)
 
             Each archive includes the illustrated PDF user manual, README, changelog, licence and
@@ -119,9 +118,10 @@ jobs:
             Linux packages are built on Ubuntu 22.04 (the `.deb` installs with `sudo apt install ./EtchRay-*-linux-x86_64.deb`; the AppImage runs without installation). The Windows executable is not code-signed;
             Windows may ask for confirmation on first launch.
 
-            The macOS app is ad-hoc signed but not notarised with an Apple Developer certificate, so
-            Gatekeeper may ask for confirmation the first time it is opened (right-click → Open, or
-            System Settings → Privacy & Security → Open Anyway).
+            **macOS:** prebuilt macOS downloads are temporarily paused while GitHub-hosted macOS
+            runners are capacity-constrained. Build EtchRay locally with the Xcode command-line tools
+            and `sh scripts/macos-app.sh` (see the README). macOS downloads will return when GitHub
+            capacity allows.
           files: artifacts/*
           fail_on_unmatched_files: true
           draft: false

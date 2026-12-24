@@ -8,6 +8,21 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.5] — 2026-12-24
+
+### Changed
+
+- **Prebuilt macOS downloads temporarily paused:** GitHub-hosted macOS runners have been
+  capacity-constrained and release jobs kept timing out waiting for a runner. Releases now attach
+  Windows and Linux builds only; macOS users build locally with the Xcode command-line tools and
+  `sh scripts/macos-app.sh`. Prebuilt macOS app and DMG downloads will be added back when GitHub
+  has more macOS capacity.
+- GitHub Actions were updated to Node 24 versions (`actions/checkout@v7`, `setup-python@v7`,
+  `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`, Pages actions, and
+  `softprops/action-gh-release@v3`) to remove the Node.js 20 deprecation warnings.
+- README, release documentation, manual and website document the local macOS build path and the
+  current `release/V0_3_5` branch.
+
 ## [0.3.4] — 2026-12-24
 
 ### Added
