@@ -3,7 +3,7 @@
 > Setting it up for the first time? Start with
 > [farm-getting-started.md](farm-getting-started.md); this document is the design rationale.
 
-Status: **shipped in EtchRay 0.3.2 as the EtchRay Farm release bundle**. This document is the
+Status: **shipped in EtchRay 0.3.3 as the EtchRay Farm release bundle**. This document is the
 design rationale; the section [Implemented so far](#implemented-so-far) lists what runs today and
 what is still planned.
 
@@ -247,7 +247,7 @@ On a fresh install the startup banner prints the bootstrap token and a ready-mad
 shows the setup form, which asks for that token and the first admin account:
 
 ```
-EtchRay Farm 0.3.2
+EtchRay Farm 0.3.3
   config    /data/config.toml
   console   /app/web
   address   http://192.168.1.20:8788/?token=...

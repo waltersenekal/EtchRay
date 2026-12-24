@@ -106,10 +106,20 @@ def check_versions(current: str) -> None:
         for old in re.findall(r"EtchRay (\d+\.\d+\.\d+)", text):
             if old != current:
                 fail(f"site/manual.html contains stale version EtchRay {old}")
-    for relative in ("README.md", "docs/manual/manual.html", "site/index.html"):
+    expected_branch = "release/V" + current.replace(".", "_")
+    for relative in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/manual/manual.html",
+        "site/index.html",
+        "docs/RELEASING.md",
+        "docs/farm-getting-started.md",
+        ".github/pull_request_template.md",
+    ):
         text = (ROOT / relative).read_text(encoding="utf-8")
-        if "release/V0_3_0" in text or "release/V0_3_1" in text:
-            fail(f"{relative}: contains a stale release branch name")
+        for old_branch in set(re.findall(r"release/V\d+_\d+_\d+", text)):
+            if old_branch != expected_branch:
+                fail(f"{relative}: contains stale release branch name {old_branch} (expected {expected_branch})")
 
 
 def check_image_guide() -> None:

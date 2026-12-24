@@ -151,7 +151,7 @@ impl Board {
     /// Batched 12-byte commands on EP 0x02.
     pub fn write_data(&mut self, blob: &[u8]) -> Result<usize> {
         assert!(
-            !blob.is_empty() && blob.len() % 12 == 0,
+            !blob.is_empty() && blob.len().is_multiple_of(12),
             "a batch is whole 12-byte commands"
         );
         let x = self.t.xfer(EP_DATA_OUT, blob, 0, 3000)?;

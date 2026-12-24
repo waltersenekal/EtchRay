@@ -69,10 +69,10 @@ impl Controller {
 
     fn remap(&self, e: impl std::fmt::Display) -> String {
         let text = e.to_string();
-        if text.contains("unknown position") || text.contains("posición") {
-            if self.session.position_mil().is_none() {
-                return "Home the K40 first (click Home)".into();
-            }
+        if (text.contains("unknown position") || text.contains("posición"))
+            && self.session.position_mil().is_none()
+        {
+            return "Home the K40 first (click Home)".into();
         }
         text
     }

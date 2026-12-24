@@ -8,6 +8,43 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.3] — 2026-12-24
+
+### Added
+
+- **BSL / SeaCAD DBK2JP galvo support:** cheaper BSL galvo boards are now supported through the
+  vendored CtrlBSL driver (`crates/er-bsl`, WTFPL, credited to gamerpaddy). The Devices dialog and
+  wizard offer Auto, BJJCZ / EZCad2 or BSL / DBK2JP board selection, with jobs, red-light framing,
+  point moves and abort handling. CO2 and fiber output are verified by the CtrlBSL author; UV,
+  green, YAG and MOPA remain unverified, and pause/resume is not supported on BSL boards yet.
+- **K40 / Lihuiyu M2 Nano support:** stock K40 controllers using the CH341 USB board and
+  LHYMICRO-GL protocol are supported through the vendored Tlaku Lihuiyu driver (`crates/er-k40`,
+  MIT, credited to Tlaku and MeerK40t). Desktop and farm support homing, jogging, laser-off
+  framing, streamed jobs, progress and pause/resume/stop (farm). Power is set on the machine's
+  knob; the M2 Nano has no software power control, and maximum speed is 140 mm/s. This driver
+  needs hardware validation.
+- **Prebuilt macOS releases:** GitHub Actions builds Apple Silicon and Intel binaries on native
+  macOS runners, merges them into a universal app bundle, ad-hoc signs and verifies it, checks the
+  minimum macOS version, smoke-tests `--version`, and publishes both
+  `EtchRay-<version>-macos-universal.zip` and `EtchRay-<version>-macos-universal.dmg` with each
+  release.
+- **`--version` / `-V` command-line flag** for build diagnostics and release smoke tests.
+
+### Changed
+
+- Galvo connections auto-detect a BJJCZ/EZCad2 or BSL/DBK2JP board, and the desktop, farm and
+  wizards expose the new board and controller choices. BSL and K40 streamed jobs react promptly
+  to Stop (and K40 to Pause/Resume) in both the desktop app and farm.
+- README, user manual, farm guides, release documentation and screenshots updated for the new
+  controllers and macOS releases; branch policy documentation now describes branching from the
+  current release branch (`release/V0_3_3`).
+
+### Fixed
+
+- **Galvo EZCad2 connection timeout (#12):** the identity correction table's 4,225
+  `WRITE_COR_LINE` commands are write-only; the driver had waited for replies and failed connect
+  with `USB error: Operation timed out`. They are now sent without reading replies.
+
 ## [0.3.2] — 2026-12-23
 
 ### Added

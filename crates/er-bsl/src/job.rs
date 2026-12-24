@@ -575,6 +575,7 @@ impl Job {
     /// amplitude ramps from zero over the first turn and back over the last, so
     /// the ends of the cut sit on the line instead of starting with a radial
     /// dart of one radius.
+    #[allow(clippy::too_many_arguments)]
     fn wiggle_points(
         p0: (i64, i64),
         p1: (i64, i64),
@@ -984,6 +985,7 @@ impl Job {
 
     /// Mark disjoint segments, each with its own jump, run-up and run-out, all
     /// in one batch: n segments cost one write rather than 2n calls.
+    #[allow(clippy::type_complexity)]
     pub fn segments(
         &mut self,
         segs: &[((u16, u16), (u16, u16))],
@@ -1131,6 +1133,7 @@ impl Job {
     /// Stepper axis move. Speed is pulses per second directly, the move
     /// self-terminates after `pulses`, and DIR is 0x0230 Param4 bit 0x100.
     /// Returns the expected duration in seconds.
+    #[allow(clippy::too_many_arguments)]
     pub fn axis_move(
         &mut self,
         pulses: u32,

@@ -29,7 +29,7 @@ screenshots change.
 
 ## Screenshots
 
-The screenshots are from the real EtchRay app, not mocked up. They show EtchRay 0.3.2 with a GRBL
+The screenshots are from the real EtchRay app, not mocked up. They show EtchRay 0.3.3 with a GRBL
 machine (Falcon A1) and `assets/demo-sign.svg`. `docs/IMAGE-GUIDE.md` is the complete index of
 what each screenshot and image contains, where it is used and how to recapture it — read it before
 rechecking images. If you change a dialog or the UI/version, update the matching image in `assets/`

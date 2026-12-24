@@ -53,9 +53,9 @@ pub(crate) mod backend {
         }
         #[cfg(unix)]
         {
-            return Ok(Box::new(crate::backend_libusb::LibusbTransport::open(
+            Ok(Box::new(crate::backend_libusb::LibusbTransport::open(
                 path, index,
-            )?));
+            )?))
         }
         #[cfg(not(any(windows, unix)))]
         {
@@ -73,7 +73,7 @@ pub(crate) mod backend {
         }
         #[cfg(unix)]
         {
-            return crate::backend_libusb::find_devices(any_vidpid);
+            crate::backend_libusb::find_devices(any_vidpid)
         }
         #[cfg(not(any(windows, unix)))]
         {

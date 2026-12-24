@@ -1,6 +1,6 @@
 # EtchRay Farm — getting started
 
-**Status: included in EtchRay 0.3.2.** The farm server, browser console and Docker/Caddy setup ship
+**Status: included in EtchRay 0.3.3.** The farm server, browser console and Docker/Caddy setup ship
 in the `EtchRayFarm-<version>-linux-x86_64.tar.gz` release bundle together with the desktop app.
 Expect rough edges, and please send feedback (see [Feedback](#feedback) at the end).
 
@@ -35,19 +35,19 @@ Wi-Fi or restarting a browser never stops a cut.
 
 ## 2. Start the server
 
-Download `EtchRayFarm-0.3.2-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
+Download `EtchRayFarm-0.3.3-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
 the bundled stack:
 
 ```sh
-tar xzf EtchRayFarm-0.3.2-linux-x86_64.tar.gz
-cd EtchRayFarm-0.3.2-linux-x86_64
+tar xzf EtchRayFarm-0.3.3-linux-x86_64.tar.gz
+cd EtchRayFarm-0.3.3-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build
 ```
 
 Alternatively, from a source checkout of the current release branch:
 
 ```sh
-git clone -b release/V0_3_2 https://github.com/waltersenekal/EtchRay.git etchray
+git clone -b release/V0_3_3 https://github.com/waltersenekal/EtchRay.git etchray
 cd etchray
 docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build
 ```

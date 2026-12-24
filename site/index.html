@@ -55,29 +55,29 @@
 
   <section id="new">
     <div class="section-head">
-      <h2>New in EtchRay 0.3.2</h2>
-      <p>Find lasers over the network, follow real progress and nozzle position, get update checks, and run the farm from a ready-made Linux bundle.</p>
+      <h2>New in EtchRay 0.3.3</h2>
+      <p>K40/Lihuiyu M2 Nano and BSL galvo support, prebuilt macOS downloads, and a fix for EZCad2 galvo connections.</p>
     </div>
     <div class="showcase-grid">
       <article class="showcase-card">
+        <img src="assets/devices-dialog.png" alt="The Devices window with Find My Laser, Create Manually and Import">
+        <div>
+          <h3>K40 and BSL galvo support</h3>
+          <p>Add a K40 / Lihuiyu M2 Nano over USB (homing, jogging, laser-off framing and streamed jobs; power is set on the machine's knob), or a BSL / SeaCAD DBK2JP galvo with automatic board detection, jobs and red-light framing.</p>
+        </div>
+      </article>
+      <article class="showcase-card">
+        <img src="assets/about-dialog.png" alt="The About window showing the EtchRay version and build source">
+        <div>
+          <h3>Prebuilt macOS downloads</h3>
+          <p>Universal <code>EtchRay.app</code> zip and DMG for Apple silicon and Intel Macs, built on GitHub's macOS runners and ad-hoc signed (Gatekeeper may ask once).</p>
+        </div>
+      </article>
+      <article class="showcase-card">
         <img src="assets/find-my-laser-network.png" alt="Find My Laser on the network page with local subnet, controller type and TCP port options">
         <div>
-          <h3>Find My Laser on the network</h3>
-          <p>Choose USB or Network. Scan your real subnet or an IP range by type — Other, GRBL / G-code or Ruida — with port lists or an all-ports warning. Only real replies are reported, and network GRBL connects over TCP.</p>
-        </div>
-      </article>
-      <article class="showcase-card">
-        <img src="assets/rotary-workspace.png" alt="Rotary work area with centre and quarter guides and quick setup controls on a GRBL machine">
-        <div>
-          <h3>Live progress and nozzle position</h3>
-          <p>Elapsed, total and local ETC for controllers that report progress; running time for Ruida and galvo. The live nozzle marker follows the actual head position and the selected rotary axis Y, Z or A.</p>
-        </div>
-      </article>
-      <article class="showcase-card">
-        <img src="assets/settings-origin-fonts.png" alt="Settings showing Machine origin, embedded fonts and Check for updates on startup">
-        <div>
-          <h3>Update checks, Help and Farm</h3>
-          <p>Optional startup checks and Help → Check for updates with a release link, Help guide and About at the end. Linux releases also include the EtchRay Farm server, web console and Docker/Caddy bundle.</p>
+          <h3>EZCad2 fix and 0.3.2 highlights</h3>
+          <p>Galvo EZCad2 boards connect reliably (#12 fix). Network discovery, live progress/ETC, update checks and the EtchRay Farm bundle from 0.3.2 are included.</p>
         </div>
       </article>
     </div>
@@ -132,7 +132,7 @@
       </article>
       <article>
         <h3>Many machines</h3>
-        <p>Ruida, GRBL/Marlin/Smoothieware/custom G-code, BJJCZ galvo and LaserPecker 2, with USB or network discovery, machine profiles, device import/export and GRBL machine settings.</p>
+        <p>Ruida, GRBL/Marlin/Smoothieware/custom G-code, BJJCZ or BSL galvo, K40/Lihuiyu M2 Nano and LaserPecker 2, with USB or network discovery, machine profiles, device import/export and GRBL machine settings.</p>
       </article>
       <article>
         <h3>Make and produce</h3>
@@ -144,7 +144,7 @@
       </article>
       <article>
         <h3>Fast and portable</h3>
-        <p>A single native executable with no runtime to install. Windows zip, Linux tar.gz, .deb and AppImage packages, and a macOS app built from source.</p>
+        <p>A single native executable with no runtime to install. Windows zip, Linux tar.gz, .deb and AppImage packages, and a universal macOS app zip and DMG.</p>
       </article>
     </div>
   </section>
@@ -154,7 +154,8 @@
     <p>
       <strong>Ruida</strong> DSP controllers (most CO₂ lasers, over Ethernet or USB),
       <strong>G-code</strong> machines (GRBL, Marlin, Smoothieware, and diode lasers such as
-      the LaserPecker LP2 Plus), and <strong>galvo</strong> fibre, UV and CO₂ markers.
+      the LaserPecker LP2 Plus), <strong>K40 / Lihuiyu M2 Nano</strong> CO₂ lasers, and
+      <strong>galvo</strong> fibre, UV and CO₂ markers (BJJCZ/EZCad2 and BSL/DBK2JP).
     </p>
   </section>
 
@@ -167,10 +168,10 @@
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Windows 64-bit</a><span>Portable <code>.zip</code>; unsigned, so SmartScreen may ask once.</span></li>
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Linux</a><span>Portable <code>.tar.gz</code>, Debian/Ubuntu <code>.deb</code>, or <code>.AppImage</code>.</span></li>
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">EtchRay Farm</a><span>Linux server bundle <code>EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz</code> with web console, Docker Compose and Caddy HTTPS.</span></li>
-      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">macOS</a><span>Build from source with <code>scripts/macos-app.sh</code>.</span></li>
+      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">macOS</a><span>Universal app <code>.zip</code> or <code>.dmg</code> for Apple silicon and Intel; ad-hoc signed, so Gatekeeper may ask once.</span></li>
       <li><a href="manual.html">Documentation</a><span>Online manual with navigation, or the illustrated PDF.</span></li>
     </ul>
-    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information; Linux releases also include the EtchRay Farm server bundle.</p>
+    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information; macOS releases include a universal app zip and DMG, and Linux releases also include the EtchRay Farm server bundle.</p>
     <div class="actions">
       <a class="button primary" href="https://github.com/waltersenekal/EtchRay/releases/latest">Go to releases</a>
       <a class="button" href="manual.html">Open the manual</a>
@@ -182,7 +183,7 @@
       <h2>Free software for everyone</h2>
       <p>EtchRay is GPL-3.0-or-later. It is free to use, study, modify and share. There are no accounts, paid tiers, advertising, sponsors or donation requests.</p>
     </div>
-    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.2 includes network discovery, live progress, update checks and the farm release bundle.</p>
+    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.3 adds K40/Lihuiyu and BSL galvo support, prebuilt macOS downloads, and the EZCad2 galvo connection fix.</p>
     <div class="actions">
       <a class="button" href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">How to contribute</a>
       <a class="button" href="https://github.com/waltersenekal/EtchRay/issues">Issues &amp; ideas</a>

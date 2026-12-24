@@ -432,8 +432,7 @@ mod tests {
 
     #[test]
     fn job_streams_jumps_and_marks_to_the_data_endpoint() {
-        let mut settings = GalvoSettings::default();
-        settings.source = Source::Co2;
+        let settings = GalvoSettings { source: Source::Co2, ..GalvoSettings::default() };
         let (mut c, state) = bsl_with_fake(settings);
         let layers = vec![GalvoLayer {
             settings: MarkSettings { speed: 10_000.0, power: 50.0, frequency: 20.0 },
@@ -469,8 +468,7 @@ mod tests {
 
     #[test]
     fn cancellation_stops_and_silences_the_laser() {
-        let mut settings = GalvoSettings::default();
-        settings.source = Source::Co2;
+        let settings = GalvoSettings { source: Source::Co2, ..GalvoSettings::default() };
         let (mut c, state) = bsl_with_fake(settings);
         let layers = vec![GalvoLayer {
             settings: MarkSettings { speed: 1.0, power: 50.0, frequency: 20.0 },
@@ -492,10 +490,7 @@ mod tests {
 
     #[test]
     fn field_mapping_matches_the_shared_galvo_settings() {
-        let mut settings = GalvoSettings::default();
-        settings.lens_size = 110.0;
-        settings.flip_x = true;
-        settings.swap_xy = false;
+        let settings = GalvoSettings { lens_size: 110.0, flip_x: true, swap_xy: false, ..GalvoSettings::default() };
         let (c, _) = bsl_with_fake(settings.clone());
         let (mapped, skipped) = c.map_layers(&[GalvoLayer {
             settings: MarkSettings { speed: 1000.0, power: 50.0, frequency: 30.0 },

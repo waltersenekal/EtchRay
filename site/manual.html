@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EtchRay 0.3.2 User Manual</title>
+<title>EtchRay 0.3.3 User Manual</title>
 <meta name="description" content="The complete EtchRay user manual: install, add your laser, design, layers, rotary, preview, origin, fonts, files and safety.">
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="manual.css">
@@ -28,7 +28,7 @@
   <aside class="sidebar" aria-label="Manual contents">
     <div class="sidebar-head">
       <strong>User manual</strong>
-      <span>EtchRay 0.3.2</span>
+      <span>EtchRay 0.3.3</span>
       <a class="pdf-link" href="EtchRay-User-Manual.pdf">Download PDF</a>
     </div>
     <nav class="toc">
@@ -52,7 +52,7 @@
   </aside>
   <main class="docs-content">
     <div class="manual-banner">
-      <span>EtchRay 0.3.2 · User manual</span>
+      <span>EtchRay 0.3.3 · User manual</span>
       <a href="EtchRay-User-Manual.pdf">PDF version</a>
     </div>
     <h1 id="welcome">1. Welcome to EtchRay</h1>
@@ -82,7 +82,8 @@
     <tr><td><b>Marlin</b> (laser feature)</td><td>USB serial</td><td>3D-printer-based lasers</td><td>Untested on hardware</td></tr>
     <tr><td><b>Smoothieware</b></td><td>USB serial</td><td>K40 upgrades, Smoothieboard machines</td><td>Untested on hardware</td></tr>
     <tr><td><b>Custom G-code</b></td><td>USB serial</td><td>Any controller with your own commands</td><td>Untested on hardware</td></tr>
-    <tr><td><b>BJJCZ / LMC galvo</b></td><td>USB</td><td>Fibre, UV and CO₂ galvo markers</td><td>Untested on hardware</td></tr>
+    <tr><td><b>K40 / Lihuiyu M2 Nano</b></td><td>USB (CH341)</td><td>Stock K40 CO₂ lasers</td><td>Needs hardware validation</td></tr>
+    <tr><td><b>BJJCZ / LMC galvo</b> (EZCad2 and BSL / DBK2JP)</td><td>USB</td><td>Fibre, UV and CO₂ galvo markers</td><td>Untested on hardware by EtchRay; BSL CO₂/fiber verified by CtrlBSL author</td></tr>
     <tr><td><b>LaserPecker 2</b></td><td>USB serial (CH340)</td><td>LaserPecker LP2</td><td>Tested; roller/trolley still need work</td></tr>
   </tbody>
 </table>
@@ -106,7 +107,8 @@
 <p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The zip contains <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
 
 <h2 id="macos">macOS</h2>
-<p>Build the app from source with the Xcode command-line tools installed, then run <span class="code">sh scripts/macos-app.sh</span>. Drag <span class="code">target/release/EtchRay.app</span> to Applications. The app is signed locally (“ad-hoc”), not with an Apple Developer certificate.</p>
+<p>Download the universal app bundle (<span class="code">EtchRay-&lt;version&gt;-macos-universal.zip</span>) or the disk image (<span class="code">EtchRay-&lt;version&gt;-macos-universal.dmg</span>) from the releases page. Drag <span class="code">EtchRay.app</span> to Applications. The app is signed locally (“ad-hoc”), not notarised with an Apple Developer certificate, so Gatekeeper may ask for confirmation the first time it is opened (right-click → Open, or System Settings → Privacy &amp; Security → Open Anyway).</p>
+<p>To build from source instead, install the Xcode command-line tools and run <span class="code">sh scripts/macos-app.sh</span>; it creates <span class="code">target/release/EtchRay.app</span>.</p>
 
 <h2 id="linux">Linux</h2>
 <p>Choose the package that suits your distribution, or build from source:</p>
@@ -252,11 +254,20 @@
   <li>Layer speed is shown as <b>depth</b> for the LP2, as in the LaserPecker app. Framing, the roller and the LP2's own settings are described in the Laser panel.</li>
 </ul>
 
-<h3>Galvo (BJJCZ / EZCad2)</h3>
+<h3>Galvo (BJJCZ / EZCad2 and BSL / DBK2JP)</h3>
 <ul>
-  <li>On Windows, replace the EZCad driver with WinUSB using Zadig. EZCad will not see the board until you switch the driver back.</li>
-  <li>Choose the source type and lens field size. Set the flip/swap orientation if marks appear mirrored or rotated.</li>
+  <li>Choose the controller board (<b>Auto</b>, <b>BJJCZ / EZCad2</b> or <b>BSL / SeaCAD DBK2JP</b>), source type and lens field size. Set the flip/swap orientation if marks appear mirrored or rotated.</li>
+  <li>On Windows, a BJJCZ / EZCad2 board needs its EZCad driver replaced with WinUSB using Zadig. EZCad will not see the board until you switch the driver back. A BSL / DBK2JP board uses its stock Cypress CYUSB3 driver and needs no driver swap.</li>
   <li>Set the pulse frequency per layer in the Cut Settings editor. Frame with the red pointer.</li>
+  <li>BSL/DBK2JP support uses CtrlBSL by gamerpaddy (WTFPL; see <span class="code">NOTICE</span>). Pause/resume is not available on BSL boards yet; UV, green, YAG and MOPA output still need validation.</li>
+</ul>
+
+<h3>K40 / Lihuiyu M2 Nano</h3>
+<ul>
+  <li>The stock K40 uses a CH341 USB board; close K40 Whisperer, MeerK40t and LaserDRW first because only one program can hold it. On Windows install WinUSB (for example with Zadig) for <span class="code">1a86:5512</span>; on Linux add a udev rule or run as root.</li>
+  <li>Choose <b>K40 / Lihuiyu M2 Nano</b>, set the work area (usually about 300 × 200 mm), and connect. The board reports no position: click <b>Home</b> (or use <b>Home when connecting</b>) before moving or running a job. The origin is the top-left home.</li>
+  <li>The M2 Nano has no software power control: set laser power on the machine's knob. Layer power above 0 fires the laser and 0 keeps it off; speed works up to 140 mm/s.</li>
+  <li>K40 support uses the open-source Tlaku Lihuiyu driver (MIT) and MeerK40t protocol work; see <span class="code">crates/er-k40</span> and <span class="code">NOTICE</span>. It needs hardware validation.</li>
 </ul>
 
 <h2 id="machine-settings-grbl">Machine Settings (GRBL)</h2>
@@ -889,7 +900,7 @@
 <h2 id="what-it-is-for">What it is for</h2>
 <ul>
   <li>One server next to the machines, so a laptop can close or lose Wi-Fi without stopping a cut.</li>
-  <li>Several lasers — GRBL serial (including the GRBL-M3, Smoothieware and Marlin dialects), Ruida over Ethernet or USB, galvo and LaserPecker 2 — with one queue per machine.</li>
+  <li>Several lasers — GRBL serial (including the GRBL-M3, Smoothieware and Marlin dialects), Ruida over Ethernet or USB, galvo (BJJCZ/EZCad2 or BSL/DBK2JP), K40/Lihuiyu M2 Nano and LaserPecker 2 — with one queue per machine.</li>
   <li>A browser console on any phone, tablet or computer on the network.</li>
   <li>Jobs that never start on their own: a queued job waits for a person to press Start.</li>
 </ul>
@@ -901,10 +912,10 @@
     <pre>tar xzf EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz
 cd EtchRayFarm-&lt;version&gt;-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
-    From a source checkout of <span class="code">release/V0_3_2</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
+    From a source checkout of <span class="code">release/V0_3_3</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
   </li>
   <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
-  <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
+  <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, a K40/Lihuiyu M2 Nano (USB), and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
   <li>Create accounts under <b>Users</b>. Admins manage users, machines, access and the audit; users run the machines. Each person can make an API token under <b>Account</b> for the desktop.</li>
   <li>Under <b>Access</b>, choose HTTP and/or HTTPS and their ports. HTTPS uses a self-signed certificate, so each browser warns once.</li>
 </ol>
@@ -928,37 +939,32 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <div class="callout note">
   <span class="label">Farm status</span>
-  <p>The farm is included in EtchRay 0.3.2 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+  <p>The farm is included in EtchRay 0.3.3 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
 </div>
 
 <h1 id="changes">Appendix: recent changes</h1>
 
-<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay 0.3.2 include:</p>
+<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay 0.3.3 include:</p>
 
 <h2 id="added">Added</h2>
 <ul>
-  <li><b>Network discovery in Find My Laser:</b> choose USB or Network, scan the local subnet using the real netmask or an IP range, choose Other, GRBL / G-code or Ruida, use port lists or an all-ports warning, and only report controllers that actually answer. Network G-code controllers connect over TCP.</li>
-  <li><b>Update checks:</b> Settings → Updates → Check for updates on startup (on by default), and Help → Check for updates with a result popup and release link. Help guide opens the online manual and About moves to the end of the Help menu.</li>
-  <li><b>Live progress and finish time:</b> elapsed, total and ETC as local clock time for controllers that report progress; running time for Ruida and galvo; Ruida completion detection; remote-page remaining time recalculated from progress.</li>
-  <li><b>Live nozzle on the design:</b> the marker shows the actual head position during a job and follows the selected rotary axis (Y, Z or A); GRBL/Marlin Z and fourth-axis positions are parsed.</li>
-  <li><b>Rotary project settings:</b> rotary enabled state, circumference, height, direction and orientation are saved with the project and applied when it opens; jobs and framing stay clipped to the rotary work area.</li>
-  <li><b>EtchRay Farm release bundle:</b> Linux releases include <span class="code">EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz</span> with the server, built web console, Dockerfile, Compose files (with Caddy for HTTP/HTTPS), setup guide and release documents. Farm jobs honour each machine's origin corner; legacy 0.3.1 plans and queued jobs are migrated.</li>
-  <li><b>Still included from 0.3.1:</b> rotary work area and turning-cylinder preview, origin-aware positions, embedded project fonts, nested groups, Share to Device, Linux .deb/AppImage packages, and faster vector/SVG fills.</li>
+  <li><b>BSL / SeaCAD DBK2JP galvo support:</b> choose Auto, BJJCZ / EZCad2 or BSL / DBK2JP in Devices; the vendored CtrlBSL driver handles marking jobs, red-light framing, moves and abort. CO2 and fiber are verified by its author; UV, green, YAG and MOPA still need validation.</li>
+  <li><b>K40 / Lihuiyu M2 Nano support:</b> add a K40 over its CH341 USB board, home it, jog, frame with the laser off, and run streamed jobs with pause/resume/stop. Power is set on the machine's knob; layer power is ignored and speed is capped at 140 mm/s. Hardware validation is needed.</li>
+  <li><b>Prebuilt macOS downloads:</b> releases include a universal <span class="code">EtchRay.app</span> zip and DMG for Apple silicon and Intel, ad-hoc signed (not notarised) so Gatekeeper may ask once.</li>
+  <li><b><span class="code">--version</span> / <span class="code">-V</span>:</b> print the build version from the command line.</li>
+  <li><b>Still included from 0.3.2:</b> network discovery in Find My Laser, update checks and Help menu, live progress/ETC and live nozzle, rotary project settings, the EtchRay Farm release bundle, and the 0.3.1 rotary/font/nesting features.</li>
 </ul>
 
 <h2 id="changed">Changed</h2>
 <ul>
-  <li>Farm new-machine origins default to the controller's usual home corner (GRBL bottom-left, Ruida top-right, galvo and LaserPecker top-left); imported and existing origins are preserved.</li>
-  <li>The serial port picker stays open while typing a path or refreshing the list; the farm import summary closes with Done.</li>
-  <li>Progress bars on controllers without progress are indeterminate with running time instead of showing a misleading percentage.</li>
+  <li>Galvo connections auto-detect BJJCZ/EZCad2 or BSL/DBK2JP boards; desktop, farm and wizards expose the new board and K40 choices. BSL and K40 streamed jobs respond promptly to Stop, and K40 responds to Pause/Resume.</li>
+  <li>README, manual, farm guides, release documentation and screenshots refreshed for 0.3.3.</li>
 </ul>
 
 <h2 id="fixed">Fixed</h2>
 <ul>
-  <li>Live rotary head coordinates now follow the controller's configured Y, Z or A rotary axis instead of always using Y.</li>
-  <li>Rotary jobs are clipped to the rotary work area so nothing outside it is burned.</li>
-  <li>Closed fill regions with mixed outline winding directions now fill correctly.</li>
-  <li>Farm jobs and stored plans/queues created before 0.3.2 are mapped to machine coordinates using each machine's origin corner instead of cutting as if every origin were top-left.</li>
+  <li><b>EZCad2 galvo connection timeout (#12):</b> the identity correction table's 4,225 <span class="code">WRITE_COR_LINE</span> commands are write-only; waiting for replies caused <span class="code">Could not connect to the galvo: USB error: Operation timed out</span>. They are now sent without reading replies.</li>
+  <li>Previously fixed in 0.3.2: rotary live coordinates, rotary work-area clipping, mixed-winding fill regions, and farm origin mapping/migration.</li>
 </ul>
 
 
