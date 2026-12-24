@@ -6,6 +6,8 @@ used, and what must be refreshed when the UI or release changes.
 
 **Last fully refreshed:** 2026-12-24 for **EtchRay 0.3.3** (`release/V0_3_3`). The version-bearing window captures, the About dialog and the rotary workspace were recaptured from 0.3.3; dialog-only images with no visible version remain unchanged from 0.3.2.
 
+**Note:** as of 0.3.5 the About dialog also shows the DeepSeek development-assistance credit. The About screenshot remains the 0.3.3 capture and should be refreshed on the next screenshot pass.
+
 ## What the screenshots show
 
 The manual and README screenshots were captured from the real EtchRay app on Linux under
