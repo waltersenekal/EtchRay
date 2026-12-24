@@ -902,7 +902,7 @@ function machinesAdminHtml(): string {
         <option value="grbl"${driver === "grbl" ? " selected" : ""}>GRBL (serial)</option>
         <option value="ruida"${driver === "ruida" ? " selected" : ""}>Ruida (Ethernet)</option>
         <option value="galvo"${driver === "galvo" ? " selected" : ""}>Galvo (BJJCZ, USB)</option>
-        <option value="k40"${driver === "k40" ? " selected" : ""}>K40 / Lihuiyu M2 Nano (USB)</option>
+        <option value="k40"${driver === "k40" ? " selected" : ""}>K40 / Lihuiyu M2/M3 Nano (USB)</option>
         <option value="moshi"${driver === "moshi" ? " selected" : ""}>Moshiboard MS10105 (USB)</option>
         <option value="newly"${driver === "newly" ? " selected" : ""}>NewlyDraw / Newly (USB)</option>
         <option value="lp2"${driver === "lp2" ? " selected" : ""}>LaserPecker 2 (USB)</option>
@@ -943,6 +943,9 @@ function machinesAdminHtml(): string {
       <label class="muted"><input id="m-lp2-roller" type="checkbox"${editing?.lp2_roller ? " checked" : ""} /> LP2 roller</label>
     </div>
     <div class="row">
+      <label class="muted"><input id="m-k40-m3" type="checkbox"${editing?.k40_m3 ? " checked" : ""} /> K40 M3 Nano</label>
+      <label class="muted"><input id="m-k40-pwm" type="checkbox"${editing?.k40_pwm ? " checked" : ""} /> Hardware PWM</label>
+      <input id="m-k40-scale" type="number" min="1" max="50" placeholder="K40 PWM max power %" value="${editing?.k40_power_scale ?? 30}" />
       <input id="m-newly-power" type="number" min="1" max="100" placeholder="Newly max power %" value="${editing?.newly?.max_power ?? 20}" />
       <label class="muted"><input id="m-newly-pwm" type="checkbox"${editing?.newly?.pwm_enabled ? " checked" : ""} /> Newly PWM</label>
       <input id="m-newly-freq" type="number" min="1" max="255" placeholder="PWM kHz" value="${editing?.newly?.pwm_frequency ?? 2}" />
@@ -1118,6 +1121,9 @@ async function saveMachine(): Promise<void> {
     moshi_flip_x: $<HTMLInputElement>("#m-moshi-flip-x").checked,
     moshi_flip_y: $<HTMLInputElement>("#m-moshi-flip-y").checked,
     moshi_swap_xy: $<HTMLInputElement>("#m-moshi-swap").checked,
+    k40_m3: $<HTMLInputElement>("#m-k40-m3").checked,
+    k40_pwm: $<HTMLInputElement>("#m-k40-pwm").checked,
+    k40_power_scale: Number($<HTMLInputElement>("#m-k40-scale").value) || 30,
     newly: {
       max_power: Number($<HTMLInputElement>("#m-newly-power").value) || 20,
       max_pulse_power: existing?.newly?.max_pulse_power ?? 65,

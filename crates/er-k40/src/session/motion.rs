@@ -11,7 +11,7 @@ impl<T: Transport> LhySession<T> {
     // ------------------------------------------------------------------------------------
     // Saltos y home
 
-    fn require_idle(&mut self) -> Result<(), SessionError> {
+    pub(super) fn require_idle(&mut self) -> Result<(), SessionError> {
         if self.control.state() != JobState::Idle {
             return Err(SessionError::JobActive);
         }

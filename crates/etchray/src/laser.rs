@@ -39,7 +39,7 @@ impl ControllerKind {
             ControllerKind::Ruida => "Ruida (DSP)",
             ControllerKind::Grbl => "G-code (GRBL, Marlin, Smoothieware…)",
             ControllerKind::Galvo => "Galvo (BJJCZ / EZCad2 board)",
-            ControllerKind::K40 => "K40 / Lihuiyu M2 Nano",
+            ControllerKind::K40 => "K40 / Lihuiyu M2/M3 Nano",
             ControllerKind::Moshi => "Moshiboard (MS10105)",
             ControllerKind::Newly => "NewlyDraw / Newly",
             ControllerKind::Lp2 => "LaserPecker 2",
@@ -118,6 +118,13 @@ pub struct LaserSettings {
     pub moshi: er_moshi::Settings,
     /// NewlyDraw power, PWM, current and orientation settings.
     pub newly: er_newly::Settings,
+    /// K40 M3 Nano board/hardware-PWM options.
+    #[serde(default)]
+    pub k40_m3: bool,
+    #[serde(default)]
+    pub k40_pwm: bool,
+    #[serde(default = "default_k40_power_scale")]
+    pub k40_power_scale: f64,
     /// The LaserPecker 2's own settings, written to it when connecting.
     pub lp2: er_lp2::Settings,
     pub origin: OriginCorner,
@@ -634,6 +641,10 @@ fn default_tcp_port() -> u16 {
     23
 }
 
+fn default_k40_power_scale() -> f64 {
+    30.0
+}
+
 impl Default for LaserSettings {
     fn default() -> Self {
         Self {
@@ -654,6 +665,9 @@ impl Default for LaserSettings {
             galvo: GalvoSettings::default(),
             moshi: er_moshi::Settings::default(),
             newly: er_newly::Settings::default(),
+            k40_m3: false,
+            k40_pwm: false,
+            k40_power_scale: default_k40_power_scale(),
             lp2: er_lp2::Settings::default(),
             origin: OriginCorner::TopRight,
             rapid_speed: 300.0,
@@ -1492,7 +1506,13 @@ impl Laser {
                 self.device.message = Some("Connecting to the galvo over USB…".into());
             }
             ControllerKind::K40 => {
-                self.device.send(DeviceCmd::ConnectK40 { bed: s.bed });
+                let board = if s.k40_m3 { er_k40::speed::Board::M3 } else { er_k40::speed::Board::M2 };
+                let k40_settings = er_k40::controller::Settings {
+                    board,
+                    pwm_enabled: s.k40_m3 && s.k40_pwm,
+                    power_scale: s.k40_power_scale,
+                };
+                self.device.send(DeviceCmd::ConnectK40 { bed: s.bed, settings: Box::new(k40_settings) });
                 self.device.message = Some("Connecting to the K40 over USB…".into());
             }
             ControllerKind::Moshi => {
@@ -1520,7 +1540,7 @@ impl Laser {
             ControllerKind::Grbl if s.network => format!("{} {}:{}", s.dialect.label(), s.ip, s.tcp_port),
             ControllerKind::Grbl => format!("{} {port}", s.dialect.label()),
             ControllerKind::Galvo => format!("Galvo {} {:.0} mm", s.galvo.source.label(), s.galvo.lens_size),
-            ControllerKind::K40 => "K40 (Lihuiyu M2 Nano)".into(),
+            ControllerKind::K40 => if self.settings.k40_m3 { "K40 (Lihuiyu M3 Nano)".into() } else { "K40 (Lihuiyu M2 Nano)".into() },
             ControllerKind::Moshi => "Moshiboard (MS10105)".into(),
             ControllerKind::Newly => "NewlyDraw / Newly".into(),
             ControllerKind::Lp2 => format!("LaserPecker 2 {port}"),
@@ -2084,6 +2104,21 @@ impl Laser {
                                 ui.label("Connection");
                                 ui.weak("USB (CH341 1a86:5512)");
                                 ui.end_row();
+                                ui.label("Board");
+                                ui.checkbox(&mut self.settings.k40_m3, "M3 Nano");
+                                ui.end_row();
+                                ui.label("Hardware PWM");
+                                ui.horizontal(|ui| {
+                                    ui.add_enabled(self.settings.k40_m3, egui::Checkbox::new(&mut self.settings.k40_pwm, "Enabled"));
+                                    ui.add_enabled(
+                                        self.settings.k40_m3 && self.settings.k40_pwm,
+                                        egui::DragValue::new(&mut self.settings.k40_power_scale)
+                                            .range(1.0..=50.0)
+                                            .speed(1.0)
+                                            .suffix(" % max"),
+                                    );
+                                });
+                                ui.end_row();
                             }
                             ControllerKind::Moshi => {
                                 let m = &mut self.settings.moshi;
@@ -2247,7 +2282,7 @@ impl Laser {
                 }
             }
             if self.settings.controller == ControllerKind::K40 {
-                ui.weak("K40 / Lihuiyu M2 Nano: USB CH341 board. On Windows install WinUSB (for example with Zadig) instead of the WCH driver. The M2 Nano has no software power control: set laser power on the machine's knob; layer power is ignored. Maximum speed is 140 mm/s. Click Home after connecting to find the top-left origin.");
+                ui.weak("K40 / Lihuiyu: USB CH341 board. On Windows install WinUSB (for example with Zadig) instead of the WCH driver. The M2 Nano has no software power control: set laser power on the machine's knob; layer power is ignored. On an M3 Nano (purple board, firmware >= 2024.01.18g) tick M3 Nano and optionally Hardware PWM: each layer's power is sent as an AT hardware-PWM command, scaled under the max power percentage (keep it modest; the default is 30 %). Maximum speed is 140 mm/s. Click Home after connecting to find the top-left origin.");
             }
             if self.settings.controller == ControllerKind::Moshi {
                 ui.weak("Moshiboard (MS10105 V4.XX): USB CH341 board, typically 330 × 210 mm. On Windows install WinUSB (for example with Zadig) instead of the WCH driver. Moshiboards have no software power control: set laser power on the machine's knob; layer power is ignored. Maximum speed is 256 mm/s.");

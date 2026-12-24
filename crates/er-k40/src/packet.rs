@@ -37,6 +37,11 @@ impl Frame {
         }
     }
 
+    /// Paquete con una carga de exactamente 30 bytes (usado por los comandos AT de la M3).
+    pub fn from_payload(payload: [u8; PAYLOAD_LEN], wait_finish: bool) -> Frame {
+        Frame { payload, wait_finish }
+    }
+
     /// Bytes que se escriben en el endpoint de salida (34).
     pub fn wire(&self) -> Vec<u8> {
         crc::wire_packet(&self.payload)
@@ -124,6 +129,22 @@ pub fn frame_stream(stream: &[u8]) -> Result<Vec<Frame>, FrameError> {
         }
     }
     Ok(frames)
+}
+
+/// Comando de potencia PWM por hardware de la M3 Nano.
+///
+/// MeerK40t (`lihuiyu/driver.py`, `send_at_pwm_code`) scales the 0..=1000 internal power by
+/// `power_scale` percent, splits it into quotient/remainder by 254, and sends `AT1 <m> <n>`.
+/// AT packets are padded with NUL bytes rather than `F` (`lihuiyu/controller.py`).
+pub fn at_pwm_frame(power_scale: f64, power_pct: f64) -> Frame {
+    let scale = power_scale.clamp(0.0, 100.0);
+    let internal = (power_pct.clamp(0.0, 100.0) * 10.0).clamp(0.0, 1000.0);
+    let value = internal * scale / 100.0;
+    let m = (value / 254.0).floor().clamp(0.0, 255.0) as u8;
+    let n = (value % 254.0).floor().clamp(0.0, 255.0) as u8;
+    let mut payload = [0u8; PAYLOAD_LEN];
+    payload[..5].copy_from_slice(&[b'A', b'T', b'1', m, n]);
+    Frame::from_payload(payload, false)
 }
 
 /// Paquete de pausa/reanudación en tiempo real: `PN`. MeerK40t manda el mismo paquete para las
@@ -261,5 +282,21 @@ mod tests {
         let stop = stop_frames();
         assert_eq!(texts(&stop), ["I", "IUS1P"]);
         assert_eq!(laser_off_frame().text(), "IUS1P");
+    }
+
+    #[test]
+    fn m3_pwm_at_packet_is_zero_padded_and_matches_meerk40t() {
+        // power 1000 * power_scale 30 / 100 = 300 -> m=1, n=46.
+        let f = at_pwm_frame(30.0, 100.0);
+        assert_eq!(&f.payload[..5], &[b'A', b'T', b'1', 1, 46]);
+        assert!(f.payload[5..].iter().all(|&b| b == 0));
+        assert!(!f.wait_finish);
+        let wire = f.wire();
+        assert_eq!(wire.len(), 34);
+        assert_eq!(wire[33], crc::crc8(&f.payload));
+        // Half power: 1000 * 0.5 * 30 / 100 = 150 -> m=0, n=150.
+        assert_eq!(&at_pwm_frame(30.0, 50.0).payload[..5], &[b'A', b'T', b'1', 0, 150]);
+        // Scale 0 gives a zero-power AT command.
+        assert_eq!(&at_pwm_frame(0.0, 100.0).payload[..5], &[b'A', b'T', b'1', 0, 0]);
     }
 }

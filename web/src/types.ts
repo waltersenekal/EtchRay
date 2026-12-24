@@ -89,6 +89,9 @@ export interface MachineConfig {
   moshi_flip_x: boolean;
   moshi_flip_y: boolean;
   moshi_swap_xy: boolean;
+  k40_m3: boolean;
+  k40_pwm: boolean;
+  k40_power_scale: number;
   newly: {
     max_power: number;
     max_pulse_power: number;

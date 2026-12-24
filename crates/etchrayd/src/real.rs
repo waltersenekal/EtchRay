@@ -450,9 +450,15 @@ fn connect(cfg: &MachineConfig) -> Result<(Backend, String, bool), String> {
             Ok((Backend::Galvo(Box::new(Galvo { controller, at, job: false })), "Galvo (USB)".into(), occupied))
         }
         DriverKind::K40 => {
-            let controller = er_k40::controller::Controller::connect((cfg.bed[0], cfg.bed[1]))
+            let settings = er_k40::controller::Settings {
+                board: if cfg.k40_m3 { er_k40::speed::Board::M3 } else { er_k40::speed::Board::M2 },
+                pwm_enabled: cfg.k40_m3 && cfg.k40_pwm,
+                power_scale: cfg.k40_power_scale,
+            };
+            let controller = er_k40::controller::Controller::connect_with_settings((cfg.bed[0], cfg.bed[1]), settings)
                 .map_err(|e| format!("K40 on USB: {e}"))?;
-            Ok((Backend::K40(Box::new(K40 { controller, job: false })), "K40 (Lihuiyu M2 Nano, USB)".into(), false))
+            let label = if cfg.k40_m3 { "K40 (Lihuiyu M3 Nano, USB)" } else { "K40 (Lihuiyu M2 Nano, USB)" };
+            Ok((Backend::K40(Box::new(K40 { controller, job: false })), label.into(), false))
         }
         DriverKind::Moshi => {
             let settings = er_moshi::Settings {
@@ -683,6 +689,7 @@ fn k40_layers(job: &er_job::Job) -> Vec<er_k40::controller::Layer> {
         .map(|layer| er_k40::controller::Layer {
             speed_mm_s: layer.settings.speed,
             paths: layer.paths.iter().map(|path| (path.points.iter().map(|p| (p.x, p.y)).collect(), path.power > 0.0)).collect(),
+            power_pct: layer.settings.max_power.clamp(0.0, 100.0),
         })
         .collect()
 }

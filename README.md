@@ -135,7 +135,7 @@ import summary closes properly and the serial port picker stays open while typin
 | **Marlin** (laser feature) | USB serial | 3D-printer-based lasers | ⚠️ Untested on hardware |
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
-| **K40 / Lihuiyu M2 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
+| **K40 / Lihuiyu M2 / M3 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
 | **Moshiboard MS10105** | USB (CH341) | Older CO₂ lasers | ⚠️ Needs hardware validation |
 | **NewlyDraw / Newly** (`0471:0999`) | USB (interrupt + bulk) | Older CO₂ lasers running NewlyDraw | ⚠️ Needs hardware validation |
 | **BJJCZ / LMC galvo** (EZCad2 and BSL / DBK2JP boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware by EtchRay · BSL CO2/fiber verified by CtrlBSL author |
@@ -468,12 +468,13 @@ The LP2 doesn't speak G-code, so it has its own controller type instead of a dev
 </details>
 
 <details>
-<summary><b>K40 / Lihuiyu M2 Nano (LHYMICRO-GL)</b></summary>
+<summary><b>K40 / Lihuiyu M2 / M3 Nano (LHYMICRO-GL)</b></summary>
 
 1. On Windows, bind the K40's CH341 USB board (`1a86:5512`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close K40 Whisperer, MeerK40t and LaserDRW first: only one program can hold the board. On Linux, add a udev rule for `1a86:5512` or run as root.
-2. Choose **K40 / Lihuiyu M2 Nano**, set its work area (usually about 300 × 200 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
-3. **Power is set on the machine's knob.** The stock M2 Nano has no software power control; layer power above 0 fires the laser and 0 keeps it off. Speed works up to 140 mm/s.
-4. Set each layer's speed, then **Frame** traces the outline with the laser off, as on the other gantry controllers.
+2. Choose **K40 / Lihuiyu M2/M3 Nano**, set its work area (usually about 300 × 200 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
+3. **M2 Nano power is set on the machine's knob.** The stock M2 Nano has no software power control; layer power above 0 fires the laser and 0 keeps it off. Speed works up to 140 mm/s.
+4. **M3 Nano (purple board) hardware PWM:** tick **M3 Nano** under the controller settings; for firmware 2024.01.18g or newer also tick **Hardware PWM** and set the max power percentage (default 30 %). EtchRay sends the M3 `AT1 m n` power command before each layer, scaling layer power under that maximum. Leave PWM off for older M3 revisions (they behave like an M2+); this path still needs hardware validation, and setting the maximum too high can damage a tube.
+5. Set each layer's speed, then **Frame** traces the outline with the laser off, as on the other gantry controllers.
 
 K40/Lihuiyu support uses the open-source [Tlaku](https://github.com/jahziel1/tlaku) Lihuiyu driver (MIT) and MeerK40t protocol work; see `crates/er-k40` and `NOTICE`. It is tested against the simulated board and needs hardware validation — please report how it goes.
 
@@ -597,7 +598,7 @@ settings it needs.
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
-- [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2 Nano driver, Moshiboard driver and Newly driver
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2/M3 Nano driver (including M3 hardware PWM), Moshiboard driver and Newly driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
