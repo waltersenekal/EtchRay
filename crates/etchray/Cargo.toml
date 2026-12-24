@@ -12,6 +12,7 @@ er-geom = { path = "../er-geom" }
 er-grbl = { path = "../er-grbl" }
 er-k40 = { path = "../er-k40" }
 er-moshi = { path = "../er-moshi" }
+er-newly = { path = "../er-newly" }
 er-io = { path = "../er-io" }
 er-job = { path = "../er-job" }
 er-lp2 = { path = "../er-lp2" }

@@ -1924,6 +1924,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "er-newly"
+version = "0.3.3"
+dependencies = [
+ "rusb",
+ "serde",
+]
+
+[[package]]
 name = "er-raster"
 version = "0.3.3"
 dependencies = [
@@ -1970,6 +1978,7 @@ dependencies = [
  "er-k40",
  "er-lp2",
  "er-moshi",
+ "er-newly",
  "er-raster",
  "er-ruida",
  "if-addrs",
@@ -1999,6 +2008,7 @@ dependencies = [
  "er-k40",
  "er-lp2",
  "er-moshi",
+ "er-newly",
  "er-ruida",
  "png",
  "rcgen",
