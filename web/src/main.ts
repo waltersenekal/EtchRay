@@ -847,6 +847,7 @@ function defaultOrigin(driver: MachineConfig["driver"]): MachineConfig["origin"]
       return "BottomLeft";
     case "galvo":
     case "k40":
+    case "moshi":
     case "lp2":
       return "TopLeft";
   }
@@ -901,6 +902,7 @@ function machinesAdminHtml(): string {
         <option value="ruida"${driver === "ruida" ? " selected" : ""}>Ruida (Ethernet)</option>
         <option value="galvo"${driver === "galvo" ? " selected" : ""}>Galvo (BJJCZ, USB)</option>
         <option value="k40"${driver === "k40" ? " selected" : ""}>K40 / Lihuiyu M2 Nano (USB)</option>
+        <option value="moshi"${driver === "moshi" ? " selected" : ""}>Moshiboard MS10105 (USB)</option>
         <option value="lp2"${driver === "lp2" ? " selected" : ""}>LaserPecker 2 (USB)</option>
       </select>
       <input id="m-bedw" type="number" min="1" step="1" placeholder="Bed W" value="${editing?.bed[0] ?? 600}" />
@@ -933,6 +935,9 @@ function machinesAdminHtml(): string {
       <label class="muted"><input id="m-galvo-flip-x" type="checkbox"${editing?.galvo_flip_x ? " checked" : ""} /> flip X</label>
       <label class="muted"><input id="m-galvo-flip-y" type="checkbox"${editing?.galvo_flip_y ?? true ? " checked" : ""} /> flip Y</label>
       <label class="muted"><input id="m-galvo-swap" type="checkbox"${editing?.galvo_swap_xy ?? true ? " checked" : ""} /> swap XY</label>
+      <label class="muted"><input id="m-moshi-flip-x" type="checkbox"${editing?.moshi_flip_x ? " checked" : ""} /> Moshi flip X</label>
+      <label class="muted"><input id="m-moshi-flip-y" type="checkbox"${editing?.moshi_flip_y ? " checked" : ""} /> Moshi flip Y</label>
+      <label class="muted"><input id="m-moshi-swap" type="checkbox"${editing?.moshi_swap_xy ? " checked" : ""} /> Moshi swap XY</label>
       <label class="muted"><input id="m-lp2-roller" type="checkbox"${editing?.lp2_roller ? " checked" : ""} /> LP2 roller</label>
     </div>
     <div class="row">
@@ -1098,6 +1103,9 @@ async function saveMachine(): Promise<void> {
     galvo_flip_x: $<HTMLInputElement>("#m-galvo-flip-x").checked,
     galvo_flip_y: $<HTMLInputElement>("#m-galvo-flip-y").checked,
     galvo_swap_xy: $<HTMLInputElement>("#m-galvo-swap").checked,
+    moshi_flip_x: $<HTMLInputElement>("#m-moshi-flip-x").checked,
+    moshi_flip_y: $<HTMLInputElement>("#m-moshi-flip-y").checked,
+    moshi_swap_xy: $<HTMLInputElement>("#m-moshi-swap").checked,
     lp2_roller: $<HTMLInputElement>("#m-lp2-roller").checked,
     origin: $<HTMLSelectElement>("#m-origin").value,
     rapid_speed: Number($<HTMLInputElement>("#m-rapid").value) || 100

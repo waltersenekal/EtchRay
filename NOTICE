@@ -27,6 +27,10 @@ work from MeerK40t (https://github.com/meerk40t/meerk40t), Copyright (c) 2021 me
 License, and uses CRC-8 tables from Arjen Lentz (BSD-2-Clause). Adaptations for EtchRay are
 documented in crates/er-k40/README.md.
 
+crates/er-moshi is adapted from MeerK40t's `meerk40t/moshi` protocol and builder
+(https://github.com/meerk40t/meerk40t), Copyright (c) 2021 meerk40t, MIT License (see
+crates/er-moshi/LICENSE). There is no affiliation with or endorsement by MeerK40t.
+
 boxes.py is an optional external web tool, not part of EtchRay. The External Tools menu links to
 the public boxes.py site at https://boxes.hackerspace-bamberg.de/. EtchRay is not affiliated with
 boxes.py; we just love their work and take no credit for it. boxes.py is Copyright (C) Florian Festi

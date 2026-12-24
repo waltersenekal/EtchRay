@@ -1,0 +1,9 @@
+[package]
+name = "er-moshi"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+er-k40 = { path = "../er-k40" }
+serde = { version = "1.0.229", features = ["derive"] }

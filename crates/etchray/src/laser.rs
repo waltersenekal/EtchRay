@@ -23,12 +23,14 @@ pub enum ControllerKind {
     Galvo,
     /// K40/Lihuiyu M2 Nano board (LHYMICRO-GL over USB).
     K40,
+    /// Moshiboard MS10105 V4.XX controller (CH341 USB).
+    Moshi,
     /// LaserPecker 2, which has its own USB protocol (other LaserPecker models speak G-code).
     Lp2,
 }
 
 impl ControllerKind {
-    pub const ALL: [ControllerKind; 5] = [ControllerKind::Ruida, ControllerKind::Grbl, ControllerKind::Galvo, ControllerKind::K40, ControllerKind::Lp2];
+    pub const ALL: [ControllerKind; 6] = [ControllerKind::Ruida, ControllerKind::Grbl, ControllerKind::Galvo, ControllerKind::K40, ControllerKind::Moshi, ControllerKind::Lp2];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -36,6 +38,7 @@ impl ControllerKind {
             ControllerKind::Grbl => "G-code (GRBL, Marlin, Smoothieware…)",
             ControllerKind::Galvo => "Galvo (BJJCZ / EZCad2 board)",
             ControllerKind::K40 => "K40 / Lihuiyu M2 Nano",
+            ControllerKind::Moshi => "Moshiboard (MS10105)",
             ControllerKind::Lp2 => "LaserPecker 2",
         }
     }
@@ -45,7 +48,7 @@ impl ControllerKind {
         match self {
             ControllerKind::Ruida => OriginCorner::TopRight,
             ControllerKind::Grbl => OriginCorner::BottomLeft,
-            ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Lp2 => OriginCorner::TopLeft,
+            ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Moshi | ControllerKind::Lp2 => OriginCorner::TopLeft,
         }
     }
 
@@ -54,7 +57,7 @@ impl ControllerKind {
     pub fn default_speed_unit(self) -> SpeedUnit {
         match self {
             ControllerKind::Grbl => SpeedUnit::PerMinute,
-            ControllerKind::Ruida | ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Lp2 => SpeedUnit::PerSecond,
+            ControllerKind::Ruida | ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Moshi | ControllerKind::Lp2 => SpeedUnit::PerSecond,
         }
     }
 }
@@ -108,6 +111,8 @@ pub struct LaserSettings {
     pub dialect: Dialect,
     pub custom_gcode: CustomGcode,
     pub galvo: GalvoSettings,
+    /// Moshiboard orientation and travel speed.
+    pub moshi: er_moshi::Settings,
     /// The LaserPecker 2's own settings, written to it when connecting.
     pub lp2: er_lp2::Settings,
     pub origin: OriginCorner,
@@ -642,6 +647,7 @@ impl Default for LaserSettings {
             dialect: Dialect::Grbl,
             custom_gcode: CustomGcode::default(),
             galvo: GalvoSettings::default(),
+            moshi: er_moshi::Settings::default(),
             lp2: er_lp2::Settings::default(),
             origin: OriginCorner::TopRight,
             rapid_speed: 300.0,
@@ -1022,8 +1028,8 @@ impl Laser {
         if let Some(field) = self.settings.fixed_field() {
             return MachineConfig { bed: field, origin: OriginCorner::TopLeft, rapid_speed: er_lp2::MAX_SPEED };
         }
-        if self.settings.controller == ControllerKind::K40 {
-            // The M2 Nano's 0,0 is its top-left home and it has no configurable origin corner.
+        if matches!(self.settings.controller, ControllerKind::K40 | ControllerKind::Moshi) {
+            // The M2 Nano and Moshiboard 0,0 is their top-left home and they have no configurable origin.
             return MachineConfig { bed, origin: OriginCorner::TopLeft, rapid_speed: self.settings.rapid_speed };
         }
         MachineConfig { bed, origin: self.settings.origin, rapid_speed: self.settings.rapid_speed }
@@ -1483,6 +1489,10 @@ impl Laser {
                 self.device.send(DeviceCmd::ConnectK40 { bed: s.bed });
                 self.device.message = Some("Connecting to the K40 over USB…".into());
             }
+            ControllerKind::Moshi => {
+                self.device.send(DeviceCmd::ConnectMoshi { bed: s.bed, settings: Box::new(s.moshi.clone()) });
+                self.device.message = Some("Connecting to the Moshiboard over USB…".into());
+            }
             ControllerKind::Lp2 => {
                 self.device.send(DeviceCmd::ConnectLp2 { port: s.serial_port.clone(), settings: s.lp2, changed: self.lp2_changed });
                 self.lp2_changed = false;
@@ -1501,6 +1511,7 @@ impl Laser {
             ControllerKind::Grbl => format!("{} {port}", s.dialect.label()),
             ControllerKind::Galvo => format!("Galvo {} {:.0} mm", s.galvo.source.label(), s.galvo.lens_size),
             ControllerKind::K40 => "K40 (Lihuiyu M2 Nano)".into(),
+            ControllerKind::Moshi => "Moshiboard (MS10105)".into(),
             ControllerKind::Lp2 => format!("LaserPecker 2 {port}"),
         }
     }
@@ -2063,6 +2074,19 @@ impl Laser {
                                 ui.weak("USB (CH341 1a86:5512)");
                                 ui.end_row();
                             }
+                            ControllerKind::Moshi => {
+                                let m = &mut self.settings.moshi;
+                                ui.label("Connection");
+                                ui.weak("USB (CH341 1a86:5512)");
+                                ui.end_row();
+                                ui.label("Orientation");
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut m.flip_x, "Flip X");
+                                    ui.checkbox(&mut m.flip_y, "Flip Y");
+                                    ui.checkbox(&mut m.swap_xy, "Swap X/Y");
+                                });
+                                ui.end_row();
+                            }
                             ControllerKind::Lp2 => self.port_row(ui),
                         }
                     });
@@ -2144,7 +2168,12 @@ impl Laser {
                         }
                         return;
                     }
-                    if self.settings.controller != ControllerKind::K40 {
+                    if self.settings.controller == ControllerKind::Moshi {
+                        ui.label("Travel speed");
+                        ui.add(speed.edit(&mut self.settings.moshi.travel_speed, 10.0..=256.0));
+                        ui.end_row();
+                    }
+                    if !matches!(self.settings.controller, ControllerKind::K40 | ControllerKind::Moshi) {
                         ui.label("Origin");
                         egui::ComboBox::from_id_salt("origin").selected_text(self.settings.origin.label()).show_ui(ui, |ui| {
                             for o in OriginCorner::ALL {
@@ -2175,6 +2204,9 @@ impl Laser {
             }
             if self.settings.controller == ControllerKind::K40 {
                 ui.weak("K40 / Lihuiyu M2 Nano: USB CH341 board. On Windows install WinUSB (for example with Zadig) instead of the WCH driver. The M2 Nano has no software power control: set laser power on the machine's knob; layer power is ignored. Maximum speed is 140 mm/s. Click Home after connecting to find the top-left origin.");
+            }
+            if self.settings.controller == ControllerKind::Moshi {
+                ui.weak("Moshiboard (MS10105 V4.XX): USB CH341 board, typically 330 × 210 mm. On Windows install WinUSB (for example with Zadig) instead of the WCH driver. Moshiboards have no software power control: set laser power on the machine's knob; layer power is ignored. Maximum speed is 256 mm/s.");
             }
             if self.settings.controller == ControllerKind::Lp2 {
                 ui.weak("The LaserPecker 2 marks a 100 × 100 mm field (100 × 2000 mm with the electric roller). Speeds are set as depth (1-100 %), as in its own app. On Windows it needs the CH340 driver.");
@@ -2460,7 +2492,7 @@ impl Laser {
             ControllerKind::Grbl => !self.settings.network,
             ControllerKind::Lp2 => true,
             ControllerKind::Ruida => self.settings.ruida_usb,
-            ControllerKind::Galvo | ControllerKind::K40 => false,
+            ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Moshi => false,
         }
     }
 

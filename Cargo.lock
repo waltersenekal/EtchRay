@@ -1916,6 +1916,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "er-moshi"
+version = "0.3.3"
+dependencies = [
+ "er-k40",
+ "serde",
+]
+
+[[package]]
 name = "er-raster"
 version = "0.3.3"
 dependencies = [
@@ -1961,6 +1969,7 @@ dependencies = [
  "er-job",
  "er-k40",
  "er-lp2",
+ "er-moshi",
  "er-raster",
  "er-ruida",
  "if-addrs",
@@ -1989,6 +1998,7 @@ dependencies = [
  "er-job",
  "er-k40",
  "er-lp2",
+ "er-moshi",
  "er-ruida",
  "png",
  "rcgen",

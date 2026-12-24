@@ -14,7 +14,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// The controllers offered in the wizard: a family, the G-code flavour, and a short description.
-const CHOICES: [(ControllerKind, Dialect, &str, &str); 9] = [
+const CHOICES: [(ControllerKind, Dialect, &str, &str); 10] = [
     (ControllerKind::Grbl, Dialect::Grbl, "GRBL", "Most diode lasers and hobby CNC boards (GRBL 1.1 or later, laser mode)"),
     (ControllerKind::Grbl, Dialect::GrblM3, "GRBL-M3", "GRBL boards without variable-power laser mode, or older GRBL"),
     (ControllerKind::Grbl, Dialect::Marlin, "Marlin", "3D-printer style boards running Marlin firmware"),
@@ -23,6 +23,7 @@ const CHOICES: [(ControllerKind, Dialect, &str, &str); 9] = [
     (ControllerKind::Ruida, Dialect::Grbl, "Ruida", "CO₂ lasers with a Ruida DSP controller (RDC644x, 654x, 634x…), over Ethernet or USB"),
     (ControllerKind::Galvo, Dialect::Grbl, "Galvo (BJJCZ / BSL board)", "Fiber, UV and CO₂ galvo markers with a BJJCZ/EZCad2 or BSL/DBK2JP USB board"),
     (ControllerKind::K40, Dialect::Grbl, "K40 (Lihuiyu M2 Nano)", "The common K40 CO₂ laser with an M2 Nano / Lihuiyu USB controller (LHYMICRO-GL). Power is set on the machine's knob."),
+    (ControllerKind::Moshi, Dialect::Grbl, "Moshiboard (MS10105)", "Older CO₂ lasers with a Moshiboard MS10105 V4.XX CH341 USB controller. Power is set on the machine's knob."),
     (ControllerKind::Lp2, Dialect::Grbl, "LaserPecker 2", "The LaserPecker LP2 over USB. Other LaserPecker models use GRBL (or import their LightBurn device file)."),
 ];
 
@@ -83,6 +84,10 @@ impl Wizard {
                 s.bed = (300.0, 200.0);
                 s.home_on_connect = true;
             }
+            ControllerKind::Moshi => {
+                s.bed = (330.0, 210.0);
+                s.home_on_connect = true;
+            }
             ControllerKind::Lp2 => s.bed = s.lp2.field(),
         }
         self.name = label.to_string();
@@ -94,7 +99,7 @@ impl Wizard {
         if self.settings.controller == ControllerKind::Ruida {
             steps.push(Step::Connection);
         }
-        if !matches!(self.settings.controller, ControllerKind::Galvo | ControllerKind::K40) {
+        if !matches!(self.settings.controller, ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Moshi) {
             steps.push(Step::Address);
         }
         steps.push(Step::Name);
@@ -227,6 +232,7 @@ impl Wizard {
                         ControllerKind::Grbl if self.settings.dialect.is_grbl() => "Width × height the head can travel. Read from the controller ($130 × $131), or type it.",
                         ControllerKind::Grbl => "Width × height the head can travel.",
                         ControllerKind::K40 => "The K40's usable area is usually about 300 × 200 mm; enter the size you want jobs checked against.",
+                        ControllerKind::Moshi => "The Moshiboard's common bed is about 330 × 210 mm; enter the size you want jobs checked against.",
                         ControllerKind::Lp2 => "Speeds are set as depth (1-100 %), as in the LaserPecker app: deeper is slower.",
                     });
                 }
@@ -429,6 +435,7 @@ pub fn summary(p: &DeviceProfile, units: Units) -> Vec<String> {
         ControllerKind::Grbl => format!("{} over USB, {} at {} baud", s.dialect.label(), port(&s.serial_port), s.baud),
         ControllerKind::Galvo => format!("Galvo ({}) over USB", s.galvo.source.label()),
         ControllerKind::K40 => "K40 / Lihuiyu M2 Nano over USB".into(),
+        ControllerKind::Moshi => "Moshiboard (MS10105) over USB".into(),
         ControllerKind::Lp2 => format!("LaserPecker 2 over USB, {}", port(&s.serial_port)),
     };
     let size = if s.controller == ControllerKind::Galvo {
@@ -454,6 +461,7 @@ pub fn subtitle(s: &LaserSettings) -> String {
         ControllerKind::Grbl => format!("{} · G-code", s.dialect.label()),
         ControllerKind::Galvo => format!("Galvo · {} board", s.galvo.board.label()),
         ControllerKind::K40 => "K40 · Lihuiyu M2 Nano".into(),
+        ControllerKind::Moshi => "Moshi · MS10105".into(),
         ControllerKind::Lp2 => "LaserPecker 2 · USB".into(),
     }
 }
