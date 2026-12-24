@@ -116,6 +116,7 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
             "Ruida" => (DriverKind::Ruida, true, None),
             "Grbl" => (DriverKind::Grbl, true, None),
             "Galvo" => (DriverKind::Galvo, true, None),
+            "K40" => (DriverKind::K40, true, None),
             "Lp2" => (DriverKind::Lp2, true, None),
             other => (DriverKind::Grbl, false, Some(format!("the farm has no {} driver yet", if other.is_empty() { "unknown" } else { other }))),
         };
@@ -128,7 +129,7 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
         let origin = settings.origin.unwrap_or(match driver {
             DriverKind::Ruida => OriginCorner::TopRight,
             DriverKind::Grbl => OriginCorner::BottomLeft,
-            DriverKind::Galvo | DriverKind::Lp2 => OriginCorner::TopLeft,
+            DriverKind::Galvo | DriverKind::K40 | DriverKind::Lp2 => OriginCorner::TopLeft,
         });
         let rapid_speed = settings.rapid_speed.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(100.0);
 
@@ -216,6 +217,9 @@ pub fn parse(text: &str, existing: &[MachineConfig]) -> Result<Vec<ImportDevice>
                     };
                     draft.galvo_lens = if lens > 0.0 { lens } else { 110.0 };
                     draft.bed = [draft.galvo_lens, draft.galvo_lens];
+                }
+                DriverKind::K40 => {
+                    draft.origin = OriginCorner::TopLeft;
                 }
                 DriverKind::Lp2 => {
                     draft.serial_port = settings.serial_port.trim().to_string();
@@ -318,6 +322,16 @@ mod tests {
         assert!(!device.draft.galvo_flip_y);
         assert!(!device.draft.galvo_swap_xy);
         assert_eq!(device.draft.bed, [200.0, 200.0]);
+        assert_eq!(device.draft.origin, OriginCorner::TopLeft);
+    }
+
+    #[test]
+    fn a_k40_device_keeps_its_bed_and_top_left_origin() {
+        let file = r#"{"devices":[{"name":"K40","settings":{"controller":"K40","bed":[300.0,200.0],"origin":"BottomRight"}}]}"#;
+        let device = &parse(file, &[]).expect("parses")[0];
+        assert!(device.supported);
+        assert_eq!(device.draft.driver, DriverKind::K40);
+        assert_eq!(device.draft.bed, [300.0, 200.0]);
         assert_eq!(device.draft.origin, OriginCorner::TopLeft);
     }
 

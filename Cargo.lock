@@ -1891,6 +1891,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "er-k40"
+version = "0.3.2"
+dependencies = [
+ "er-k40-core",
+ "er-k40-i18n",
+ "rusb",
+]
+
+[[package]]
+name = "er-k40-core"
+version = "0.3.2"
+
+[[package]]
+name = "er-k40-i18n"
+version = "0.3.2"
+
+[[package]]
 name = "er-lp2"
 version = "0.3.2"
 dependencies = [
@@ -1942,6 +1959,7 @@ dependencies = [
  "er-grbl",
  "er-io",
  "er-job",
+ "er-k40",
  "er-lp2",
  "er-raster",
  "er-ruida",
@@ -1969,6 +1987,7 @@ dependencies = [
  "er-geom",
  "er-grbl",
  "er-job",
+ "er-k40",
  "er-lp2",
  "er-ruida",
  "png",
