@@ -92,6 +92,11 @@ jobs:
         shell: bash
         run: cargo test --workspace --locked
 
+      - name: Check docs and screenshot versions (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: python3 scripts/check-docs.py
+
       - name: Set up Node (Linux)
         if: matrix.platform == 'linux'
         uses: actions/setup-node@v7

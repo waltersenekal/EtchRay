@@ -69,14 +69,22 @@ On the release branch, before opening the release pull request:
 
 ```bash
 python3 scripts/bump_version.py minor       # or patch / major
-sh scripts/build-manual.sh                  # rebuild the PDF with the new version
+# Recapture the version-bearing screenshots listed in docs/manual/assets/screenshot-versions.json
+# following docs/IMAGE-GUIDE.md, then update its "captured_for" value to the new version.
+WEASYPRINT=weasyprint sh scripts/build-manual.sh
+python3 scripts/build-site-manual.py
+python3 scripts/check-docs.py
 ```
 
 `scripts/bump_version.py` updates the workspace version in `Cargo.toml`, every matching package in
 `Cargo.lock`, and adds a dated entry at the top of `CHANGELOG.md`. Replace the generated changelog
 placeholder with the release notes, refresh the manual screenshots and index (`docs/IMAGE-GUIDE.md`),
 rebuild the PDF and website manual, and fill the release/PR notes under `docs/release-notes/` and
-`docs/pr-notes/`. Then commit those changes together with the rebuilt PDF:
+`docs/pr-notes/`. Version-bearing screenshots must be recaptured after the bump and
+`docs/manual/assets/screenshot-versions.json` updated to the new version before the release PR;
+`scripts/check-docs.py` fails while the manifest and `Cargo.toml` disagree, and the Linux build step
+runs it. Stale screenshots are a release blocker, not something to note and waive in the PR. Then
+commit those changes together with the rebuilt PDF:
 
 ```bash
 git add Cargo.toml Cargo.lock CHANGELOG.md docs/manual/EtchRay-User-Manual.pdf
