@@ -21,7 +21,7 @@ const CHOICES: [(ControllerKind, Dialect, &str, &str); 8] = [
     (ControllerKind::Grbl, Dialect::Smoothieware, "Smoothieware", "Smoothieboard and other boards running Smoothieware"),
     (ControllerKind::Grbl, Dialect::Custom, "Custom G-code", "Any other G-code controller: you set the commands"),
     (ControllerKind::Ruida, Dialect::Grbl, "Ruida", "CO₂ lasers with a Ruida DSP controller (RDC644x, 654x, 634x…), over Ethernet or USB"),
-    (ControllerKind::Galvo, Dialect::Grbl, "Galvo (EZCad2 board)", "Fiber, UV and CO₂ galvo markers with a BJJCZ / EZCad2 USB board"),
+    (ControllerKind::Galvo, Dialect::Grbl, "Galvo (BJJCZ / BSL board)", "Fiber, UV and CO₂ galvo markers with a BJJCZ/EZCad2 or BSL/DBK2JP USB board"),
     (ControllerKind::Lp2, Dialect::Grbl, "LaserPecker 2", "The LaserPecker LP2 over USB. Other LaserPecker models use GRBL (or import their LightBurn device file)."),
 ];
 
@@ -445,7 +445,7 @@ pub fn subtitle(s: &LaserSettings) -> String {
         ControllerKind::Ruida => format!("Ruida · {}", if s.ruida_usb { "USB" } else { "Ethernet" }),
         ControllerKind::Grbl if s.network => format!("{} · Network", s.dialect.label()),
         ControllerKind::Grbl => format!("{} · G-code", s.dialect.label()),
-        ControllerKind::Galvo => "Galvo · EZCad2 board".into(),
+        ControllerKind::Galvo => format!("Galvo · {} board", s.galvo.board.label()),
         ControllerKind::Lp2 => "LaserPecker 2 · USB".into(),
     }
 }

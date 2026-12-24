@@ -465,13 +465,15 @@ The LP2 doesn't speak G-code, so it has its own controller type instead of a dev
 </details>
 
 <details>
-<summary><b>Galvo (BJJCZ / EZCad2 boards)</b></summary>
+<summary><b>Galvo (BJJCZ / EZCad2 and BSL / DBK2JP boards)</b></summary>
 
-1. On Windows, replace the board's EZCad driver with **WinUSB** using [Zadig](https://zadig.akeo.ie/). EZCad won't be able to use the board until you switch the driver back.
-2. Choose **Galvo**, then your laser source (Fiber, CO2 or UV), and enter the **lens field size**. The work area follows it.
+1. On Windows, a **BJJCZ / EZCad2** board needs its EZCad driver replaced with **WinUSB** using [Zadig](https://zadig.akeo.ie/); EZCad won't be able to use the board until you switch the driver back. A **BSL / SeaCAD DBK2JP** board uses its stock Cypress CYUSB3 driver and needs no driver swap.
+2. Choose **Galvo**, then the **controller board** (Auto detects either a BJJCZ/EZCad2 or BSL/DBK2JP board), your laser source (Fiber, CO2 or UV), and enter the **lens field size**. The work area follows it.
 3. Adjust the flip/swap orientation if your marks come out mirrored or rotated, and the laser delays if corners burn too much or too little.
 4. Set each layer's **frequency** in the Cut Settings editor.
 5. **Frame** traces the job with the red pointer.
+
+BSL/DBK2JP support is new and uses [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy (WTFPL; see `crates/er-bsl` and `NOTICE`). CO2 and fiber output are verified by its author; UV, green, YAG and MOPA output are unverified, and pause/resume is not supported on BSL boards yet. Treat the first run on a new board as a bench test.
 
 </details>
 
@@ -557,7 +559,8 @@ settings it needs.
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
 - [ ] Prebuilt macOS downloads (temporarily disabled; build from source with `scripts/macos-app.sh`)
-- [ ] More controllers (Trocen, TopWisdom, EZCad3, BSL), if their protocols become publicly documented
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver
+- [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
 
@@ -578,6 +581,7 @@ EtchRay's controller support is built from publicly available documentation and 
 
 - [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida and galvo drivers were an invaluable protocol reference.
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
+- [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - The EduTech Wiki's *Ruida* protocol page.
 - The [GRBL](https://github.com/gnea/grbl), [Marlin](https://marlinfw.org) and [Smoothieware](https://smoothieware.org) documentation.
 - The Rust libraries EtchRay is built on, including [egui](https://github.com/emilk/egui), [kurbo](https://github.com/linebender/kurbo), [geo](https://github.com/georust/geo), [usvg](https://github.com/linebender/resvg), [tiny-skia](https://github.com/linebender/tiny-skia), [image](https://github.com/image-rs/image), [serialport](https://github.com/serialport/serialport-rs), [rusb](https://github.com/a1ien/rusb) and [nokhwa](https://github.com/l1npengtul/nokhwa).

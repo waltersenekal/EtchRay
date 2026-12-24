@@ -4,7 +4,7 @@ use crate::device::{Device, DeviceCmd, MachineLayer, RuidaTarget};
 use crate::device_wizard::{self, Finder, FinderOutcome, Wizard, WizardOutcome};
 use crate::units::{Speed, SpeedUnit, Units};
 use er_doc::Layer;
-use er_galvo::{GalvoSettings, Source};
+use er_galvo::{GalvoBoard, GalvoSettings, Source};
 use er_geom::Point;
 use er_grbl::{CustomGcode, Dialect, GcodeOptions, RotaryAxis};
 use er_job::{BuildOptions, Job, MachineConfig, OriginCorner};
@@ -2018,6 +2018,13 @@ impl Laser {
                             }
                             ControllerKind::Galvo => {
                                 let g = &mut self.settings.galvo;
+                                ui.label("Controller board");
+                                egui::ComboBox::from_id_salt("galvo-board").selected_text(g.board.label()).show_ui(ui, |ui| {
+                                    for b in GalvoBoard::ALL {
+                                        ui.selectable_value(&mut g.board, b, b.label());
+                                    }
+                                });
+                                ui.end_row();
                                 ui.label("Laser source");
                                 egui::ComboBox::from_id_salt("galvo-source").selected_text(g.source.label()).show_ui(ui, |ui| {
                                     for s in [Source::Fiber, Source::Co2, Source::Uv] {
@@ -2140,7 +2147,7 @@ impl Laser {
                 });
             }
             if self.settings.controller == ControllerKind::Galvo {
-                ui.weak("On Windows the board needs the WinUSB driver (install it with Zadig) instead of the EZCad driver.");
+                ui.weak("On Windows a BJJCZ/EZCad2 board needs the WinUSB driver (install it with Zadig) instead of the EZCad driver; a BSL/DBK2JP board uses its stock Cypress CYUSB3 driver. BSL support uses CtrlBSL by gamerpaddy (WTFPL).");
                 let lens = self.settings.galvo.lens_size;
                 if *bed != (lens, lens) {
                     *bed = (lens, lens);
