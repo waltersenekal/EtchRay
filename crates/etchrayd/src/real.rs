@@ -11,7 +11,9 @@ use er_lp2::{JobState as Lp2JobState, Settings as Lp2Settings, State as Lp2State
 use er_ruida::{Controller, RdLayer, RdPath, RuidaModel};
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -52,17 +54,24 @@ pub enum DriverEvent {
 pub struct Driver {
     tx: Sender<DriverCmd>,
     rx: Receiver<DriverEvent>,
+    /// Set immediately by Stop so a streaming job can abort while the Stop command waits.
+    stop: Arc<AtomicBool>,
 }
 
 impl Driver {
     pub fn spawn(cfg: MachineConfig) -> Self {
         let (tx, commands) = mpsc::channel();
         let (events, rx) = mpsc::channel();
-        let _ = thread::Builder::new().name(format!("driver-{}", cfg.id)).spawn(move || worker(cfg, commands, events));
-        Self { tx, rx }
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
+        let _ = thread::Builder::new().name(format!("driver-{}", cfg.id)).spawn(move || worker(cfg, commands, events, worker_stop));
+        Self { tx, rx, stop }
     }
 
     pub fn send(&self, cmd: DriverCmd) -> bool {
+        if matches!(cmd, DriverCmd::Stop) {
+            self.stop.store(true, Ordering::SeqCst);
+        }
         self.tx.send(cmd).is_ok()
     }
 
@@ -184,7 +193,7 @@ impl ActiveJob {
     }
 }
 
-fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<DriverEvent>) {
+fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<DriverEvent>, stop: Arc<AtomicBool>) {
     let mut backend: Option<Backend> = None;
     let mut job: Option<ActiveJob> = None;
     let mut failures = 0u32;
@@ -264,6 +273,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                     }
                 }
                 DriverCmd::Run(spec) => {
+                    stop.store(false, Ordering::SeqCst);
                     let Some(active) = backend.as_mut() else {
                         let _ = events.send(DriverEvent::Error("Not connected".into()));
                         continue;
@@ -271,7 +281,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                     let result = match active {
                         Backend::Grbl(grbl) => start_grbl(grbl, &spec, &cfg),
                         Backend::Ruida(controller) => start_ruida(controller, &spec, &events),
-                        Backend::Galvo(galvo) => start_galvo(galvo, &spec, &events),
+                        Backend::Galvo(galvo) => start_galvo(galvo, &spec, &events, &stop),
                         Backend::Lp2(lp2) => start_lp2(lp2, &spec, &events),
                     };
                     match result {
@@ -564,7 +574,7 @@ fn galvo_layers(job: &er_job::Job) -> Vec<GalvoLayer> {
         .collect()
 }
 
-fn start_galvo(galvo: &mut Galvo, spec: &JobSpec, events: &Sender<DriverEvent>) -> Result<(), String> {
+fn start_galvo(galvo: &mut Galvo, spec: &JobSpec, events: &Sender<DriverEvent>, stop: &AtomicBool) -> Result<(), String> {
     let layers = galvo_layers(&spec.layers);
     if layers.iter().all(|layer| layer.paths.is_empty()) {
         return Err("The job has no path".into());
@@ -572,10 +582,14 @@ fn start_galvo(galvo: &mut Galvo, spec: &JobSpec, events: &Sender<DriverEvent>) 
     let _ = events.send(DriverEvent::Progress { fraction: 0.0 });
     let skipped = galvo
         .controller
-        .run_job(&layers, |sent, total| {
-            let fraction = if total > 0 { sent as f64 / total as f64 } else { 0.0 };
-            let _ = events.send(DriverEvent::Progress { fraction });
-        })
+        .run_job_cancellable(
+            &layers,
+            |sent, total| {
+                let fraction = if total > 0 { sent as f64 / total as f64 } else { 0.0 };
+                let _ = events.send(DriverEvent::Progress { fraction });
+            },
+            stop,
+        )
         .map_err(|e| format!("Galvo job failed: {e}"))?;
     galvo.job = true;
     if skipped > 0 {

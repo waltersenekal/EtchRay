@@ -566,7 +566,7 @@ impl Worker {
                 }
             }
             other => {
-                if matches!(other, DeviceCmd::MoveTo(..) | DeviceCmd::JogBy(..) | DeviceCmd::Frame(..)) {
+                if matches!(other, DeviceCmd::Run { .. } | DeviceCmd::MoveTo(..) | DeviceCmd::JogBy(..) | DeviceCmd::Frame(..)) {
                     self.abort.store(false, Ordering::SeqCst);
                 }
                 let was_ruida = matches!(self.backend, Some(Backend::Ruida(_)));
@@ -579,7 +579,7 @@ impl Worker {
                     None => Err("Not connected".to_string()),
                     Some(Backend::Ruida(c)) => ruida_command(c, other, &self.tx, &self.ctx, &self.abort, self.bed),
                     Some(Backend::Gcode { grbl, options }) => gcode_command(grbl, options, other),
-                    Some(Backend::Galvo(g)) => galvo_command(g, other, &self.tx, &self.ctx),
+                    Some(Backend::Galvo(g)) => galvo_command(g, other, &self.tx, &self.ctx, &self.abort),
                     Some(Backend::Lp2(l)) => lp2_command(l, other, &self.tx, &self.ctx),
                 };
                 match result {
@@ -715,7 +715,7 @@ fn gcode_command(g: &mut Grbl, options: &GcodeOptions, cmd: DeviceCmd) -> Result
     r.map(|()| None).map_err(|e| e.to_string())
 }
 
-fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui::Context) -> Result<Option<DeviceEvent>, String> {
+fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui::Context, abort: &AtomicBool) -> Result<Option<DeviceEvent>, String> {
     let c = &mut g.controller;
     let r = match cmd {
         // There's no head to home: centre the beam.
@@ -741,7 +741,7 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             let perimeter = 2.0 * ((max.0 - min.0) + (max.1 - min.1));
             let loops = (GALVO_FRAME_SECONDS * c.settings.light_speed / perimeter.max(1.0)).clamp(1.0, 2000.0) as usize;
             g.job = false;
-            c.light(&ring, loops)
+            c.light_cancellable(&ring, loops, abort)
         }
         DeviceCmd::Pause => c.pause(),
         DeviceCmd::Resume => c.resume(),
@@ -755,10 +755,14 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
                 })
                 .collect();
             let skipped = c
-                .run_job(&galvo_layers, |sent, total| {
-                    let _ = tx.send(DeviceEvent::Progress(sent, total, "Sending"));
-                    ctx.request_repaint();
-                })
+                .run_job_cancellable(
+                    &galvo_layers,
+                    |sent, total| {
+                        let _ = tx.send(DeviceEvent::Progress(sent, total, "Sending"));
+                        ctx.request_repaint();
+                    },
+                    abort,
+                )
                 .map_err(|e| e.to_string())?;
             g.job = true;
             if skipped > 0 {

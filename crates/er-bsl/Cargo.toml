@@ -1,0 +1,13 @@
+[package]
+name = "er-bsl"
+edition = "2021"
+version.workspace = true
+license = "GPL-3.0-or-later"
+description = "BSL/SeaCAD DBK2JP galvo controller driver, vendored from CtrlBSL by gamerpaddy (WTFPL)"
+repository = "https://github.com/gamerpaddy/CtrlBSL"
+
+[lib]
+name = "er_bsl"
+
+[target.'cfg(unix)'.dependencies]
+rusb = { version = "0.9.4", features = ["vendored"] }

@@ -15,6 +15,11 @@ See the GNU General Public License for more details.
 Rust dependencies are fetched from crates.io under their own licences, all compatible with the
 GPL-3.0 (mostly MIT and/or Apache-2.0; also BSD, ISC, Zlib, BSL-1.0, MPL-2.0 and Unicode-3.0).
 
+crates/er-bsl is vendored from CtrlBSL (https://github.com/gamerpaddy/CtrlBSL), Copyright (C)
+gamerpaddy, under the WTFPL (see crates/er-bsl/LICENSE). CtrlBSL reverse-engineered the BSL/SeaCAD
+DBK2JP USB protocol; thank you to its author for publishing it. The vendoring changes are
+documented in crates/er-bsl/README.md.
+
 boxes.py is an optional external web tool, not part of EtchRay. The External Tools menu links to
 the public boxes.py site at https://boxes.hackerspace-bamberg.de/. EtchRay is not affiliated with
 boxes.py; we just love their work and take no credit for it. boxes.py is Copyright (C) Florian Festi

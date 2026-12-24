@@ -20,7 +20,12 @@ pub enum UsbError {
 impl std::fmt::Display for UsbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            UsbError::NotFound => write!(f, "no galvo controller (USB 9588:9899) found; on Windows install the WinUSB driver with Zadig"),
+            UsbError::NotFound => write!(
+                f,
+                "no galvo controller found (BJJCZ/EZCad2 USB 9588:9899 or BSL/DBK2JP USB 04b4:1004); \
+                 on Windows a BJJCZ board needs the WinUSB driver installed with Zadig, while a BSL \
+                 board uses the Cypress CYUSB3 driver"
+            ),
             UsbError::Usb(e) => write!(f, "USB error: {e}"),
         }
     }
