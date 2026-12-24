@@ -4,9 +4,9 @@ This is the reference for every image shipped with EtchRay's documentation and w
 before spending time opening each file: it records what each image actually shows, where it is
 used, and what must be refreshed when the UI or release changes.
 
-**Last fully refreshed:** 2026-12-24 for **EtchRay 0.3.3** (`release/V0_3_3`). The version-bearing window captures, the About dialog and the rotary workspace were recaptured from 0.3.3; dialog-only images with no visible version remain unchanged from 0.3.2.
+**Last fully refreshed:** 2026-12-24 for **EtchRay 0.3.5** (`release/V0_3_6`). The version-bearing window captures, the About dialog and the rotary workspace were recaptured from 0.3.5; dialog-only images with no visible version remain unchanged from 0.3.2.
 
-**Note:** as of 0.3.5 the About dialog also shows the DeepSeek development-assistance credit. The About screenshot remains the 0.3.3 capture and should be refreshed on the next screenshot pass.
+**Version guard:** the version-bearing screenshots are listed in `docs/manual/assets/screenshot-versions.json` with the version they were captured for. When `Cargo.toml` is bumped, recapture every listed image and update `captured_for`; `python3 scripts/check-docs.py` fails while they disagree, and the Linux build/release step runs it. Do not waive stale captures in a PR or release note.
 
 ## What the screenshots show
 
@@ -16,16 +16,17 @@ Xvfb with OpenGL (`ETCHRAY_RENDERER=gl`, `LIBGL_ALWAYS_SOFTWARE=1`). They use th
 a GRBL machine profile named **Falcon A1** with a 381 × 305 mm bed, BottomLeft origin and speeds in
 mm/min, the **System** dark theme, **Original** colour scheme, **Machine origin** coordinates,
 **Embed fonts used in saved projects** enabled and **Check for updates on startup** enabled.
-The menu bar therefore shows **EtchRay 0.3.3** at the top right. The About dialog was captured during
-release preparation from `release/V0_3_3` at commit `2044ba6e+dirty`; the exact build wording is
-expected to change with the commit, so do not treat that hash as a fact to preserve.
+The menu bar therefore shows **EtchRay 0.3.5** at the top right. The About dialog was captured from
+`release/V0_3_6` at commit `a3b429fc`; the exact build wording is expected to change with the commit,
+so do not treat that hash as a fact to preserve. The About dialog also shows the DeepSeek
+development-assistance credit added in 0.3.5.
 
 ## Files and what is in them
 
 | File | Size | What it shows | Used by |
 |---|---:|---|---|
-| `docs/manual/assets/workspace-annotated.png` | 1500×950 | Main EtchRay 0.3.3 workspace with the demo sign on the canvas. Badges: **1** menu bar, **2** toolbar and properties bar, **3** drawing tools, **4** canvas and rulers, **5** Cuts/Layers panel, **6** Laser panel, **7** right-hand ribbon tabs (Layers, Move, Console, Tips, Laser, Library, Art, Shape, Variables, Camera, History), **8** status bar. The layer list shows layers 01, 03, 16 and 17; the Laser panel shows a disconnected GRBL machine with Start/Frame/Home controls, Preview, Devices and the machine/port pickers. | Manual chapter 3 |
-| `assets/screenshots/main-window.png` | 1500×950 | Same clean workspace capture as above without the numbered badges. Shows the demo sign, four colour layers, the Laser panel and the top menu (`File`, `Farm`, `Edit`, `Arrange`, `Tools`, `External Tools`, `Laser`, `View`, `Help`) with EtchRay 0.3.3. | README top image |
+| `docs/manual/assets/workspace-annotated.png` | 1500×950 | Main EtchRay 0.3.5 workspace with the demo sign on the canvas. Badges: **1** menu bar, **2** toolbar and properties bar, **3** drawing tools, **4** canvas and rulers, **5** Cuts/Layers panel, **6** Laser panel, **7** right-hand ribbon tabs (Layers, Move, Console, Tips, Laser, Library, Art, Shape, Variables, Camera, History), **8** status bar. The layer list shows layers 01, 03, 16 and 17; the Laser panel shows a disconnected GRBL machine with Start/Frame/Home controls, Preview, Devices and the machine/port pickers. | Manual chapter 3 |
+| `assets/screenshots/main-window.png` | 1500×950 | Same clean workspace capture as above without the numbered badges. Shows the demo sign, four colour layers, the Laser panel and the top menu (`File`, `Farm`, `Edit`, `Arrange`, `Tools`, `External Tools`, `Laser`, `View`, `Help`) with EtchRay 0.3.5. | README top image |
 | `docs/manual/assets/settings-origin-fonts.png` | 408×519 | **Settings** window: Units (Millimetres), **Count X and Y from → Machine origin**, grid spacing 10 mm, snapping, rulers, **Embed fonts used in saved projects** checked, **Updates → Check for updates on startup** checked, Original colour scheme, System theme, design area Match theme, export/import buttons; Remote monitoring off with port 8787/PIN; **Farm server** address `http://127.0.0.1:8788`, empty API token, self-signed certificate option unchecked. | Manual chapter 3; README new-in-release; website new section |
 | `docs/manual/assets/devices-dialog.png` | 476×269 | **Devices** window on a fresh install: “No machines yet.” with Find My Laser, Create Manually, Import…, disabled Edit/Duplicate/Remove/Export…/Export All…/Export Selected…. | Manual chapter 4 |
 | `docs/manual/assets/find-my-laser-network.png` | 576×296 | **Find My Laser → Network** form: Entire network selected, detected local network `192.168.0.0/16 — 192.168.0.1 to 192.168.255.254 (65533 addresses, this computer: 192.168.1.6)`, Type **Other**, Ports `22,23,1024-1066`, Search all ports (1–65535) unchecked, explanatory text, Close/Back/Search buttons. | Manual chapter 4; README new-in-release; website new section |
@@ -34,8 +35,8 @@ expected to change with the commit, so do not treat that hash as a fact to prese
 | `docs/manual/assets/test-patterns-dialog.png` | 425×293 | **Test patterns** window on Speed × power: power 10→60 (5 rows), speed 3000→15000 mm/min (5 columns), cells 8 mm with 2 mm gap, one pass, fill interval 0.100 mm, position X 10 / Y 10 mm, Labels checked (15 %, 12000 mm/min), Heading “Speed & power test” unchecked, Border unchecked; Preview/Frame/Start/Close. | Manual chapter 7 |
 | `docs/manual/assets/preview.png` | 762×587 | **Preview: design** with the demo sign: “Burn 2454 mm · travel 1636 mm · about 0m 30s”, Lines mode, Show travel checked, Finished at 0:30/0:30, the sign drawn on the white 381 × 305 mm bed with red cut outline and four mounting holes, black logo/text, cyan lines and magenta spark. | Manual chapter 8 |
 | `docs/manual/assets/rotary-preview.png` | 787×587 | **Preview: design** with Rotary enabled: header reports Ø 70.0 mm, circumference 219.9 mm, workpiece height 210.0 mm, horizontal left-to-right. The demo sign is wrapped around a horizontally turning light-grey cylinder (turned slightly by dragging); Lines mode, Show travel, Finished 0:30/0:30. | Manual chapter 8; README new-in-release; website (site assets) |
-| `docs/manual/assets/rotary-workspace.png` | 1500×950 | EtchRay 0.3.3 workspace with **Rotary** enabled: the canvas is shrunk to the unwrapped workpiece (210 × 219.9 mm) with dotted centre/quarter alignment guides; the quick Rotary work area panel shows diameter 70.00 mm, circumference 219.91 mm, height 210.00 mm, Horizontal, Left to right. Demo sign sits inside the rotary area; layer list and Laser panel visible. | Manual chapter 9; README new-in-release; website hero/new section |
-| `docs/manual/assets/about-dialog.png` | 367×269 | **About** window: EtchRay, Version 0.3.3, built from the EtchRay repository, branch `release/V0_3_3`, commit `2044ba6e+dirty`, original project link (BurnCraft), GPL-3.0-or-later notice and fork link. | Manual chapter 14 |
+| `docs/manual/assets/rotary-workspace.png` | 1500×950 | EtchRay 0.3.5 workspace with **Rotary** enabled: the canvas is shrunk to the unwrapped workpiece (210 × 219.9 mm) with dotted centre/quarter alignment guides; the quick Rotary work area panel shows diameter 70.00 mm, circumference 219.91 mm, height 210.00 mm, Horizontal, Left to right. Demo sign sits inside the rotary area; layer list and Laser panel visible. | Manual chapter 9; README new-in-release; website hero/new section |
+| `docs/manual/assets/about-dialog.png` | 421×322 | **About** window: EtchRay, Version 0.3.5, built from the EtchRay repository, branch `release/V0_3_6`, commit `a3b429fc`, original project link (BurnCraft), GPL-3.0-or-later notice, fork link and the DeepSeek development-assistance credit. | Manual chapter 14 |
 | `docs/manual/assets/icon.png` | 256×256 | EtchRay brand icon (256 px PNG from `assets/brand/etchray.svg` / icon set); used as manual cover/logo and copied into `site/assets/icon.png`. | Manual cover, website assets |
 | `docs/manual/assets/demo-sign.svg` | SVG | Editable demonstration sign used for the captures (A5 landscape 210 × 148 mm; red cut outline + mounting holes, black wordmark and bracket motif, cyan kerf lines, magenta beam spark). | Captures and markup reference |
 
@@ -65,10 +66,14 @@ expected to change with the commit, so do not treat that hash as a fact to prese
 When a release or visible UI change affects an image:
 
 1. Capture from a build made after the version bump so the top-right version label matches
-   `Cargo.toml`. Use the setup above and `docs/manual/assets/demo-sign.svg`.
+   `Cargo.toml`. Use the setup above and `docs/manual/assets/demo-sign.svg`. The version-bearing
+   set is listed in `docs/manual/assets/screenshot-versions.json`: `main-window.png` (and its
+   README copy), `workspace-annotated.png`, `rotary-workspace.png` (manual and README copies) and
+   `about-dialog.png`.
 2. Update the matching file(s) in `docs/manual/assets/` and the README copy in
    `assets/screenshots/` if the README uses it. Keep `workspace-annotated.png` badges accurate to the
-   current layout.
+   current layout. Then set `captured_for` in `docs/manual/assets/screenshot-versions.json` to the
+   new version — only after every listed image has been recaptured.
 3. Rebuild the print PDF and website manual:
    ```sh
    WEASYPRINT=/path/to/venv/bin/weasyprint sh scripts/build-manual.sh

@@ -1,0 +1,10 @@
+{
+  "captured_for": "0.3.5",
+  "version_bearing_images": [
+    "assets/screenshots/main-window.png",
+    "assets/screenshots/rotary-workspace.png",
+    "docs/manual/assets/about-dialog.png",
+    "docs/manual/assets/rotary-workspace.png",
+    "docs/manual/assets/workspace-annotated.png"
+  ]
+}

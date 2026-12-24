@@ -10,13 +10,16 @@ It checks:
 - site/icon.png matches the 512 px icon;
 - the site manual copy of the PDF matches docs/manual/EtchRay-User-Manual.pdf;
 - the website manual and PDF carry the current version from Cargo.toml;
-- each image is listed in docs/IMAGE-GUIDE.md, and key docs use the current release branch.
+- each image is listed in docs/IMAGE-GUIDE.md, and key docs use the current release branch;
+- the version-bearing screenshots recorded in docs/manual/assets/screenshot-versions.json were
+  captured for the current Cargo.toml version (recapture them when bumping the version).
 """
 
 from __future__ import annotations
 
 import hashlib
 import html
+import json
 import re
 import sys
 from pathlib import Path
@@ -122,6 +125,47 @@ def check_versions(current: str) -> None:
                 fail(f"{relative}: contains stale release branch name {old_branch} (expected {expected_branch})")
 
 
+def check_screenshot_versions(current: str) -> None:
+    manifest_path = ROOT / "docs" / "manual" / "assets" / "screenshot-versions.json"
+    if not manifest_path.is_file():
+        fail("docs/manual/assets/screenshot-versions.json is missing (record the version-bearing screenshots)")
+        return
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        fail(f"docs/manual/assets/screenshot-versions.json: {error}")
+        return
+    captured = manifest.get("captured_for")
+    if not isinstance(captured, str) or not captured:
+        fail("docs/manual/assets/screenshot-versions.json: missing captured_for version")
+    elif captured != current:
+        fail(
+            f"version-bearing screenshots were captured for EtchRay {captured}, "
+            f"but Cargo.toml is {current}; recapture them per docs/IMAGE-GUIDE.md and update "
+            "docs/manual/assets/screenshot-versions.json (do not waive this in a PR note)"
+        )
+    images = manifest.get("version_bearing_images")
+    if not isinstance(images, list) or not all(isinstance(item, str) for item in images):
+        fail("docs/manual/assets/screenshot-versions.json: version_bearing_images must be a list of paths")
+        return
+    required = {
+        "assets/screenshots/main-window.png",
+        "assets/screenshots/rotary-workspace.png",
+        "docs/manual/assets/about-dialog.png",
+        "docs/manual/assets/rotary-workspace.png",
+        "docs/manual/assets/workspace-annotated.png",
+    }
+    missing = required - set(images)
+    if missing:
+        fail(
+            "docs/manual/assets/screenshot-versions.json is missing version-bearing images: "
+            + ", ".join(sorted(missing))
+        )
+    for relative in images:
+        if not (ROOT / relative).is_file():
+            fail(f"docs/manual/assets/screenshot-versions.json references missing image {relative}")
+
+
 def check_image_guide() -> None:
     guide = ROOT / "docs" / "IMAGE-GUIDE.md"
     if not guide.is_file():
@@ -144,6 +188,7 @@ def main() -> int:
             check_references(path)
     check_site_assets()
     check_versions(current)
+    check_screenshot_versions(current)
     check_image_guide()
     if ERRORS:
         for error in ERRORS:
