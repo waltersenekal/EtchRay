@@ -137,6 +137,7 @@ import summary closes properly and the serial port picker stays open while typin
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
 | **K40 / Lihuiyu M2 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
 | **Moshiboard MS10105** | USB (CH341) | Older CO₂ lasers | ⚠️ Needs hardware validation |
+| **NewlyDraw / Newly** (`0471:0999`) | USB (interrupt + bulk) | Older CO₂ lasers running NewlyDraw | ⚠️ Needs hardware validation |
 | **BJJCZ / LMC galvo** (EZCad2 and BSL / DBK2JP boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware by EtchRay · BSL CO2/fiber verified by CtrlBSL author |
 | **LaserPecker 2** (its own USB protocol) | USB serial (CH340) | LaserPecker LP2 | ✅ Tested on hardware · Roller/Trolley still need work|
 
@@ -491,6 +492,18 @@ Moshi support ports the protocol and program builder from [MeerK40t](https://git
 </details>
 
 <details>
+<summary><b>NewlyDraw / Newly (0471:0999)</b></summary>
+
+1. On Windows, bind the Newly controller's USB device (`0471:0999`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close NewlyDraw and MeerK40t first: only one program can hold the device. On Linux, add a udev rule for `0471:0999` or run as root.
+2. Choose **NewlyDraw / Newly**, set the work area (commonly about 310 × 220 mm, but machines vary), and connect. The board reports no live position or job status, so click **Home** (or keep **Home when connecting** ticked) before moving; EtchRay tracks the last commanded position and reports a job finished once the transfer is accepted.
+3. **Power:** layer power scales under **Max power** (default 20 %, a conservative starting point; raise it for your tube). **PWM** (PL, kHz) and cut/move currents are optional and under the controller settings. `Flip X`, `Flip Y` and `Swap X/Y` are available if the axes are mirrored or rotated.
+4. Set each layer's speed (mm/s) and power, then **Frame** traces the outline with the laser off. Vector and Fill layers are sent as vectors; raster scanline output is not implemented yet. Pause/Resume/Stop send the protocol's `ZT`/`ZG`/`ZQ` commands.
+
+Newly support ports the protocol, USB transfer and command builder from [MeerK40t](https://github.com/meerk40t/meerk40t) (MIT; Newly protocol documentation by Betaeta and Lynxis); see `crates/er-newly` and `NOTICE`. It is tested against a simulated transport and needs hardware validation — please report how it goes.
+
+</details>
+
+<details>
 <summary><b>Galvo (BJJCZ / EZCad2 and BSL / DBK2JP boards)</b></summary>
 
 1. On Windows, a **BJJCZ / EZCad2** board needs its EZCad driver replaced with **WinUSB** using [Zadig](https://zadig.akeo.ie/); EZCad won't be able to use the board until you switch the driver back. A **BSL / SeaCAD DBK2JP** board uses its stock Cypress CYUSB3 driver and needs no driver swap.
@@ -584,7 +597,7 @@ settings it needs.
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
-- [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2 Nano driver and Moshiboard driver
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2 Nano driver, Moshiboard driver and Newly driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
@@ -608,6 +621,7 @@ EtchRay's controller support is built from publicly available documentation and 
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
+- Betaeta and [Lynxis](https://github.com/lynxis/laserusb): Newly protocol documentation and measurements used by MeerK40t.
 - The EduTech Wiki's *Ruida* protocol page.
 - The [GRBL](https://github.com/gnea/grbl), [Marlin](https://marlinfw.org) and [Smoothieware](https://smoothieware.org) documentation.
 - The Rust libraries EtchRay is built on, including [egui](https://github.com/emilk/egui), [kurbo](https://github.com/linebender/kurbo), [geo](https://github.com/georust/geo), [usvg](https://github.com/linebender/resvg), [tiny-skia](https://github.com/linebender/tiny-skia), [image](https://github.com/image-rs/image), [serialport](https://github.com/serialport/serialport-rs), [rusb](https://github.com/a1ien/rusb) and [nokhwa](https://github.com/l1npengtul/nokhwa).

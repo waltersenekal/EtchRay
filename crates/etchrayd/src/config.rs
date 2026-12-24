@@ -174,6 +174,9 @@ pub struct MachineConfig {
     /// Moshiboard: swap the X and Y axes.
     #[serde(default)]
     pub moshi_swap_xy: bool,
+    /// NewlyDraw / Newly controller settings.
+    #[serde(default)]
+    pub newly: er_newly::Settings,
     /// LaserPecker 2: use the Versatile Electric Roller.
     #[serde(default)]
     pub lp2_roller: bool,
@@ -231,6 +234,7 @@ impl Default for MachineConfig {
             moshi_flip_x: false,
             moshi_flip_y: false,
             moshi_swap_xy: false,
+            newly: er_newly::Settings::default(),
             lp2_roller: false,
             origin: er_job::OriginCorner::default(),
             rapid_speed: default_rapid_speed(),
@@ -253,7 +257,7 @@ impl MachineConfig {
             DriverKind::Grbl | DriverKind::Lp2 => self.serial_port.clone(),
             DriverKind::Ruida if self.ruida_usb => self.serial_port.clone(),
             DriverKind::Ruida => self.ip.clone(),
-            DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi => "USB".into(),
+            DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi | DriverKind::Newly => "USB".into(),
         }
     }
 }
@@ -271,6 +275,8 @@ pub enum DriverKind {
     K40,
     #[serde(rename = "moshi")]
     Moshi,
+    #[serde(rename = "newly")]
+    Newly,
     #[serde(rename = "lp2")]
     Lp2,
 }
@@ -283,6 +289,7 @@ impl DriverKind {
             DriverKind::Galvo => "galvo",
             DriverKind::K40 => "k40",
             DriverKind::Moshi => "moshi",
+            DriverKind::Newly => "newly",
             DriverKind::Lp2 => "lp2",
         }
     }
@@ -294,6 +301,7 @@ impl DriverKind {
             DriverKind::Galvo => "Galvo (BJJCZ, USB)",
             DriverKind::K40 => "K40 / Lihuiyu M2 Nano (USB)",
             DriverKind::Moshi => "Moshiboard MS10105 (USB)",
+            DriverKind::Newly => "NewlyDraw / Newly (USB)",
             DriverKind::Lp2 => "LaserPecker 2 (USB)",
         }
     }
@@ -301,7 +309,7 @@ impl DriverKind {
     /// The Ruida protocol doesn't report the end of a job; the console falls back to the estimate.
     pub fn end_reported(self) -> bool {
         match self {
-            DriverKind::Grbl | DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi | DriverKind::Lp2 => true,
+            DriverKind::Grbl | DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi | DriverKind::Newly | DriverKind::Lp2 => true,
             DriverKind::Ruida => false,
         }
     }
@@ -392,7 +400,7 @@ pub fn serial_port_of(machine: &MachineConfig) -> Option<&str> {
     let serial = match machine.driver {
         DriverKind::Grbl | DriverKind::Lp2 => true,
         DriverKind::Ruida => machine.ruida_usb,
-        DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi => false,
+        DriverKind::Galvo | DriverKind::K40 | DriverKind::Moshi | DriverKind::Newly => false,
     };
     let port = machine.serial_port.trim();
     (serial && !port.is_empty()).then_some(port)
@@ -444,6 +452,10 @@ pub fn validate_machine(machine: &mut MachineConfig) -> Result<(), String> {
         DriverKind::Moshi => {
             // Moshiboard also uses a CH341 USB board with a top-left origin.
             machine.origin = er_job::OriginCorner::TopLeft;
+        }
+        DriverKind::Newly => {
+            machine.origin = er_job::OriginCorner::TopLeft;
+            machine.newly.validate().map_err(|e| format!("Newly machine {:?}: {e}", machine.id))?;
         }
         DriverKind::Lp2 => {
             if machine.serial_port.trim().is_empty() {
