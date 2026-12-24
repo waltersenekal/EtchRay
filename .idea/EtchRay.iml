@@ -21,6 +21,8 @@
       <sourceFolder url="file://$MODULE_DIR$/crates/er-k40-i18n/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/er-k40/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/er-k40/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-moshi/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-newly/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="inheritedJdk" />
