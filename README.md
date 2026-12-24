@@ -135,6 +135,7 @@ import summary closes properly and the serial port picker stays open while typin
 | **Marlin** (laser feature) | USB serial | 3D-printer-based lasers | ⚠️ Untested on hardware |
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
+| **K40 / Lihuiyu M2 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
 | **BJJCZ / LMC galvo** (EZCad2 boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware |
 | **LaserPecker 2** (its own USB protocol) | USB serial (CH340) | LaserPecker LP2 | ✅ Tested on hardware · Roller/Trolley still need work|
 
@@ -406,7 +407,7 @@ EtchRay has no telemetry and does not contact an EtchRay server. It uses the net
 | USB laser access | works as is (CH340 / CP210x boards may need the maker's driver) | works as is | join the `dialout` group (see above) |
 | Camera | works as is | allow camera access when macOS asks (for **EtchRay.app**; started from Terminal, macOS asks for **Terminal**) | works as is |
 
-USB Find My Laser, file import and the camera have been checked on all three. Network discovery and TCP G-code probing are covered by automated tests and simulated controllers; confirm them on your own LAN before relying on them. Galvo boards need the WinUSB driver on Windows (see below).
+USB Find My Laser, file import and the camera have been checked on all three. Network discovery and TCP G-code probing are covered by automated tests and simulated controllers; confirm them on your own LAN before relying on them. Galvo boards and K40/Lihuiyu boards need the WinUSB driver on Windows (see below).
 
 ## Connecting your laser
 
@@ -461,6 +462,18 @@ The LP2 doesn't speak G-code, so it has its own controller type instead of a dev
 6. Line layers are sent as G-code; Fill and Image layers are sent as a bitmap at the LP2's 1K, 1.3K or 2K resolution: Image layers choose it from a Resolution drop-down, and Fill layers use the one nearest their line interval. The machine runs the passes itself. A job with several layers runs them one after another.
 
 **Pause**, **Resume** and **Stop** work as in the LaserPecker app. With the roller on, if the LP2 doesn't report the roller as connected, the Console tab says so (the job still runs, as in the LaserPecker app), and the LP2's temperature alarm or a failed job is shown.
+
+</details>
+
+<details>
+<summary><b>K40 / Lihuiyu M2 Nano (LHYMICRO-GL)</b></summary>
+
+1. On Windows, bind the K40's CH341 USB board (`1a86:5512`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close K40 Whisperer, MeerK40t and LaserDRW first: only one program can hold the board. On Linux, add a udev rule for `1a86:5512` or run as root.
+2. Choose **K40 / Lihuiyu M2 Nano**, set its work area (usually about 300 × 200 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
+3. **Power is set on the machine's knob.** The stock M2 Nano has no software power control; layer power above 0 fires the laser and 0 keeps it off. Speed works up to 140 mm/s.
+4. Set each layer's speed, then **Frame** traces the outline with the laser off, as on the other gantry controllers.
+
+K40/Lihuiyu support uses the open-source [Tlaku](https://github.com/jahziel1/tlaku) Lihuiyu driver (MIT) and MeerK40t protocol work; see `crates/er-k40` and `NOTICE`. It is tested against the simulated board and needs hardware validation — please report how it goes.
 
 </details>
 
@@ -559,7 +572,7 @@ settings it needs.
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
 - [ ] Prebuilt macOS downloads (temporarily disabled; build from source with `scripts/macos-app.sh`)
-- [ ] Hardware validation of the BSL / DBK2JP galvo driver
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver and the K40 / Lihuiyu M2 Nano driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
@@ -579,9 +592,10 @@ EtchRay's controller support is built from publicly available documentation and 
 
 - [DnG-Crafts](https://github.com/DnG-Crafts) and the BurnCraft contributors, whose original codebase EtchRay is built on.
 
-- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida and galvo drivers were an invaluable protocol reference.
+- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida, galvo and Lihuiyu (K40) drivers were an invaluable protocol reference.
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
+- [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
 - The EduTech Wiki's *Ruida* protocol page.
 - The [GRBL](https://github.com/gnea/grbl), [Marlin](https://marlinfw.org) and [Smoothieware](https://smoothieware.org) documentation.
 - The Rust libraries EtchRay is built on, including [egui](https://github.com/emilk/egui), [kurbo](https://github.com/linebender/kurbo), [geo](https://github.com/georust/geo), [usvg](https://github.com/linebender/resvg), [tiny-skia](https://github.com/linebender/tiny-skia), [image](https://github.com/image-rs/image), [serialport](https://github.com/serialport/serialport-rs), [rusb](https://github.com/a1ien/rusb) and [nokhwa](https://github.com/l1npengtul/nokhwa).

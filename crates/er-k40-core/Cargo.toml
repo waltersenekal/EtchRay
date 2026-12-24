@@ -1,0 +1,8 @@
+[package]
+name = "er-k40-core"
+edition = "2024"
+version.workspace = true
+license = "MIT"
+description = "Minimal geometry and toolpath types for the K40/Lihuiyu driver, adapted from Tlaku (MIT)"
+
+[dependencies]

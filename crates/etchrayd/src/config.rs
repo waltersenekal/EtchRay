@@ -241,7 +241,7 @@ impl MachineConfig {
             DriverKind::Grbl | DriverKind::Lp2 => self.serial_port.clone(),
             DriverKind::Ruida if self.ruida_usb => self.serial_port.clone(),
             DriverKind::Ruida => self.ip.clone(),
-            DriverKind::Galvo => "USB".into(),
+            DriverKind::Galvo | DriverKind::K40 => "USB".into(),
         }
     }
 }
@@ -255,6 +255,8 @@ pub enum DriverKind {
     Ruida,
     #[serde(rename = "galvo")]
     Galvo,
+    #[serde(rename = "k40")]
+    K40,
     #[serde(rename = "lp2")]
     Lp2,
 }
@@ -265,6 +267,7 @@ impl DriverKind {
             DriverKind::Grbl => "grbl",
             DriverKind::Ruida => "ruida",
             DriverKind::Galvo => "galvo",
+            DriverKind::K40 => "k40",
             DriverKind::Lp2 => "lp2",
         }
     }
@@ -274,6 +277,7 @@ impl DriverKind {
             DriverKind::Grbl => "GRBL (serial)",
             DriverKind::Ruida => "Ruida (Ethernet)",
             DriverKind::Galvo => "Galvo (BJJCZ, USB)",
+            DriverKind::K40 => "K40 / Lihuiyu M2 Nano (USB)",
             DriverKind::Lp2 => "LaserPecker 2 (USB)",
         }
     }
@@ -281,7 +285,7 @@ impl DriverKind {
     /// The Ruida protocol doesn't report the end of a job; the console falls back to the estimate.
     pub fn end_reported(self) -> bool {
         match self {
-            DriverKind::Grbl | DriverKind::Galvo | DriverKind::Lp2 => true,
+            DriverKind::Grbl | DriverKind::Galvo | DriverKind::K40 | DriverKind::Lp2 => true,
             DriverKind::Ruida => false,
         }
     }
@@ -372,7 +376,7 @@ pub fn serial_port_of(machine: &MachineConfig) -> Option<&str> {
     let serial = match machine.driver {
         DriverKind::Grbl | DriverKind::Lp2 => true,
         DriverKind::Ruida => machine.ruida_usb,
-        DriverKind::Galvo => false,
+        DriverKind::Galvo | DriverKind::K40 => false,
     };
     let port = machine.serial_port.trim();
     (serial && !port.is_empty()).then_some(port)
@@ -416,6 +420,10 @@ pub fn validate_machine(machine: &mut MachineConfig) -> Result<(), String> {
                 return Err(format!("Galvo machine {:?} has an unknown source {:?} (use fiber, co2 or uv)", machine.id, machine.galvo_source));
             }
             machine.galvo_source = source;
+        }
+        DriverKind::K40 => {
+            // K40 uses its USB CH341 board; the bed size is validated above.
+            machine.origin = er_job::OriginCorner::TopLeft;
         }
         DriverKind::Lp2 => {
             if machine.serial_port.trim().is_empty() {

@@ -846,6 +846,7 @@ function defaultOrigin(driver: MachineConfig["driver"]): MachineConfig["origin"]
     case "grbl":
       return "BottomLeft";
     case "galvo":
+    case "k40":
     case "lp2":
       return "TopLeft";
   }
@@ -899,6 +900,7 @@ function machinesAdminHtml(): string {
         <option value="grbl"${driver === "grbl" ? " selected" : ""}>GRBL (serial)</option>
         <option value="ruida"${driver === "ruida" ? " selected" : ""}>Ruida (Ethernet)</option>
         <option value="galvo"${driver === "galvo" ? " selected" : ""}>Galvo (BJJCZ, USB)</option>
+        <option value="k40"${driver === "k40" ? " selected" : ""}>K40 / Lihuiyu M2 Nano (USB)</option>
         <option value="lp2"${driver === "lp2" ? " selected" : ""}>LaserPecker 2 (USB)</option>
       </select>
       <input id="m-bedw" type="number" min="1" step="1" placeholder="Bed W" value="${editing?.bed[0] ?? 600}" />
