@@ -2166,6 +2166,14 @@ impl EtchRayApp {
                 ui.add_space(6.0);
                 ui.label("EtchRay is free software under the GNU GPL v3.0 or later, with no warranty.");
                 ui.label("EtchRay is an independent fork of BurnCraft; the link above has the original source.");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Development assisted by");
+                    if ui.link("DeepSeek").clicked() {
+                        crate::external::open_url("https://www.deepseek.com/");
+                    }
+                    ui.label("(AI coding assistant/helper).");
+                });
             });
         self.show_about = open;
     }
