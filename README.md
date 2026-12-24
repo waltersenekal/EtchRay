@@ -339,7 +339,7 @@ You can also drag files onto the window to import them.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb` and an AppImage. macOS is temporarily built from source with `scripts/macos-app.sh`; the source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11, **macOS** (universal app bundle and DMG for Apple silicon and Intel) and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb` and an AppImage; macOS builds are ad-hoc signed (not notarised), so Gatekeeper may ask for confirmation the first time the app is opened. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 ### Requirements
 
@@ -551,8 +551,8 @@ Contributions are welcome from anyone. **Open pull requests against the current 
 `release/V0_3_2`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
-release-branch pull request beforehand, so no automation commits to `main`. macOS is temporarily
-disabled in CI and can be built from source with `scripts/macos-app.sh`. See
+release-branch pull request beforehand, so no automation commits to `main`. macOS is built as a
+universal app bundle and DMG on GitHub-hosted macOS runners. See
 [`docs/RELEASING.md`](docs/RELEASING.md) for the workflow, version rules and the repository
 settings it needs.
 
@@ -571,7 +571,6 @@ settings it needs.
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
-- [ ] Prebuilt macOS downloads (temporarily disabled; build from source with `scripts/macos-app.sh`)
 - [ ] Hardware validation of the BSL / DBK2JP galvo driver and the K40 / Lihuiyu M2 Nano driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 

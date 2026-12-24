@@ -21,12 +21,18 @@ pub const APP_ID: &str = "org.etchray.EtchRay";
 pub fn command_line() -> Option<i32> {
     let mut wants_install = false;
     let mut wants_uninstall = false;
+    let mut wants_version = false;
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--install-desktop" => wants_install = true,
             "--uninstall-desktop" => wants_uninstall = true,
+            "--version" | "-V" => wants_version = true,
             _ => {}
         }
+    }
+    if wants_version {
+        println!("EtchRay {}", crate::build_info::VERSION);
+        return Some(0);
     }
     if !wants_install && !wants_uninstall {
         return None;
