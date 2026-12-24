@@ -39,9 +39,14 @@ impl Controller {
         Ok(c)
     }
 
+    /// Sends one immediate command that has no reply.
+    fn send(&mut self, op: u16, params: &[u16]) -> Result<()> {
+        self.io.write(&encode(&command(op, params)))
+    }
+
     /// Sends one immediate command and returns the four reply words.
     fn single(&mut self, op: u16, params: &[u16]) -> Result<[u16; 4]> {
-        self.io.write(&encode(&command(op, params)))?;
+        self.send(op, params)?;
         let r = self.io.read()?;
         Ok([0, 1, 2, 3].map(|i| u16::from_le_bytes([r[i * 2], r[i * 2 + 1]])))
     }
@@ -50,10 +55,10 @@ impl Controller {
         self.serial = Some(self.single(GET_SERIAL_NO, &[])?);
         self.single(GET_VERSION, &[])?;
         self.single(RESET, &[1])?;
-        // Identity correction table (65 × 65 zero offsets).
+        // Identity correction table (65 × 65 zero offsets). WRITE_COR_LINE has no reply.
         self.single(WRITE_COR_TABLE, &[1])?;
         for i in 0..65 * 65 {
-            self.single(WRITE_COR_LINE, &[0, 0, if i == 0 { 0 } else { 1 }])?;
+            self.send(WRITE_COR_LINE, &[0, 0, if i == 0 { 0 } else { 1 }])?;
         }
         let s = self.settings.clone();
         self.single(ENABLE_LASER, &[])?;
@@ -197,5 +202,68 @@ impl Controller {
             self.port &= !PORT_LIGHT;
         }
         self.single(WRITE_PORT, &[self.port]).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct FakeState {
+        writes: Vec<Command>,
+        /// Whether the board answered the last command with a reply.
+        awaiting_reply: bool,
+    }
+
+    /// A board that only replies to commands that have a reply; reading after a
+    /// write-only command times out, as it does on real hardware.
+    struct FakeBoard {
+        state: Arc<Mutex<FakeState>>,
+    }
+
+    impl UsbIo for FakeBoard {
+        fn write(&mut self, data: &[u8]) -> std::result::Result<(), UsbError> {
+            assert_eq!(data.len(), 12);
+            let mut c = [0u16; 6];
+            for (i, slot) in c.iter_mut().enumerate() {
+                *slot = u16::from_le_bytes([data[i * 2], data[i * 2 + 1]]);
+            }
+            let mut st = self.state.lock().unwrap();
+            st.awaiting_reply = c[0] != WRITE_COR_LINE;
+            st.writes.push(c);
+            Ok(())
+        }
+
+        fn read(&mut self) -> std::result::Result<[u8; 8], UsbError> {
+            let st = self.state.lock().unwrap();
+            if !st.awaiting_reply {
+                return Err(UsbError::Usb("Operation timed out".into()));
+            }
+            let mut r = [0u8; 8];
+            r[6..8].copy_from_slice(&STATUS_READY.to_le_bytes());
+            Ok(r)
+        }
+    }
+
+    #[test]
+    fn init_sends_correction_lines_without_reading_replies() {
+        let state = Arc::new(Mutex::new(FakeState::default()));
+        let c = Controller::with_io(Box::new(FakeBoard { state: Arc::clone(&state) }), GalvoSettings::default())
+            .expect("init must not wait for replies to write-only correction lines");
+        assert!(c.serial.is_some());
+
+        let st = state.lock().unwrap();
+        let table = st.writes.iter().position(|c| c[0] == WRITE_COR_TABLE).expect("WRITE_COR_TABLE sent");
+        assert_eq!(st.writes[table][1], 1);
+        let lines: Vec<_> = st.writes.iter().filter(|c| c[0] == WRITE_COR_LINE).collect();
+        assert_eq!(lines.len(), 65 * 65);
+        assert_eq!(lines[0][3], 0);
+        assert!(lines[1..].iter().all(|c| c[3] == 1));
+        // Commands after the correction table still use the command/reply exchange.
+        let last = st.writes.last().expect("initialisation writes commands");
+        assert_eq!(last[0], WRITE_PORT);
+        assert_eq!(last[1], 0);
     }
 }
