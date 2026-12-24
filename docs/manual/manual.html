@@ -90,7 +90,9 @@
     <tr><td><b>Marlin</b> (laser feature)</td><td>USB serial</td><td>3D-printer-based lasers</td><td>Untested on hardware</td></tr>
     <tr><td><b>Smoothieware</b></td><td>USB serial</td><td>K40 upgrades, Smoothieboard machines</td><td>Untested on hardware</td></tr>
     <tr><td><b>Custom G-code</b></td><td>USB serial</td><td>Any controller with your own commands</td><td>Untested on hardware</td></tr>
-    <tr><td><b>K40 / Lihuiyu M2 Nano</b></td><td>USB (CH341)</td><td>Stock K40 CO₂ lasers</td><td>Needs hardware validation</td></tr>
+    <tr><td><b>K40 / Lihuiyu M2 / M3 Nano</b></td><td>USB (CH341)</td><td>Stock K40 CO₂ lasers</td><td>Needs hardware validation</td></tr>
+    <tr><td><b>Moshiboard MS10105</b></td><td>USB (CH341)</td><td>Older CO₂ lasers</td><td>Needs hardware validation</td></tr>
+    <tr><td><b>NewlyDraw / Newly</b></td><td>USB (0471:0999)</td><td>Older CO₂ lasers running NewlyDraw</td><td>Needs hardware validation</td></tr>
     <tr><td><b>BJJCZ / LMC galvo</b> (EZCad2 and BSL / DBK2JP)</td><td>USB</td><td>Fibre, UV and CO₂ galvo markers</td><td>Untested on hardware by EtchRay; BSL CO₂/fiber verified by CtrlBSL author</td></tr>
     <tr><td><b>LaserPecker 2</b></td><td>USB serial (CH340)</td><td>LaserPecker LP2</td><td>Tested; roller/trolley still need work</td></tr>
   </tbody>
@@ -270,12 +272,30 @@
   <li>BSL/DBK2JP support uses CtrlBSL by gamerpaddy (WTFPL; see <span class="code">NOTICE</span>). Pause/resume is not available on BSL boards yet; UV, green, YAG and MOPA output still need validation.</li>
 </ul>
 
-<h3>K40 / Lihuiyu M2 Nano</h3>
+<h3>K40 / Lihuiyu M2 / M3 Nano</h3>
 <ul>
   <li>The stock K40 uses a CH341 USB board; close K40 Whisperer, MeerK40t and LaserDRW first because only one program can hold it. On Windows install WinUSB (for example with Zadig) for <span class="code">1a86:5512</span>; on Linux add a udev rule or run as root.</li>
-  <li>Choose <b>K40 / Lihuiyu M2 Nano</b>, set the work area (usually about 300 × 200 mm), and connect. The board reports no position: click <b>Home</b> (or use <b>Home when connecting</b>) before moving or running a job. The origin is the top-left home.</li>
+  <li>Choose <b>K40 / Lihuiyu M2/M3 Nano</b>, set the work area (usually about 300 × 200 mm), and connect. The board reports no position: click <b>Home</b> (or use <b>Home when connecting</b>) before moving or running a job. The origin is the top-left home.</li>
   <li>The M2 Nano has no software power control: set laser power on the machine's knob. Layer power above 0 fires the laser and 0 keeps it off; speed works up to 140 mm/s.</li>
-  <li>K40 support uses the open-source Tlaku Lihuiyu driver (MIT) and MeerK40t protocol work; see <span class="code">crates/er-k40</span> and <span class="code">NOTICE</span>. It needs hardware validation.</li>
+  <li><b>M3 Nano (purple board):</b> tick <b>M3 Nano</b> under the controller settings. For firmware 2024.01.18g or newer you can also tick <b>Hardware PWM</b> and set the maximum power percentage (default 30 %). EtchRay sends the M3 <span class="code">AT1 m n</span> power command before each layer, scaling layer power under that maximum. Leave PWM off for older M3 revisions; setting the maximum too high can damage the tube.</li>
+  <li>K40 support uses the open-source Tlaku Lihuiyu driver (MIT) and MeerK40t protocol work; see <span class="code">crates/er-k40</span> and <span class="code">NOTICE</span>. It needs hardware validation, including M3 hardware PWM.</li>
+</ul>
+
+<h3>Moshiboard MS10105</h3>
+<ul>
+  <li>Older CO₂ lasers with a Moshiboard MS10105 V4.XX use the same CH341 USB ID (<span class="code">1a86:5512</span>) as the K40. Close LaserDRW, CorelLaser and MeerK40t first; install WinUSB on Windows or a udev rule on Linux.</li>
+  <li>Choose <b>Moshiboard (MS10105)</b>, set the work area (commonly about 330 × 210 mm), and connect. The board reports no position: click <b>Home</b> before moving. Flip X, Flip Y and Swap X/Y are available under the controller settings.</li>
+  <li>Power is set on the machine's knob; layer power is ignored. Each layer is sent as its own program with its speed, up to 256 mm/s. Pause/resume is not supported yet.</li>
+  <li>Moshi support ports MeerK40t's protocol (MIT; see <span class="code">crates/er-moshi</span> and <span class="code">NOTICE</span>) and needs hardware validation.</li>
+</ul>
+
+<h3>NewlyDraw / Newly</h3>
+<ul>
+  <li>NewlyDraw controllers use USB ID <span class="code">0471:0999</span>. Bind the device to WinUSB on Windows (for example with Zadig) or add a udev rule on Linux, and close NewlyDraw and MeerK40t first.</li>
+  <li>Choose <b>NewlyDraw / Newly</b>, set the work area (commonly about 310 × 220 mm, but machines vary), and connect. The board reports no live position or job-completion status: click <b>Home</b> before moving. EtchRay tracks the last commanded position and reports a job finished once the transfer is accepted.</li>
+  <li>Layer power scales under <b>Max power</b> (default 20 %; raise it for your tube). PWM (kHz), cut/move currents, travel speed and flip/swap orientation are under the controller settings.</li>
+  <li>Vector and Fill layers are sent as vectors; raster scanline output is not implemented yet. Pause/Resume/Stop send the protocol's <span class="code">ZT</span>/<span class="code">ZG</span>/<span class="code">ZQ</span> commands.</li>
+  <li>Newly support ports MeerK40t's USB transfer and command builder (MIT; see <span class="code">crates/er-newly</span> and <span class="code">NOTICE</span>) and needs hardware validation.</li>
 </ul>
 
 <h2>Machine Settings (GRBL)</h2>
@@ -920,7 +940,7 @@
     <pre>tar xzf EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz
 cd EtchRayFarm-&lt;version&gt;-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
-    From a source checkout of <span class="code">release/V0_3_3</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
+    From a source checkout of <span class="code">release/V0_3_4</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
   </li>
   <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
   <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, a K40/Lihuiyu M2 Nano (USB), and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
@@ -947,7 +967,7 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <div class="callout note">
   <span class="label">Farm status</span>
-  <p>The farm is included in EtchRay 0.3.3 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+  <p>The farm is included in EtchRay 0.3.4 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
 </div>
 
 <h1 id="changes">Appendix: recent changes</h1>
@@ -956,23 +976,18 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <h2>Added</h2>
 <ul>
-  <li><b>BSL / SeaCAD DBK2JP galvo support:</b> choose Auto, BJJCZ / EZCad2 or BSL / DBK2JP in Devices; the vendored CtrlBSL driver handles marking jobs, red-light framing, moves and abort. CO2 and fiber are verified by its author; UV, green, YAG and MOPA still need validation.</li>
-  <li><b>K40 / Lihuiyu M2 Nano support:</b> add a K40 over its CH341 USB board, home it, jog, frame with the laser off, and run streamed jobs with pause/resume/stop. Power is set on the machine's knob; layer power is ignored and speed is capped at 140 mm/s. Hardware validation is needed.</li>
+  <li><b>Moshiboard MS10105 support:</b> add an older CO₂ controller over its CH341 USB board, home, jog, frame with the laser off and stream jobs. Power is set on the machine's knob; layer power is ignored. Pause/resume is not supported yet. Hardware validation is needed.</li>
+  <li><b>NewlyDraw / Newly support:</b> connect a <span class="code">0471:0999</span> controller and set max power, optional PWM, currents, travel speed and orientation; home, jog, frame and stream vector/fill jobs. Raster scanline output and live position/job status are not implemented yet. Hardware validation is needed.</li>
+  <li><b>K40 M3 Nano hardware PWM:</b> select the M3 Nano board and optionally enable hardware PWM with a maximum power limit (default 30 %). The M3 <span class="code">AT1 m n</span> command is sent before each layer. Requires compatible firmware (2024.01.18g or newer); leave PWM off for older M3 revisions.</li>
   <li><b>Prebuilt macOS downloads:</b> releases include a universal <span class="code">EtchRay.app</span> zip and DMG for Apple silicon and Intel, ad-hoc signed (not notarised) so Gatekeeper may ask once.</li>
   <li><b><span class="code">--version</span> / <span class="code">-V</span>:</b> print the build version from the command line.</li>
-  <li><b>Still included from 0.3.2:</b> network discovery in Find My Laser, update checks and Help menu, live progress/ETC and live nozzle, rotary project settings, the EtchRay Farm release bundle, and the 0.3.1 rotary/font/nesting features.</li>
+  <li><b>Still included from 0.3.3 and 0.3.2:</b> K40/Lihuiyu and BSL/DBK2JP galvo support, the EZCad2 connection fix, network discovery, update checks, rotary project settings and the EtchRay Farm release bundle.</li>
 </ul>
 
 <h2>Changed</h2>
 <ul>
-  <li>Galvo connections auto-detect BJJCZ/EZCad2 or BSL/DBK2JP boards; desktop, farm and wizards expose the new board and K40 choices. BSL and K40 streamed jobs respond promptly to Stop, and K40 responds to Pause/Resume.</li>
-  <li>README, manual, farm guides, release documentation and screenshots refreshed for 0.3.3.</li>
-</ul>
-
-<h2>Fixed</h2>
-<ul>
-  <li><b>EZCad2 galvo connection timeout (#12):</b> the identity correction table's 4,225 <span class="code">WRITE_COR_LINE</span> commands are write-only; waiting for replies caused <span class="code">Could not connect to the galvo: USB error: Operation timed out</span>. They are now sent without reading replies.</li>
-  <li>Previously fixed in 0.3.2: rotary live coordinates, rotary work-area clipping, mixed-winding fill regions, and farm origin mapping/migration.</li>
+  <li>The macOS universal app, signing, zip and DMG are built in one <span class="code">macos-15</span> job that cross-compiles both architectures, reducing exposure to GitHub-hosted macOS runner queues.</li>
+  <li>README, manual and release documentation cover Moshiboard, Newly, M3 hardware PWM and the single-runner macOS build.</li>
 </ul>
 
 <p class="end">EtchRay {{VERSION}} · github.com/waltersenekal/EtchRay build · December 2026<br>

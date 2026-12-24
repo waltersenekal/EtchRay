@@ -23,7 +23,7 @@ The server looks for `web/` beside `etchrayd` automatically. On the first start 
 address with a one-time setup token and also writes the token to `./etchray-data/admin-token`:
 
 ```text
-EtchRay Farm 0.3.3
+EtchRay Farm 0.3.4
   address   http://127.0.0.1:8788/?token=...
 ```
 
