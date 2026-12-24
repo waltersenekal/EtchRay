@@ -55,8 +55,8 @@
 
   <section id="new">
     <div class="section-head">
-      <h2>New in EtchRay 0.3.4</h2>
-      <p>Moshiboard and NewlyDraw support, M3 Nano hardware PWM for K40 boards, and a single-runner macOS release build.</p>
+      <h2>New in EtchRay 0.3.5</h2>
+      <p>Prebuilt macOS downloads are paused while GitHub-hosted macOS runner capacity is constrained; macOS users build locally for now.</p>
     </div>
     <div class="showcase-grid">
       <article class="showcase-card">
@@ -69,8 +69,8 @@
       <article class="showcase-card">
         <img src="assets/about-dialog.png" alt="The About window showing the EtchRay version and build source">
         <div>
-          <h3>Prebuilt macOS downloads</h3>
-          <p>Universal <code>EtchRay.app</code> zip and DMG for Apple silicon and Intel Macs, built in a single GitHub macOS runner job and ad-hoc signed (Gatekeeper may ask once).</p>
+          <h3>macOS: build locally for now</h3>
+          <p>Prebuilt macOS app/DMG downloads are temporarily paused because GitHub-hosted macOS runners kept timing out. Build <code>EtchRay.app</code> locally with the Xcode command-line tools and <code>sh scripts/macos-app.sh</code>; prebuilt macOS downloads will return when GitHub has enough capacity.</p>
         </div>
       </article>
       <article class="showcase-card">
@@ -144,7 +144,7 @@
       </article>
       <article>
         <h3>Fast and portable</h3>
-        <p>A single native executable with no runtime to install. Windows zip, Linux tar.gz, .deb and AppImage packages, and a universal macOS app zip and DMG.</p>
+        <p>A single native executable with no runtime to install. Windows zip and Linux tar.gz, .deb and AppImage packages; macOS builds locally from source with <code>sh scripts/macos-app.sh</code>.</p>
       </article>
     </div>
   </section>
@@ -168,10 +168,10 @@
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Windows 64-bit</a><span>Portable <code>.zip</code>; unsigned, so SmartScreen may ask once.</span></li>
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">Linux</a><span>Portable <code>.tar.gz</code>, Debian/Ubuntu <code>.deb</code>, or <code>.AppImage</code>.</span></li>
       <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">EtchRay Farm</a><span>Linux server bundle <code>EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz</code> with web console, Docker Compose and Caddy HTTPS.</span></li>
-      <li><a href="https://github.com/waltersenekal/EtchRay/releases/latest">macOS</a><span>Universal app <code>.zip</code> or <code>.dmg</code> for Apple silicon and Intel; ad-hoc signed, so Gatekeeper may ask once.</span></li>
+      <li><a href="manual.html#macos">macOS</a><span>Prebuilt app/DMG downloads are temporarily paused while GitHub-hosted macOS runners are capacity-constrained; build locally with the Xcode command-line tools and <code>sh scripts/macos-app.sh</code>. Prebuilt downloads will return when GitHub capacity allows.</span></li>
       <li><a href="manual.html">Documentation</a><span>Online manual with navigation, or the illustrated PDF.</span></li>
     </ul>
-    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information; macOS releases include a universal app zip and DMG, and Linux releases also include the EtchRay Farm server bundle.</p>
+    <p class="meta">Each release includes the illustrated PDF manual, README, changelog, licence and build information; Windows and Linux builds are published for now, and Linux releases also include the EtchRay Farm server bundle. macOS users build locally until GitHub-hosted macOS runner capacity allows prebuilt downloads to return.</p>
     <div class="actions">
       <a class="button primary" href="https://github.com/waltersenekal/EtchRay/releases/latest">Go to releases</a>
       <a class="button" href="manual.html">Open the manual</a>
@@ -183,7 +183,7 @@
       <h2>Free software for everyone</h2>
       <p>EtchRay is GPL-3.0-or-later. It is free to use, study, modify and share. There are no accounts, paid tiers, advertising, sponsors or donation requests.</p>
     </div>
-    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.4 adds Moshiboard and NewlyDraw support, M3 Nano hardware PWM for K40 boards, and the single-runner macOS release build.</p>
+    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.5 pauses prebuilt macOS downloads while GitHub-hosted macOS runner capacity is constrained, and updates CI actions for Node 24; Moshiboard, NewlyDraw and M3 hardware PWM remain included from 0.3.4.</p>
     <div class="actions">
       <a class="button" href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">How to contribute</a>
       <a class="button" href="https://github.com/waltersenekal/EtchRay/issues">Issues &amp; ideas</a>
@@ -203,6 +203,11 @@
     <a href="https://github.com/DnG-Crafts/BurnCraft">BurnCraft</a> by DnG-Crafts and
     contributors, and continues as its own project. Their original code and copyright
     remain with them.
+  </p>
+  <p>
+    Development has been assisted by
+    <a href="https://www.deepseek.com/">DeepSeek</a>, used as an AI coding assistant/helper by the
+    maintainer; the maintainer remains responsible for all code, tests and releases.
   </p>
   <p class="links">
     <a href="manual.html">Manual</a> ·

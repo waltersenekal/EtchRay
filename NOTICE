@@ -37,6 +37,10 @@ crates/er-newly/LICENSE). Newly protocol documentation was contributed to MeerK4
 and Lynxis (https://github.com/lynxis/laserusb); EtchRay is not affiliated with or endorsed by
 them or by MeerK40t.
 
+EtchRay development has been assisted by DeepSeek (https://www.deepseek.com/), used as an AI
+coding assistant by the maintainer. DeepSeek is not affiliated with or endorsing EtchRay; the
+maintainer remains responsible for all code, tests and releases.
+
 boxes.py is an optional external web tool, not part of EtchRay. The External Tools menu links to
 the public boxes.py site at https://boxes.hackerspace-bamberg.de/. EtchRay is not affiliated with
 boxes.py; we just love their work and take no credit for it. boxes.py is Copyright (C) Florian Festi

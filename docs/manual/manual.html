@@ -106,7 +106,7 @@
 <!-- ============================== 2. Install ============================== -->
 <h1 id="install">2. Install and first launch</h1>
 
-<p class="lead">EtchRay is a native application. On Windows it is a single executable; on macOS and Linux you build it from source or use a packaged app.</p>
+<p class="lead">EtchRay is a native application. On Windows it is a single executable; on Linux you can use a packaged build; on macOS you currently build it from source.</p>
 
 <h2>Windows</h2>
 <ol>
@@ -117,8 +117,7 @@
 <p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The zip contains <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
 
 <h2>macOS</h2>
-<p>Download the universal app bundle (<span class="code">EtchRay-&lt;version&gt;-macos-universal.zip</span>) or the disk image (<span class="code">EtchRay-&lt;version&gt;-macos-universal.dmg</span>) from the releases page. Drag <span class="code">EtchRay.app</span> to Applications. The app is signed locally (“ad-hoc”), not notarised with an Apple Developer certificate, so Gatekeeper may ask for confirmation the first time it is opened (right-click → Open, or System Settings → Privacy &amp; Security → Open Anyway).</p>
-<p>To build from source instead, install the Xcode command-line tools and run <span class="code">sh scripts/macos-app.sh</span>; it creates <span class="code">target/release/EtchRay.app</span>.</p>
+<p>Prebuilt macOS downloads are temporarily paused while GitHub-hosted macOS runners are capacity-constrained. Build EtchRay locally instead: install the Xcode command-line tools and Rust, then run <span class="code">sh scripts/macos-app.sh</span>; it creates <span class="code">target/release/EtchRay.app</span>. Drag it to Applications. The app is signed locally (“ad-hoc”), not notarised with an Apple Developer certificate, so Gatekeeper may ask for confirmation the first time it is opened (right-click → Open, or System Settings → Privacy &amp; Security → Open Anyway). Prebuilt macOS app and DMG downloads will return when GitHub capacity allows.</p>
 
 <h2>Linux</h2>
 <p>Choose the package that suits your distribution, or build from source:</p>
@@ -917,6 +916,9 @@
 <h2>boxes.py</h2>
 <p><b>External Tools → boxes.py</b> opens the public <a href="https://boxes.hackerspace-bamberg.de/">boxes.py</a> site. boxes.py is a separate project by Florian Festi and contributors, licensed GPL-3.0-or-later. EtchRay is not affiliated with boxes.py, bundles none of its code and takes no credit for its work. Import the SVG you generate there with <b>File → Import</b>.</p>
 
+<h2>Development assistance</h2>
+<p>EtchRay development has been assisted by <a href="https://www.deepseek.com/">DeepSeek</a>, used as an AI coding assistant/helper by the maintainer. DeepSeek is not affiliated with or endorsing EtchRay; the maintainer remains responsible for all code, tests and releases.</p>
+
 <h2>Third-party software</h2>
 <p>EtchRay uses Rust crates from crates.io under their own licences, all compatible with GPL-3.0. The full list and notices are in <span class="code">NOTICE</span> and the dependency metadata. The application icon and the screenshots in this manual are part of the EtchRay project.</p>
 
@@ -940,7 +942,7 @@
     <pre>tar xzf EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz
 cd EtchRayFarm-&lt;version&gt;-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
-    From a source checkout of <span class="code">release/V0_3_4</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
+    From a source checkout of <span class="code">release/V0_3_5</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
   </li>
   <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
   <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, a K40/Lihuiyu M2 Nano (USB), and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
@@ -967,27 +969,26 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <div class="callout note">
   <span class="label">Farm status</span>
-  <p>The farm is included in EtchRay 0.3.4 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+  <p>The farm is included in EtchRay 0.3.5 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
 </div>
 
 <h1 id="changes">Appendix: recent changes</h1>
 
 <p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay {{VERSION}} include:</p>
 
-<h2>Added</h2>
+<h2>Changed</h2>
+<ul>
+  <li><b>Prebuilt macOS downloads are temporarily paused:</b> GitHub-hosted macOS runners have been capacity-constrained and release jobs timed out waiting for them. Releases now publish Windows and Linux builds; macOS users build locally with the Xcode command-line tools and <span class="code">sh scripts/macos-app.sh</span>. Prebuilt macOS app/DMG downloads will return when GitHub capacity allows.</li>
+  <li>CI actions were updated to Node 24 versions to remove GitHub Actions Node.js 20 deprecation warnings.</li>
+  <li>README, manual and release documentation cover the macOS local-build instructions and the current release branch.</li>
+</ul>
+
+<h2>Still included from 0.3.4</h2>
 <ul>
   <li><b>Moshiboard MS10105 support:</b> add an older CO₂ controller over its CH341 USB board, home, jog, frame with the laser off and stream jobs. Power is set on the machine's knob; layer power is ignored. Pause/resume is not supported yet. Hardware validation is needed.</li>
   <li><b>NewlyDraw / Newly support:</b> connect a <span class="code">0471:0999</span> controller and set max power, optional PWM, currents, travel speed and orientation; home, jog, frame and stream vector/fill jobs. Raster scanline output and live position/job status are not implemented yet. Hardware validation is needed.</li>
   <li><b>K40 M3 Nano hardware PWM:</b> select the M3 Nano board and optionally enable hardware PWM with a maximum power limit (default 30 %). The M3 <span class="code">AT1 m n</span> command is sent before each layer. Requires compatible firmware (2024.01.18g or newer); leave PWM off for older M3 revisions.</li>
-  <li><b>Prebuilt macOS downloads:</b> releases include a universal <span class="code">EtchRay.app</span> zip and DMG for Apple silicon and Intel, ad-hoc signed (not notarised) so Gatekeeper may ask once.</li>
-  <li><b><span class="code">--version</span> / <span class="code">-V</span>:</b> print the build version from the command line.</li>
-  <li><b>Still included from 0.3.3 and 0.3.2:</b> K40/Lihuiyu and BSL/DBK2JP galvo support, the EZCad2 connection fix, network discovery, update checks, rotary project settings and the EtchRay Farm release bundle.</li>
-</ul>
-
-<h2>Changed</h2>
-<ul>
-  <li>The macOS universal app, signing, zip and DMG are built in one <span class="code">macos-15</span> job that cross-compiles both architectures, reducing exposure to GitHub-hosted macOS runner queues.</li>
-  <li>README, manual and release documentation cover Moshiboard, Newly, M3 hardware PWM and the single-runner macOS build.</li>
+  <li><b>Still included from 0.3.3 and earlier:</b> K40/Lihuiyu and BSL/DBK2JP galvo support, the EZCad2 connection fix, network discovery, update checks, rotary project settings and the EtchRay Farm release bundle.</li>
 </ul>
 
 <p class="end">EtchRay {{VERSION}} · github.com/waltersenekal/EtchRay build · December 2026<br>

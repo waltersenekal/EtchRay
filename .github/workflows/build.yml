@@ -42,13 +42,13 @@ jobs:
       SOURCE_BRANCH: ${{ inputs.branch }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -94,7 +94,7 @@ jobs:
 
       - name: Set up Node (Linux)
         if: matrix.platform == 'linux'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -132,141 +132,9 @@ jobs:
           fi
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: dist/*
-          if-no-files-found: error
-          retention-days: 7
-
-  macos-universal:
-    name: macOS universal app and DMG
-    runs-on: macos-15
-    env:
-      CARGO_TERM_COLOR: always
-      ETCHRAY_BUILD_BRANCH: ${{ inputs.branch }}
-      SOURCE_BRANCH: ${{ inputs.branch }}
-      VERSION: ${{ inputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-          fetch-depth: 1
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install NASM
-        shell: bash
-        run: brew list nasm >/dev/null 2>&1 || brew install nasm
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Add macOS Rust targets
-        shell: bash
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos-universal
-
-      - name: Verify version
-        shell: bash
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          if [ "$version" != "${{ inputs.version }}" ]; then
-            echo "::error::Cargo.toml says $version, expected ${{ inputs.version }}"
-            exit 1
-          fi
-
-      - name: Build arm64 and Intel binaries
-        shell: bash
-        run: |
-          cargo build --release -p etchray --locked --target aarch64-apple-darwin
-          cargo build --release -p etchray --locked --target x86_64-apple-darwin
-          file target/aarch64-apple-darwin/release/etchray target/x86_64-apple-darwin/release/etchray
-
-      - name: Create universal binary
-        shell: bash
-        run: |
-          mkdir -p target/release
-          lipo -create \
-            target/aarch64-apple-darwin/release/etchray \
-            target/x86_64-apple-darwin/release/etchray \
-            -output target/release/etchray-universal
-          lipo -info target/release/etchray-universal
-          lipo -archs target/release/etchray-universal | grep -q arm64
-          lipo -archs target/release/etchray-universal | grep -q x86_64
-          target/release/etchray-universal --version
-
-      - name: Build app bundle
-        shell: bash
-        run: BINARY=target/release/etchray-universal sh scripts/macos-app.sh
-
-      - name: Check minimum macOS version
-        shell: bash
-        run: bash scripts/check-macos-minos.sh 11.0 target/release/EtchRay.app
-
-      - name: Re-sign and verify app
-        shell: bash
-        run: |
-          APP="$(pwd)/target/release/EtchRay.app"
-          chmod -R u+w "$APP"
-          rm -rf "$APP/Contents/_CodeSignature"
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          spctl --assess --type execute --verbose=2 "$APP" || true
-          "$APP/Contents/MacOS/etchray" --version
-
-      - name: Package universal zip
-        shell: bash
-        run: python scripts/package.py --platform macos --version "$VERSION" --app target/release/EtchRay.app
-
-      - name: Build universal DMG
-        shell: bash
-        run: |
-          DMG_DIR="target/release/dmg"
-          rm -rf "$DMG_DIR"
-          mkdir -p "$DMG_DIR"
-          cp -R target/release/EtchRay.app "$DMG_DIR/"
-          ln -sfn /Applications "$DMG_DIR/Applications"
-          DMG="dist/EtchRay-${VERSION}-macos-universal.dmg"
-          tries=0
-          until hdiutil create -volname "EtchRay" -srcfolder "$DMG_DIR" -ov -format UDZO "$DMG"; do
-            tries=$((tries + 1))
-            if [ "$tries" -ge 5 ]; then
-              echo "error: hdiutil failed after $tries attempts" >&2
-              exit 1
-            fi
-            sleep 2
-          done
-          hdiutil verify "$DMG"
-
-      - name: Verify packaged archives
-        shell: bash
-        run: |
-          ZIP="dist/EtchRay-${VERSION}-macos-universal.zip"
-          DMG="dist/EtchRay-${VERSION}-macos-universal.dmg"
-          TMP="$(mktemp -d)"
-          ditto -x -k "$ZIP" "$TMP"
-          "$TMP/EtchRay-${VERSION}-macos-universal/EtchRay.app/Contents/MacOS/etchray" --version
-          rm -rf "$TMP"
-          ls -lh "$ZIP" "$DMG"
-
-      - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: etchray-macos-universal
-          path: |
-            dist/EtchRay-${{ inputs.version }}-macos-universal.zip
-            dist/EtchRay-${{ inputs.version }}-macos-universal.dmg
           if-no-files-found: error
           retention-days: 7
