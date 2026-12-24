@@ -1,0 +1,8 @@
+[package]
+name = "er-k40-i18n"
+edition = "2024"
+version.workspace = true
+license = "MIT"
+description = "Message catalogs for the K40/Lihuiyu driver, adapted from Tlaku (MIT)"
+
+[dependencies]

@@ -135,7 +135,8 @@ import summary closes properly and the serial port picker stays open while typin
 | **Marlin** (laser feature) | USB serial | 3D-printer-based lasers | ⚠️ Untested on hardware |
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
-| **BJJCZ / LMC galvo** (EZCad2 boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware |
+| **K40 / Lihuiyu M2 Nano** (LHYMICRO-GL) | USB (CH341) | Stock K40 CO₂ lasers | ⚠️ Needs hardware validation |
+| **BJJCZ / LMC galvo** (EZCad2 and BSL / DBK2JP boards) | USB | Fiber, UV and CO2 galvo markers | ⚠️ Untested on hardware by EtchRay · BSL CO2/fiber verified by CtrlBSL author |
 | **LaserPecker 2** (its own USB protocol) | USB serial (CH340) | LaserPecker LP2 | ✅ Tested on hardware · Roller/Trolley still need work|
 
 If you run EtchRay on any of the untested controllers, a report of how it went (good or bad) is very welcome. Please [open an issue](../../issues).
@@ -338,7 +339,7 @@ You can also drag files onto the window to import them.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb` and an AppImage. macOS is temporarily built from source with `scripts/macos-app.sh`; the source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11, **macOS** (universal app bundle and DMG for Apple silicon and Intel) and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb` and an AppImage; macOS builds are ad-hoc signed (not notarised), so Gatekeeper may ask for confirmation the first time the app is opened. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 ### Requirements
 
@@ -406,7 +407,7 @@ EtchRay has no telemetry and does not contact an EtchRay server. It uses the net
 | USB laser access | works as is (CH340 / CP210x boards may need the maker's driver) | works as is | join the `dialout` group (see above) |
 | Camera | works as is | allow camera access when macOS asks (for **EtchRay.app**; started from Terminal, macOS asks for **Terminal**) | works as is |
 
-USB Find My Laser, file import and the camera have been checked on all three. Network discovery and TCP G-code probing are covered by automated tests and simulated controllers; confirm them on your own LAN before relying on them. Galvo boards need the WinUSB driver on Windows (see below).
+USB Find My Laser, file import and the camera have been checked on all three. Network discovery and TCP G-code probing are covered by automated tests and simulated controllers; confirm them on your own LAN before relying on them. Galvo boards and K40/Lihuiyu boards need the WinUSB driver on Windows (see below).
 
 ## Connecting your laser
 
@@ -465,13 +466,27 @@ The LP2 doesn't speak G-code, so it has its own controller type instead of a dev
 </details>
 
 <details>
-<summary><b>Galvo (BJJCZ / EZCad2 boards)</b></summary>
+<summary><b>K40 / Lihuiyu M2 Nano (LHYMICRO-GL)</b></summary>
 
-1. On Windows, replace the board's EZCad driver with **WinUSB** using [Zadig](https://zadig.akeo.ie/). EZCad won't be able to use the board until you switch the driver back.
-2. Choose **Galvo**, then your laser source (Fiber, CO2 or UV), and enter the **lens field size**. The work area follows it.
+1. On Windows, bind the K40's CH341 USB board (`1a86:5512`) to **WinUSB** (for example with [Zadig](https://zadig.akeo.ie/)). Close K40 Whisperer, MeerK40t and LaserDRW first: only one program can hold the board. On Linux, add a udev rule for `1a86:5512` or run as root.
+2. Choose **K40 / Lihuiyu M2 Nano**, set its work area (usually about 300 × 200 mm), and connect. The board reports no position, so click **Home** (or keep **Home when connecting** ticked) before moving or running a job.
+3. **Power is set on the machine's knob.** The stock M2 Nano has no software power control; layer power above 0 fires the laser and 0 keeps it off. Speed works up to 140 mm/s.
+4. Set each layer's speed, then **Frame** traces the outline with the laser off, as on the other gantry controllers.
+
+K40/Lihuiyu support uses the open-source [Tlaku](https://github.com/jahziel1/tlaku) Lihuiyu driver (MIT) and MeerK40t protocol work; see `crates/er-k40` and `NOTICE`. It is tested against the simulated board and needs hardware validation — please report how it goes.
+
+</details>
+
+<details>
+<summary><b>Galvo (BJJCZ / EZCad2 and BSL / DBK2JP boards)</b></summary>
+
+1. On Windows, a **BJJCZ / EZCad2** board needs its EZCad driver replaced with **WinUSB** using [Zadig](https://zadig.akeo.ie/); EZCad won't be able to use the board until you switch the driver back. A **BSL / SeaCAD DBK2JP** board uses its stock Cypress CYUSB3 driver and needs no driver swap.
+2. Choose **Galvo**, then the **controller board** (Auto detects either a BJJCZ/EZCad2 or BSL/DBK2JP board), your laser source (Fiber, CO2 or UV), and enter the **lens field size**. The work area follows it.
 3. Adjust the flip/swap orientation if your marks come out mirrored or rotated, and the laser delays if corners burn too much or too little.
 4. Set each layer's **frequency** in the Cut Settings editor.
 5. **Frame** traces the job with the red pointer.
+
+BSL/DBK2JP support is new and uses [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy (WTFPL; see `crates/er-bsl` and `NOTICE`). CO2 and fiber output are verified by its author; UV, green, YAG and MOPA output are unverified, and pause/resume is not supported on BSL boards yet. Treat the first run on a new board as a bench test.
 
 </details>
 
@@ -528,16 +543,16 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_2`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_3`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_2`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_3`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
-release-branch pull request beforehand, so no automation commits to `main`. macOS is temporarily
-disabled in CI and can be built from source with `scripts/macos-app.sh`. See
+release-branch pull request beforehand, so no automation commits to `main`. macOS is built as a
+universal app bundle and DMG on GitHub-hosted macOS runners. See
 [`docs/RELEASING.md`](docs/RELEASING.md) for the workflow, version rules and the repository
 settings it needs.
 
@@ -556,8 +571,8 @@ settings it needs.
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
 - [x] Linux `.deb` and AppImage packages alongside the portable archive
-- [ ] Prebuilt macOS downloads (temporarily disabled; build from source with `scripts/macos-app.sh`)
-- [ ] More controllers (Trocen, TopWisdom, EZCad3, BSL), if their protocols become publicly documented
+- [ ] Hardware validation of the BSL / DBK2JP galvo driver and the K40 / Lihuiyu M2 Nano driver
+- [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
 ## Safety
 
@@ -576,8 +591,10 @@ EtchRay's controller support is built from publicly available documentation and 
 
 - [DnG-Crafts](https://github.com/DnG-Crafts) and the BurnCraft contributors, whose original codebase EtchRay is built on.
 
-- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida and galvo drivers were an invaluable protocol reference.
+- [MeerK40t](https://github.com/meerk40t/meerk40t): its Ruida, galvo and Lihuiyu (K40) drivers were an invaluable protocol reference.
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
+- [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
+- [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
 - The EduTech Wiki's *Ruida* protocol page.
 - The [GRBL](https://github.com/gnea/grbl), [Marlin](https://marlinfw.org) and [Smoothieware](https://smoothieware.org) documentation.
 - The Rust libraries EtchRay is built on, including [egui](https://github.com/emilk/egui), [kurbo](https://github.com/linebender/kurbo), [geo](https://github.com/georust/geo), [usvg](https://github.com/linebender/resvg), [tiny-skia](https://github.com/linebender/tiny-skia), [image](https://github.com/image-rs/image), [serialport](https://github.com/serialport/serialport-rs), [rusb](https://github.com/a1ien/rusb) and [nokhwa](https://github.com/l1npengtul/nokhwa).

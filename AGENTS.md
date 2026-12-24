@@ -55,8 +55,11 @@ still be a mistake. You **must** say so before implementing it. Silence is not c
   and include the issue number when there is one (for example `bug/#12_import_done_button` or
   `feature/#10_find_ethernet_device`).
 - `main` is the stable line. Pull requests target the **current release branch** (currently
-  `release/V0_3_2`), never `main`. There is always exactly one open release branch; only a
+  `release/V0_3_3`), never `main`. There is always exactly one open release branch; only a
   maintainer merges it into `main`, at release time.
+- **Always branch from the current `release/V*` branch**, never from `main` or an older feature
+  branch. The work is merged back into that release branch, and the next branch is cut from the
+  updated release branch, and so on.
 - Anyone may open a pull request, but never one against `main`. `CONTRIBUTING.md` has the full
   rules; follow them, including the detailed description and the testing evidence.
 - Do not bump the version during ordinary feature or bug work — the maintainer does that on the

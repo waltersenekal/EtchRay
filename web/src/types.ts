@@ -55,7 +55,7 @@ export interface Settings {
 export interface MachineConfig {
   id: string;
   name: string;
-  driver: "grbl" | "ruida" | "galvo" | "lp2";
+  driver: "grbl" | "ruida" | "galvo" | "k40" | "lp2";
   bed: [number, number];
   max_queue: number;
   start_authority: "any" | "local" | "button";

@@ -4,7 +4,7 @@ use crate::device::{Device, DeviceCmd, MachineLayer, RuidaTarget};
 use crate::device_wizard::{self, Finder, FinderOutcome, Wizard, WizardOutcome};
 use crate::units::{Speed, SpeedUnit, Units};
 use er_doc::Layer;
-use er_galvo::{GalvoSettings, Source};
+use er_galvo::{GalvoBoard, GalvoSettings, Source};
 use er_geom::Point;
 use er_grbl::{CustomGcode, Dialect, GcodeOptions, RotaryAxis};
 use er_job::{BuildOptions, Job, MachineConfig, OriginCorner};
@@ -21,18 +21,21 @@ pub enum ControllerKind {
     /// Serialised as "Grbl" for settings saved by earlier versions.
     Grbl,
     Galvo,
+    /// K40/Lihuiyu M2 Nano board (LHYMICRO-GL over USB).
+    K40,
     /// LaserPecker 2, which has its own USB protocol (other LaserPecker models speak G-code).
     Lp2,
 }
 
 impl ControllerKind {
-    pub const ALL: [ControllerKind; 4] = [ControllerKind::Ruida, ControllerKind::Grbl, ControllerKind::Galvo, ControllerKind::Lp2];
+    pub const ALL: [ControllerKind; 5] = [ControllerKind::Ruida, ControllerKind::Grbl, ControllerKind::Galvo, ControllerKind::K40, ControllerKind::Lp2];
 
     pub fn label(self) -> &'static str {
         match self {
             ControllerKind::Ruida => "Ruida (DSP)",
             ControllerKind::Grbl => "G-code (GRBL, Marlin, Smoothieware…)",
             ControllerKind::Galvo => "Galvo (BJJCZ / EZCad2 board)",
+            ControllerKind::K40 => "K40 / Lihuiyu M2 Nano",
             ControllerKind::Lp2 => "LaserPecker 2",
         }
     }
@@ -42,7 +45,7 @@ impl ControllerKind {
         match self {
             ControllerKind::Ruida => OriginCorner::TopRight,
             ControllerKind::Grbl => OriginCorner::BottomLeft,
-            ControllerKind::Galvo | ControllerKind::Lp2 => OriginCorner::TopLeft,
+            ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Lp2 => OriginCorner::TopLeft,
         }
     }
 
@@ -51,7 +54,7 @@ impl ControllerKind {
     pub fn default_speed_unit(self) -> SpeedUnit {
         match self {
             ControllerKind::Grbl => SpeedUnit::PerMinute,
-            ControllerKind::Ruida | ControllerKind::Galvo | ControllerKind::Lp2 => SpeedUnit::PerSecond,
+            ControllerKind::Ruida | ControllerKind::Galvo | ControllerKind::K40 | ControllerKind::Lp2 => SpeedUnit::PerSecond,
         }
     }
 }
@@ -1019,6 +1022,10 @@ impl Laser {
         if let Some(field) = self.settings.fixed_field() {
             return MachineConfig { bed: field, origin: OriginCorner::TopLeft, rapid_speed: er_lp2::MAX_SPEED };
         }
+        if self.settings.controller == ControllerKind::K40 {
+            // The M2 Nano's 0,0 is its top-left home and it has no configurable origin corner.
+            return MachineConfig { bed, origin: OriginCorner::TopLeft, rapid_speed: self.settings.rapid_speed };
+        }
         MachineConfig { bed, origin: self.settings.origin, rapid_speed: self.settings.rapid_speed }
     }
 
@@ -1472,6 +1479,10 @@ impl Laser {
                 self.device.send(DeviceCmd::ConnectGalvo(Box::new(s.galvo.clone())));
                 self.device.message = Some("Connecting to the galvo over USB…".into());
             }
+            ControllerKind::K40 => {
+                self.device.send(DeviceCmd::ConnectK40 { bed: s.bed });
+                self.device.message = Some("Connecting to the K40 over USB…".into());
+            }
             ControllerKind::Lp2 => {
                 self.device.send(DeviceCmd::ConnectLp2 { port: s.serial_port.clone(), settings: s.lp2, changed: self.lp2_changed });
                 self.lp2_changed = false;
@@ -1489,6 +1500,7 @@ impl Laser {
             ControllerKind::Grbl if s.network => format!("{} {}:{}", s.dialect.label(), s.ip, s.tcp_port),
             ControllerKind::Grbl => format!("{} {port}", s.dialect.label()),
             ControllerKind::Galvo => format!("Galvo {} {:.0} mm", s.galvo.source.label(), s.galvo.lens_size),
+            ControllerKind::K40 => "K40 (Lihuiyu M2 Nano)".into(),
             ControllerKind::Lp2 => format!("LaserPecker 2 {port}"),
         }
     }
@@ -2018,6 +2030,13 @@ impl Laser {
                             }
                             ControllerKind::Galvo => {
                                 let g = &mut self.settings.galvo;
+                                ui.label("Controller board");
+                                egui::ComboBox::from_id_salt("galvo-board").selected_text(g.board.label()).show_ui(ui, |ui| {
+                                    for b in GalvoBoard::ALL {
+                                        ui.selectable_value(&mut g.board, b, b.label());
+                                    }
+                                });
+                                ui.end_row();
                                 ui.label("Laser source");
                                 egui::ComboBox::from_id_salt("galvo-source").selected_text(g.source.label()).show_ui(ui, |ui| {
                                     for s in [Source::Fiber, Source::Co2, Source::Uv] {
@@ -2037,6 +2056,11 @@ impl Laser {
                                     ui.checkbox(&mut g.flip_y, "Flip Y");
                                     ui.checkbox(&mut g.swap_xy, "Swap X/Y");
                                 });
+                                ui.end_row();
+                            }
+                            ControllerKind::K40 => {
+                                ui.label("Connection");
+                                ui.weak("USB (CH341 1a86:5512)");
                                 ui.end_row();
                             }
                             ControllerKind::Lp2 => self.port_row(ui),
@@ -2120,13 +2144,15 @@ impl Laser {
                         }
                         return;
                     }
-                    ui.label("Origin");
-                    egui::ComboBox::from_id_salt("origin").selected_text(self.settings.origin.label()).show_ui(ui, |ui| {
-                        for o in OriginCorner::ALL {
-                            ui.selectable_value(&mut self.settings.origin, o, o.label());
-                        }
-                    });
-                    ui.end_row();
+                    if self.settings.controller != ControllerKind::K40 {
+                        ui.label("Origin");
+                        egui::ComboBox::from_id_salt("origin").selected_text(self.settings.origin.label()).show_ui(ui, |ui| {
+                            for o in OriginCorner::ALL {
+                                ui.selectable_value(&mut self.settings.origin, o, o.label());
+                            }
+                        });
+                        ui.end_row();
+                    }
                     ui.label("Work area");
                     ui.horizontal(|ui| {
                         bed_changed |= units.drag(ui, &mut bed.0, 10.0..=5000.0);
@@ -2140,12 +2166,15 @@ impl Laser {
                 });
             }
             if self.settings.controller == ControllerKind::Galvo {
-                ui.weak("On Windows the board needs the WinUSB driver (install it with Zadig) instead of the EZCad driver.");
+                ui.weak("On Windows a BJJCZ/EZCad2 board needs the WinUSB driver (install it with Zadig) instead of the EZCad driver; a BSL/DBK2JP board uses its stock Cypress CYUSB3 driver. BSL support uses CtrlBSL by gamerpaddy (WTFPL).");
                 let lens = self.settings.galvo.lens_size;
                 if *bed != (lens, lens) {
                     *bed = (lens, lens);
                     bed_changed = true;
                 }
+            }
+            if self.settings.controller == ControllerKind::K40 {
+                ui.weak("K40 / Lihuiyu M2 Nano: USB CH341 board. On Windows install WinUSB (for example with Zadig) instead of the WCH driver. The M2 Nano has no software power control: set laser power on the machine's knob; layer power is ignored. Maximum speed is 140 mm/s. Click Home after connecting to find the top-left origin.");
             }
             if self.settings.controller == ControllerKind::Lp2 {
                 ui.weak("The LaserPecker 2 marks a 100 × 100 mm field (100 × 2000 mm with the electric roller). Speeds are set as depth (1-100 %), as in its own app. On Windows it needs the CH340 driver.");
@@ -2431,7 +2460,7 @@ impl Laser {
             ControllerKind::Grbl => !self.settings.network,
             ControllerKind::Lp2 => true,
             ControllerKind::Ruida => self.settings.ruida_usb,
-            ControllerKind::Galvo => false,
+            ControllerKind::Galvo | ControllerKind::K40 => false,
         }
     }
 

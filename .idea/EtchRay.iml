@@ -15,6 +15,12 @@
       <sourceFolder url="file://$MODULE_DIR$/crates/er-ruida/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/etchray/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/etchrayd/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-bsl/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-bsl/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-k40-core/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-k40-i18n/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-k40/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/er-k40/tests" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="inheritedJdk" />

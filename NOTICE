@@ -15,6 +15,18 @@ See the GNU General Public License for more details.
 Rust dependencies are fetched from crates.io under their own licences, all compatible with the
 GPL-3.0 (mostly MIT and/or Apache-2.0; also BSD, ISC, Zlib, BSL-1.0, MPL-2.0 and Unicode-3.0).
 
+crates/er-bsl is vendored from CtrlBSL (https://github.com/gamerpaddy/CtrlBSL), Copyright (C)
+gamerpaddy, under the WTFPL (see crates/er-bsl/LICENSE). CtrlBSL reverse-engineered the BSL/SeaCAD
+DBK2JP USB protocol; thank you to its author for publishing it. The vendoring changes are
+documented in crates/er-bsl/README.md.
+
+crates/er-k40, crates/er-k40-core and crates/er-k40-i18n are adapted from Tlaku
+(https://github.com/jahziel1/tlaku) by the Tlaku contributors, under the MIT License (see the
+LICENSE files in those crates). Tlaku's Lihuiyu driver in turn credits and reproduces protocol
+work from MeerK40t (https://github.com/meerk40t/meerk40t), Copyright (c) 2021 meerk40t, MIT
+License, and uses CRC-8 tables from Arjen Lentz (BSD-2-Clause). Adaptations for EtchRay are
+documented in crates/er-k40/README.md.
+
 boxes.py is an optional external web tool, not part of EtchRay. The External Tools menu links to
 the public boxes.py site at https://boxes.hackerspace-bamberg.de/. EtchRay is not affiliated with
 boxes.py; we just love their work and take no credit for it. boxes.py is Copyright (C) Florian Festi

@@ -1,0 +1,14 @@
+[package]
+name = "er-k40"
+edition = "2024"
+version.workspace = true
+license = "MIT"
+description = "K40 Lihuiyu M2 Nano (LHYMICRO-GL) driver over USB, adapted from Tlaku (MIT) and MeerK40t (MIT)"
+
+[lib]
+name = "er_k40"
+
+[dependencies]
+er-k40-core = { path = "../er-k40-core" }
+er-k40-i18n = { path = "../er-k40-i18n" }
+rusb = { version = "0.9.4", features = ["vendored"] }

@@ -11,7 +11,9 @@ use er_lp2::{JobState as Lp2JobState, Settings as Lp2Settings, State as Lp2State
 use er_ruida::{Controller, RdLayer, RdPath, RuidaModel};
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -52,17 +54,30 @@ pub enum DriverEvent {
 pub struct Driver {
     tx: Sender<DriverCmd>,
     rx: Receiver<DriverEvent>,
+    /// Set immediately by Stop/Pause/Resume so a streaming job reacts while the command waits.
+    stop: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
 }
 
 impl Driver {
     pub fn spawn(cfg: MachineConfig) -> Self {
         let (tx, commands) = mpsc::channel();
         let (events, rx) = mpsc::channel();
-        let _ = thread::Builder::new().name(format!("driver-{}", cfg.id)).spawn(move || worker(cfg, commands, events));
-        Self { tx, rx }
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
+        let pause = Arc::new(AtomicBool::new(false));
+        let worker_pause = Arc::clone(&pause);
+        let _ = thread::Builder::new().name(format!("driver-{}", cfg.id)).spawn(move || worker(cfg, commands, events, worker_stop, worker_pause));
+        Self { tx, rx, stop, pause }
     }
 
     pub fn send(&self, cmd: DriverCmd) -> bool {
+        match cmd {
+            DriverCmd::Stop => self.stop.store(true, Ordering::SeqCst),
+            DriverCmd::Pause => self.pause.store(true, Ordering::SeqCst),
+            DriverCmd::Resume => self.pause.store(false, Ordering::SeqCst),
+            _ => {}
+        }
         self.tx.send(cmd).is_ok()
     }
 
@@ -75,7 +90,13 @@ enum Backend {
     Grbl(Box<Grbl>),
     Ruida(Box<Controller>),
     Galvo(Box<Galvo>),
+    K40(Box<K40>),
     Lp2(Box<Lp2>),
+}
+
+struct K40 {
+    controller: er_k40::controller::Controller,
+    job: bool,
 }
 
 /// A connected galvo, plus where the beam was last pointed (the board does not report it).
@@ -184,7 +205,7 @@ impl ActiveJob {
     }
 }
 
-fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<DriverEvent>) {
+fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<DriverEvent>, stop: Arc<AtomicBool>, pause: Arc<AtomicBool>) {
     let mut backend: Option<Backend> = None;
     let mut job: Option<ActiveJob> = None;
     let mut failures = 0u32;
@@ -239,6 +260,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                                 g.at = ((g.at.0 + dx).clamp(0.0, lens), (g.at.1 + dy).clamp(0.0, lens));
                                 g.controller.goto(g.at).map_err(|e| e.to_string())
                             }
+                            Backend::K40(k) => k.controller.jog_by(dx, dy),
                             Backend::Lp2(_) => Err("The LaserPecker 2 has no head to move".to_string()),
                         };
                         if let Err(error) = result {
@@ -256,6 +278,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                                 g.at = (half, half);
                                 g.controller.goto(g.at).map_err(|e| e.to_string())
                             }
+                            Backend::K40(k) => k.controller.home(),
                             Backend::Lp2(_) => Err("The LaserPecker 2 has no head to home".to_string()),
                         };
                         if let Err(error) = result {
@@ -264,6 +287,8 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                     }
                 }
                 DriverCmd::Run(spec) => {
+                    stop.store(false, Ordering::SeqCst);
+                    pause.store(false, Ordering::SeqCst);
                     let Some(active) = backend.as_mut() else {
                         let _ = events.send(DriverEvent::Error("Not connected".into()));
                         continue;
@@ -271,7 +296,8 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                     let result = match active {
                         Backend::Grbl(grbl) => start_grbl(grbl, &spec, &cfg),
                         Backend::Ruida(controller) => start_ruida(controller, &spec, &events),
-                        Backend::Galvo(galvo) => start_galvo(galvo, &spec, &events),
+                        Backend::Galvo(galvo) => start_galvo(galvo, &spec, &events, &stop),
+                        Backend::K40(k40) => start_k40(k40, &spec, &events, &stop, &pause),
                         Backend::Lp2(lp2) => start_lp2(lp2, &spec, &events),
                     };
                     match result {
@@ -293,6 +319,10 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                             Backend::Grbl(grbl) => grbl.pause().map_err(|e| e.to_string()),
                             Backend::Ruida(controller) => controller.pause().map_err(|e| e.to_string()),
                             Backend::Galvo(galvo) => galvo.controller.pause().map_err(|e| e.to_string()),
+                            Backend::K40(k40) => {
+                                k40.controller.pause();
+                                Ok(())
+                            }
                             Backend::Lp2(lp2) => lp2.controller.job_state(Lp2JobState::Hold).map_err(|e| e.to_string()),
                         };
                         if let Err(error) = result {
@@ -309,6 +339,10 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                             Backend::Grbl(grbl) => grbl.resume().map_err(|e| e.to_string()),
                             Backend::Ruida(controller) => controller.resume().map_err(|e| e.to_string()),
                             Backend::Galvo(galvo) => galvo.controller.resume().map_err(|e| e.to_string()),
+                            Backend::K40(k40) => {
+                                k40.controller.resume();
+                                Ok(())
+                            }
                             Backend::Lp2(lp2) => lp2.controller.job_state(Lp2JobState::Continue).map_err(|e| e.to_string()),
                         };
                         if let Err(error) = result {
@@ -323,6 +357,7 @@ fn worker(cfg: MachineConfig, commands: Receiver<DriverCmd>, events: Sender<Driv
                             Backend::Grbl(grbl) => grbl.stop().map_err(|e| e.to_string()),
                             Backend::Ruida(controller) => controller.stop().map_err(|e| e.to_string()),
                             Backend::Galvo(galvo) => galvo.controller.abort().map_err(|e| e.to_string()),
+                            Backend::K40(k40) => k40.controller.stop(),
                             Backend::Lp2(lp2) => {
                                 lp2.queue.clear();
                                 if lp2.running.take().is_some() {
@@ -390,6 +425,11 @@ fn connect(cfg: &MachineConfig) -> Result<(Backend, String, bool), String> {
             let at = (settings.lens_size / 2.0, settings.lens_size / 2.0);
             Ok((Backend::Galvo(Box::new(Galvo { controller, at, job: false })), "Galvo (USB)".into(), occupied))
         }
+        DriverKind::K40 => {
+            let controller = er_k40::controller::Controller::connect((cfg.bed[0], cfg.bed[1]))
+                .map_err(|e| format!("K40 on USB: {e}"))?;
+            Ok((Backend::K40(Box::new(K40 { controller, job: false })), "K40 (Lihuiyu M2 Nano, USB)".into(), false))
+        }
         DriverKind::Lp2 => {
             let settings = lp2_settings(cfg);
             let mut controller = er_lp2::Controller::connect(&cfg.serial_port, &settings, false).map_err(|e| format!("LaserPecker 2 on {}: {e}", cfg.serial_port))?;
@@ -428,6 +468,9 @@ fn stop_backend(backend: &mut Backend) {
         }
         Backend::Galvo(galvo) => {
             let _ = galvo.controller.abort();
+        }
+        Backend::K40(k40) => {
+            let _ = k40.controller.stop();
         }
         Backend::Lp2(lp2) => {
             lp2.queue.clear();
@@ -564,7 +607,7 @@ fn galvo_layers(job: &er_job::Job) -> Vec<GalvoLayer> {
         .collect()
 }
 
-fn start_galvo(galvo: &mut Galvo, spec: &JobSpec, events: &Sender<DriverEvent>) -> Result<(), String> {
+fn start_galvo(galvo: &mut Galvo, spec: &JobSpec, events: &Sender<DriverEvent>, stop: &AtomicBool) -> Result<(), String> {
     let layers = galvo_layers(&spec.layers);
     if layers.iter().all(|layer| layer.paths.is_empty()) {
         return Err("The job has no path".into());
@@ -572,15 +615,50 @@ fn start_galvo(galvo: &mut Galvo, spec: &JobSpec, events: &Sender<DriverEvent>) 
     let _ = events.send(DriverEvent::Progress { fraction: 0.0 });
     let skipped = galvo
         .controller
-        .run_job(&layers, |sent, total| {
-            let fraction = if total > 0 { sent as f64 / total as f64 } else { 0.0 };
-            let _ = events.send(DriverEvent::Progress { fraction });
-        })
+        .run_job_cancellable(
+            &layers,
+            |sent, total| {
+                let fraction = if total > 0 { sent as f64 / total as f64 } else { 0.0 };
+                let _ = events.send(DriverEvent::Progress { fraction });
+            },
+            stop,
+        )
         .map_err(|e| format!("Galvo job failed: {e}"))?;
     galvo.job = true;
     if skipped > 0 {
         eprintln!("etchrayd: galvo job started; {skipped} point(s) outside the lens field were left out");
     }
+    Ok(())
+}
+
+fn k40_layers(job: &er_job::Job) -> Vec<er_k40::controller::Layer> {
+    job.layers
+        .iter()
+        .map(|layer| er_k40::controller::Layer {
+            speed_mm_s: layer.settings.speed,
+            paths: layer.paths.iter().map(|path| (path.points.iter().map(|p| (p.x, p.y)).collect(), path.power > 0.0)).collect(),
+        })
+        .collect()
+}
+
+fn start_k40(k40: &mut K40, spec: &JobSpec, events: &Sender<DriverEvent>, stop: &AtomicBool, pause: &AtomicBool) -> Result<(), String> {
+    let layers = k40_layers(&spec.layers);
+    if layers.iter().all(|layer| layer.paths.is_empty()) {
+        return Err("The job has no path".into());
+    }
+    let _ = events.send(DriverEvent::Progress { fraction: 0.0 });
+    k40.controller
+        .run_job(
+            &layers,
+            |sent, total| {
+                let fraction = if total > 0 { sent as f64 / total as f64 } else { 0.0 };
+                let _ = events.send(DriverEvent::Progress { fraction });
+            },
+            stop,
+            pause,
+        )
+        .map_err(|e| format!("K40 job failed: {e}"))?;
+    k40.job = true;
     Ok(())
 }
 
@@ -760,6 +838,15 @@ fn poll_backend(
                 }
             }
         },
+        Backend::K40(k40) => {
+            let s = k40.controller.status();
+            if k40.job && s.state == "Idle" {
+                k40.job = false;
+                let _ = events.send(DriverEvent::JobFinished);
+                *job = None;
+            }
+            send_state(events, last_state, s.x, s.y, s.state.into(), s.state == "Busy");
+        }
         Backend::Lp2(lp2) => match lp2_poll(lp2, events) {
             Ok((label, moving, finished)) => {
                 if finished {

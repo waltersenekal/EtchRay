@@ -22,10 +22,35 @@ impl Source {
     }
 }
 
-/// Device settings for a BJJCZ galvo laser. Defaults follow common EZCad2 values.
+/// Which USB controller board the galvo uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GalvoBoard {
+    /// Use BJJCZ/EZCad2 when present, otherwise BSL/DBK2JP.
+    #[default]
+    Auto,
+    /// BJJCZ / EZCad2 (USB 9588:9899).
+    EzCad2,
+    /// BSL / SeaCAD DBK2JP (USB 04b4:1004), via CtrlBSL.
+    Bsl,
+}
+
+impl GalvoBoard {
+    pub const ALL: [GalvoBoard; 3] = [GalvoBoard::Auto, GalvoBoard::EzCad2, GalvoBoard::Bsl];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GalvoBoard::Auto => "Auto (BJJCZ/EZCad2 or BSL/DBK2JP)",
+            GalvoBoard::EzCad2 => "BJJCZ / EZCad2",
+            GalvoBoard::Bsl => "BSL / SeaCAD DBK2JP (CtrlBSL)",
+        }
+    }
+}
+
+/// Device settings for a galvo laser. Defaults follow common EZCad2 values.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GalvoSettings {
+    pub board: GalvoBoard,
     pub source: Source,
     /// Width (and height) of the marking field, in mm.
     pub lens_size: f64,
@@ -65,6 +90,7 @@ pub struct GalvoSettings {
 impl Default for GalvoSettings {
     fn default() -> Self {
         Self {
+            board: GalvoBoard::Auto,
             source: Source::Fiber,
             lens_size: 110.0,
             flip_x: false,

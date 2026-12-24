@@ -36,11 +36,6 @@ jobs:
             os: windows-2022
             platform: windows
             artifact: etchray-windows-x86_64
-          # macOS is temporarily disabled. To re-enable it, add:
-          # - name: macOS universal
-          #   os: macos-15
-          #   platform: macos
-          #   artifact: etchray-macos-universal
     env:
       CARGO_TERM_COLOR: always
       ETCHRAY_BUILD_BRANCH: ${{ inputs.branch }}
@@ -72,11 +67,6 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: choco install nasm --yes --no-progress
-
-      - name: Install NASM (macOS)
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: brew list nasm >/dev/null 2>&1 || brew install nasm
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -123,35 +113,16 @@ jobs:
           npm ci
           npm run build
 
-      - name: Build (Linux and Windows)
-        if: matrix.platform != 'macos'
+      - name: Build
         shell: bash
         run: cargo build --release -p etchray --locked
-
-      - name: Build universal macOS app
-        if: matrix.platform == 'macos'
-        shell: bash
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
-        run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          cargo build --release -p etchray --locked --target aarch64-apple-darwin
-          cargo build --release -p etchray --locked --target x86_64-apple-darwin
-          mkdir -p target/release
-          lipo -create \
-            target/aarch64-apple-darwin/release/etchray \
-            target/x86_64-apple-darwin/release/etchray \
-            -output target/release/etchray-universal
-          BINARY=target/release/etchray-universal sh scripts/macos-app.sh
 
       - name: Package release
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ matrix.platform }}" = "macos" ]; then
-            python scripts/package.py --platform macos --version "$VERSION" --app target/release/EtchRay.app
-          elif [ "${{ matrix.platform }}" = "windows" ]; then
+          if [ "${{ matrix.platform }}" = "windows" ]; then
             python scripts/package.py --platform windows --version "$VERSION" --binary target/release/etchray.exe
           else
             python scripts/package.py --platform linux --version "$VERSION" --binary target/release/etchray
@@ -165,5 +136,188 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Apple Silicon (arm64)
+            os: macos-15
+            target: aarch64-apple-darwin
+            artifact: macos-bin-arm
+          - label: Intel (x86_64)
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            artifact: macos-bin-intel
+    env:
+      CARGO_TERM_COLOR: always
+      ETCHRAY_BUILD_BRANCH: ${{ inputs.branch }}
+      SOURCE_BRANCH: ${{ inputs.branch }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install NASM
+        shell: bash
+        run: brew list nasm >/dev/null 2>&1 || brew install nasm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.artifact }}
+
+      - name: Verify version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$version" != "${{ inputs.version }}" ]; then
+            echo "::error::Cargo.toml says $version, expected ${{ inputs.version }}"
+            exit 1
+          fi
+
+      - name: Build EtchRay
+        shell: bash
+        run: |
+          cargo build --release -p etchray --locked --target "${{ matrix.target }}"
+          BIN="target/${{ matrix.target }}/release/etchray"
+          file "$BIN"
+          "$BIN" --version
+
+      - name: Upload macOS binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/${{ matrix.target }}/release/etchray
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-universal:
+    name: macOS universal app and DMG
+    needs: macos
+    runs-on: macos-15
+    env:
+      CARGO_TERM_COLOR: always
+      ETCHRAY_BUILD_BRANCH: ${{ inputs.branch }}
+      SOURCE_BRANCH: ${{ inputs.branch }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Apple Silicon binary
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-bin-arm
+          path: artifacts/arm
+
+      - name: Download Intel binary
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-bin-intel
+          path: artifacts/intel
+
+      - name: Create universal binary
+        shell: bash
+        run: |
+          mkdir -p target/release
+          chmod +x artifacts/arm/etchray artifacts/intel/etchray
+          file artifacts/arm/etchray artifacts/intel/etchray
+          lipo -create \
+            artifacts/arm/etchray \
+            artifacts/intel/etchray \
+            -output target/release/etchray-universal
+          lipo -info target/release/etchray-universal
+          lipo -archs target/release/etchray-universal | grep -q arm64
+          lipo -archs target/release/etchray-universal | grep -q x86_64
+          target/release/etchray-universal --version
+
+      - name: Build app bundle
+        shell: bash
+        run: BINARY=target/release/etchray-universal sh scripts/macos-app.sh
+
+      - name: Check minimum macOS version
+        shell: bash
+        run: bash scripts/check-macos-minos.sh 11.0 target/release/EtchRay.app
+
+      - name: Re-sign and verify app
+        shell: bash
+        run: |
+          APP="$(pwd)/target/release/EtchRay.app"
+          chmod -R u+w "$APP"
+          rm -rf "$APP/Contents/_CodeSignature"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose=2 "$APP" || true
+          "$APP/Contents/MacOS/etchray" --version
+
+      - name: Package universal zip
+        shell: bash
+        run: python scripts/package.py --platform macos --version "$VERSION" --app target/release/EtchRay.app
+
+      - name: Build universal DMG
+        shell: bash
+        run: |
+          DMG_DIR="target/release/dmg"
+          rm -rf "$DMG_DIR"
+          mkdir -p "$DMG_DIR"
+          cp -R target/release/EtchRay.app "$DMG_DIR/"
+          ln -sfn /Applications "$DMG_DIR/Applications"
+          DMG="dist/EtchRay-${VERSION}-macos-universal.dmg"
+          tries=0
+          until hdiutil create -volname "EtchRay" -srcfolder "$DMG_DIR" -ov -format UDZO "$DMG"; do
+            tries=$((tries + 1))
+            if [ "$tries" -ge 5 ]; then
+              echo "error: hdiutil failed after $tries attempts" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          hdiutil verify "$DMG"
+
+      - name: Verify packaged archives
+        shell: bash
+        run: |
+          ZIP="dist/EtchRay-${VERSION}-macos-universal.zip"
+          DMG="dist/EtchRay-${VERSION}-macos-universal.dmg"
+          TMP="$(mktemp -d)"
+          ditto -x -k "$ZIP" "$TMP"
+          "$TMP/EtchRay-${VERSION}-macos-universal/EtchRay.app/Contents/MacOS/etchray" --version
+          rm -rf "$TMP"
+          ls -lh "$ZIP" "$DMG"
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: etchray-macos-universal
+          path: |
+            dist/EtchRay-${{ inputs.version }}-macos-universal.zip
+            dist/EtchRay-${{ inputs.version }}-macos-universal.dmg
           if-no-files-found: error
           retention-days: 7
