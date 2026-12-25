@@ -1455,9 +1455,10 @@ impl EtchRayApp {
         }
         let mut job = er_job::build(&self.evaluated_doc()?, only, self.laser.build_options());
         self.cap_job_speed(&mut job);
-        if let Some((w, h)) = self.laser.rotary_workarea() {
-            job = job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h));
-        }
+        // Anything outside the work area (including overscan) is ignored: clip the paths to the
+        // area so only what actually lands on the machine is simulated and sent.
+        let (w, h) = self.laser.rotary_workarea().unwrap_or_else(|| self.laser.machine(self.doc.bed_size).bed);
+        job = job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h));
         Ok(job)
     }
 
@@ -1728,7 +1729,10 @@ impl EtchRayApp {
         let bed = self.doc.bed_size;
         let result = self.design_job().and_then(|job| match action {
             LaserAction::Preview => {
-                let mut preview = Preview::new(job, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                let shown = self.laser.preview_job(&job, bed);
+                let start = self.laser.preview_start(bed);
+                let mut preview = Preview::new(shown, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                preview.set_start(start);
                 preview.set_rotary(self.laser.rotary_preview());
                 self.preview = Some(preview);
                 Ok(())
@@ -2733,7 +2737,11 @@ impl EtchRayApp {
                 t.max_speed = self.laser.max_speed();
                 t.fill_interval = self.laser.settings.fill_interval();
                 match t.ui(ctx, self.laser.device.connected) {
-                    Some(TestAction::Preview) => self.preview = Some(Preview::new(t.job(&self.fonts), "material test".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel)),
+                    Some(TestAction::Preview) => {
+                        let mut preview = Preview::new(t.job(&self.fonts), "material test".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                        preview.set_start(self.laser.preview_start(bed));
+                        self.preview = Some(preview);
+                    }
                     Some(TestAction::Frame) => {
                         if let Err(e) = self.laser.frame(&t.job(&self.fonts), bed) {
                             self.error(e);
@@ -2752,7 +2760,11 @@ impl EtchRayApp {
                 use crate::dialogs::SectionAction;
                 let bed = self.doc.bed_size;
                 match d.ui(ctx, bed, self.laser.device.connected) {
-                    Some(SectionAction::Preview(k)) => self.preview = Some(Preview::new(d.section(k), format!("section {}", k + 1), self.laser.settings.rapid_speed, self.prefs.preview_show_travel)),
+                    Some(SectionAction::Preview(k)) => {
+                        let mut preview = Preview::new(d.section(k), format!("section {}", k + 1), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                        preview.set_start(self.laser.preview_start(bed));
+                        self.preview = Some(preview);
+                    }
                     Some(SectionAction::Frame(k)) => {
                         if let Err(e) = self.laser.absolute(|l| l.frame(&d.section(k), bed)) {
                             self.error(e);
@@ -3082,7 +3094,8 @@ impl EtchRayApp {
         let speed = self.laser.speed(self.prefs.units);
         let Some(preview) = &mut self.preview else { return };
         let bed = self.doc.bed_size;
-        match preview.ui(ctx, bed, self.laser.device.connected, speed) {
+        let preview_bed = self.laser.machine(bed).bed;
+        match preview.ui(ctx, preview_bed, self.laser.device.connected, speed) {
             Some(PreviewAction::Close) => self.preview = None,
             Some(PreviewAction::Frame) => {
                 let r = self.laser.frame(&preview.job, bed);

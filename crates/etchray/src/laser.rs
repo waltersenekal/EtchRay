@@ -7,7 +7,7 @@ use er_doc::Layer;
 use er_galvo::{GalvoBoard, GalvoSettings, Source};
 use er_geom::Point;
 use er_grbl::{CustomGcode, Dialect, GcodeOptions, RotaryAxis};
-use er_job::{BuildOptions, Job, MachineConfig, OriginCorner};
+use er_job::{BuildOptions, Job, JobLayer, JobPath, MachineConfig, OriginCorner};
 use er_ruida::RuidaModel;
 use eframe::egui::{self, Color32};
 use serde::{Deserialize, Serialize};
@@ -1255,6 +1255,43 @@ impl Laser {
         let speed = Speed::new(units, self.settings.speed_unit);
         // The LP2 sets speed as a "depth", as its own app does.
         if self.settings.controller == ControllerKind::Lp2 { speed.as_depth() } else { speed }
+    }
+
+    /// Where the preview should start the head: the machine's current head position when known,
+    /// otherwise the machine's configured origin corner (not merely the design's top-left).
+    pub fn preview_start(&self, bed: (f64, f64)) -> Point {
+        if let Some(p) = self.head_position(bed) {
+            return p;
+        }
+        self.machine(bed).to_design((0.0, 0.0))
+    }
+
+    /// The job moved to where Start From will place it, in design coordinates, for Preview.
+    /// For absolute placement (and rotary, which has its own cylinder view) this is unchanged.
+    pub fn preview_job(&self, job: &Job, bed: (f64, f64)) -> Job {
+        if self.rotary_scale().is_some() {
+            return job.clone();
+        }
+        let Ok(placement) = self.job_placement(job, bed) else { return job.clone() };
+        if placement.offset.0.abs() < 1e-9 && placement.offset.1.abs() < 1e-9 {
+            return job.clone();
+        }
+        let map = |p: Point| {
+            let xy = placement.to_machine(p);
+            Self::to_design_point(&placement.cfg, placement.swapped, xy)
+        };
+        Job {
+            layers: job
+                .layers
+                .iter()
+                .map(|l| JobLayer {
+                    index: l.index,
+                    settings: l.settings.clone(),
+                    paths: l.paths.iter().map(|p| JobPath { points: p.points.iter().map(|q| map(*q)).collect(), power: p.power }).collect(),
+                })
+                .collect(),
+            skipped: job.skipped.clone(),
+        }
     }
 
     /// Head position in design coordinates, if known.
