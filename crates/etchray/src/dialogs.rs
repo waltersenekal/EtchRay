@@ -1381,6 +1381,8 @@ pub struct Preview {
     pub(crate) show_travel: bool,
     stats: er_job::JobStats,
     rapid_speed: f64,
+    /// Where the machine's head is before the job starts (design mm), used for the initial travel.
+    start: Point,
     /// Simulation: playing, how many times real speed, and the UI time of the last step.
     playing: bool,
     play_speed: f32,
@@ -1421,6 +1423,7 @@ impl Preview {
             show_travel,
             stats,
             rapid_speed,
+            start: Point::ORIGIN,
             playing: false,
             play_speed: 1.0,
             last_tick: None,
@@ -1436,6 +1439,13 @@ impl Preview {
             drawn_at: f64::NEG_INFINITY,
             draw_cost: 0.0,
         }
+    }
+
+    /// Sets where the head is before the job starts, so the initial travel is simulated from the
+    /// machine's actual position rather than the top-left of the design.
+    pub fn set_start(&mut self, start: Point) {
+        self.start = start;
+        self.stats = self.job.stats(start, self.rapid_speed);
     }
 
     /// Shows this preview on a turning cylinder when the laser's rotary is enabled.
@@ -1476,11 +1486,12 @@ impl Preview {
         let mut out = None;
         let mut open = true;
         let now = ctx.input(|i| i.time);
+        let area = self.rotary.map(RotaryPreview::workarea).unwrap_or(bed);
         self.tick(now);
         if self.playing {
             ctx.request_repaint();
         }
-        let moment = self.job.moment(Point::ORIGIN, self.rapid_speed, self.progress as f64);
+        let moment = self.job.moment(self.start, self.rapid_speed, self.progress as f64);
         // Filling uses its own window id, so the floating window's remembered position and size
         // are left untouched and come back when "Fill window" is unticked.
         let window_id = if self.fill_window { egui::Id::unique("preview-window-filled") } else { egui::Id::unique("preview-window") };
@@ -1589,9 +1600,9 @@ impl Preview {
             if self.rotary.is_some() {
                 self.draw_rotary(ui, rect, scrubbing, &moment, now);
             } else if self.realistic {
-                self.draw_realistic(ui, rect, scrubbing, &moment, now);
+                self.draw_realistic(ui, rect, area, scrubbing, &moment, now);
             } else {
-                self.draw_lines(ui, rect, bed, scrubbing, &moment, now);
+                self.draw_lines(ui, rect, area, scrubbing, &moment, now);
             }
             ui.horizontal(|ui| {
                 if ui.button("Fit view").on_hover_text("Show the whole job (or double-click the picture)").clicked() {
@@ -1645,7 +1656,7 @@ impl Preview {
             let pic = if self.realistic {
                 er_job::render::render(&self.job, content, k, self.material, moment)
             } else {
-                er_job::render::render_lines(&self.job, content, k, moment, self.show_travel)
+                er_job::render::render_lines(&self.job, content, k, moment, self.show_travel, self.start)
             };
             let image = egui::ColorImage::from_rgb([pic.width, pic.height], &pic.rgb);
             let tex = ui.ctx().load_texture("rotary-preview", image, egui::TextureOptions::LINEAR_REPEAT);
@@ -1769,7 +1780,7 @@ impl Preview {
 
     /// The job burned into the chosen material, at the current zoom and pan. Redrawn when the
     /// material, progress or visible area changes (not while the progress slider is being dragged).
-    fn draw_realistic(&mut self, ui: &egui::Ui, rect: egui::Rect, scrubbing: bool, moment: &er_job::Moment, now: f64) {
+    fn draw_realistic(&mut self, ui: &egui::Ui, rect: egui::Rect, area: (f64, f64), scrubbing: bool, moment: &er_job::Moment, now: f64) {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(40));
         let Some((a, b)) = self.job.bounds() else { return };
@@ -1793,24 +1804,37 @@ impl Preview {
             self.picture = Some((self.material, key, vis, [pic.width, pic.height], tex));
             (self.drawn_at, self.draw_cost) = (now, started.elapsed().as_secs_f64());
         }
-        let Some((_, _, area, _, tex)) = &self.picture else { return };
-        let shown = screen_rect(*area, origin, scale);
+        let Some((_, _, pic_area, _, tex)) = &self.picture else { return };
+        let shown = screen_rect(*pic_area, origin, scale);
         painter.image(tex.id(), shown, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-        if self.progress > 0.0 && self.progress < 1.0 {
-            let at = origin + egui::vec2(moment.head.x as f32, moment.head.y as f32) * scale;
-            painter.circle_stroke(at, 4.0, Stroke::new(1.5, Color32::RED));
-        }
+        let bed_rect = screen_rect(er_geom::Rect::new(0.0, 0.0, area.0, area.1), origin, scale);
+        painter.rect_stroke(bed_rect, 0.0, Stroke::new(1.0, Color32::from_gray(210)), egui::StrokeKind::Middle);
+        self.draw_head_marker(&painter, origin, scale, area, moment);
         if stale && scrubbing {
             painter.text(shown.left_top() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "release to update", egui::FontId::proportional(12.0), Color32::WHITE);
         }
     }
 
+    /// Draws the simulated head marker, clipped to the work area so it cannot appear to cut or
+    /// travel outside the bed during a preview.
+    fn draw_head_marker(&self, painter: &egui::Painter, origin: egui::Pos2, scale: f32, bed: (f64, f64), moment: &er_job::Moment) {
+        if self.progress <= 0.0 || self.progress >= 1.0 {
+            return;
+        }
+        let head = moment.head;
+        if head.x < -1e-6 || head.y < -1e-6 || head.x > bed.0 + 1e-6 || head.y > bed.1 + 1e-6 {
+            return;
+        }
+        let at = origin + egui::vec2(head.x as f32, head.y as f32) * scale;
+        painter.circle_stroke(at, 4.0, Stroke::new(1.5, Color32::RED));
+    }
+
     /// The job as lines on the bed, rendered into a picture at the window's resolution (photos are
     /// millions of short runs: far too many to hand to the GPU one by one).
-    fn draw_lines(&mut self, ui: &egui::Ui, rect: egui::Rect, bed: (f64, f64), scrubbing: bool, moment: &er_job::Moment, now: f64) {
+    fn draw_lines(&mut self, ui: &egui::Ui, rect: egui::Rect, area: (f64, f64), scrubbing: bool, moment: &er_job::Moment, now: f64) {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(250));
-        let content = er_geom::Rect::new(0.0, 0.0, bed.0, bed.1);
+        let content = er_geom::Rect::new(0.0, 0.0, area.0, area.1);
         let (scale, origin) = placement(content, rect, 10.0, self.view);
         let vis = visible_rect(rect, origin, scale, content);
         if vis.width() <= 0.0 || vis.height() <= 0.0 {
@@ -1823,22 +1847,17 @@ impl Preview {
         let stale = self.lines.as_ref().is_none_or(|(k, t, area, s, _)| *k != key || *t != self.show_travel || *area != vis || *s != size);
         if stale && (!scrubbing || self.lines.is_none()) && self.may_draw(now) {
             let started = std::time::Instant::now();
-            let pic = er_job::render::render_lines(&self.job, vis, px_per_mm, moment, self.show_travel);
+            let pic = er_job::render::render_lines(&self.job, vis, px_per_mm, moment, self.show_travel, self.start);
             let image = egui::ColorImage::from_rgb([pic.width, pic.height], &pic.rgb);
             let tex = ui.ctx().load_texture("preview-lines", image, egui::TextureOptions::LINEAR);
             self.lines = Some((key, self.show_travel, vis, [pic.width, pic.height], tex));
             (self.drawn_at, self.draw_cost) = (now, started.elapsed().as_secs_f64());
         }
-        let Some((_, _, area, _, tex)) = &self.lines else { return };
-        let shown = screen_rect(*area, origin, scale);
+        let Some((_, _, pic_area, _, tex)) = &self.lines else { return };
+        let shown = screen_rect(*pic_area, origin, scale);
         painter.image(tex.id(), shown, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
         painter.rect_stroke(screen_rect(content, origin, scale), 0.0, Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Middle);
-        // The head marker shows where the laser is during the run; at the start and once finished
-        // there is no "current" position, so no marker (as after pressing Stop).
-        if self.progress > 0.0 && self.progress < 1.0 {
-            let at = origin + egui::vec2(moment.head.x as f32, moment.head.y as f32) * scale;
-            painter.circle_stroke(at, 4.0, Stroke::new(1.5, Color32::RED));
-        }
+        self.draw_head_marker(&painter, origin, scale, area, moment);
         if stale && scrubbing {
             painter.text(shown.left_top() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "release to update", egui::FontId::proportional(12.0), Color32::DARK_GRAY);
         }
