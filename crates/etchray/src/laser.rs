@@ -823,6 +823,12 @@ pub struct Laser {
     /// (if not, it's released: the button can't see the mouse let go).
     held_jog: Option<er_ruida::JogKey>,
     held_seen: bool,
+    /// Set by the calibration panel: the app should add/refresh the calibration test pattern.
+    pub request_galvo_pattern: bool,
+    /// Calibration helper inputs: design square size and measured X/Y (mm).
+    cal_design: f64,
+    cal_meas_x: f64,
+    cal_meas_y: f64,
 }
 
 impl Laser {
@@ -832,7 +838,7 @@ impl Laser {
         let store = store.unwrap_or_else(|| DeviceStore { profiles: legacy.into_iter().map(|settings| DeviceProfile { name: "My laser".into(), settings }).collect(), active: 0 });
         let active = store.active.min(store.profiles.len().saturating_sub(1));
         let settings = store.profiles.get(active).map(|p| p.settings.clone()).unwrap_or_default();
-        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), live_job: std::cell::RefCell::new(None), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None }
+        Self { settings, profiles: store.profiles, active, pending_bed: None, job_estimate: Default::default(), live_job: std::cell::RefCell::new(None), lp2_frame_until: Default::default(), lp2_frame: Default::default(), lp2_changed: false, device, ports: er_grbl::list_ports(), console_input: String::new(), goto: (0.0, 0.0), editing: false, wizard: None, finder: None, units: Units::default(), grbl_config: Default::default(), held_jog: None, held_seen: false, export_pick: None, request_galvo_pattern: false, cal_design: 100.0, cal_meas_x: 100.0, cal_meas_y: 100.0 }
     }
 
     /// The device list for saving.
@@ -1978,14 +1984,41 @@ impl Laser {
         self.grbl_config.show(ctx, &mut self.device, &name, &mut self.settings.s_max);
     }
 
-    /// Galvo optical calibration: scale, centre offset and the distortion terms EZCad2 keeps in markcfg7.
+    /// Galvo optical calibration: guided procedure, test pattern, scale helper and distortion terms.
     fn galvo_calibration_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("Add / reset test pattern").on_hover_text("Adds a square (field size − 10 mm) with a thirds grid and centre cross to the design on a Calibrate line layer").clicked() {
+                self.request_galvo_pattern = true;
+            }
+            ui.weak("Then set low power on the Calibrate layer, frame, and mark on a scrap sheet.");
+        });
+        ui.collapsing("Calibration procedure", |ui| {
+            ui.label("1. Set Start From to Absolute Coords, mark the test square on a scrap sheet, measure its width and height, and apply the measured values below. Re-mark until both match the design size.");
+            ui.label("2. Offset: if the whole pattern sits off-centre on the sheet, adjust Offset X/Y. Positive values move the mark left/up.");
+            ui.label("3. Barrel/pincushion: hold a straightedge along a side. If the left/right sides bow outward at their ends, lower Barrel X; if inward, raise it. Barrel Y does the same for the top/bottom sides.");
+            ui.label("4. Trapezoid: compare top and bottom widths. If the top is wider, raise Trapezoid X; if the bottom is wider, lower it. If the right side is taller than the left, lower Trapezoid Y; if the left is taller, raise it.");
+            ui.label("5. Repeat 1–4 on a fresh mark. HV ratio is a fine X/Y balance; normally leave it at 1.0.");
+        });
+        ui.horizontal(|ui| {
+            ui.label("Design size");
+            ui.add(egui::DragValue::new(&mut self.cal_design).range(5.0..=500.0).speed(0.5).suffix(" mm"));
+            ui.label("Measured X");
+            ui.add(egui::DragValue::new(&mut self.cal_meas_x).range(0.1..=500.0).speed(0.01).suffix(" mm"));
+            ui.label("Y");
+            ui.add(egui::DragValue::new(&mut self.cal_meas_y).range(0.1..=500.0).speed(0.01).suffix(" mm"));
+            if ui.button("Apply scale").on_hover_text("Multiplies Scale X/Y by design ÷ measured; this corrects the current calibration rather than replacing it").clicked() {
+                let (dx, dy) = (self.cal_design / self.cal_meas_x, self.cal_design / self.cal_meas_y);
+                let g = &mut self.settings.galvo;
+                g.scale.0 = (g.scale.0 * dx).clamp(10.0, 500.0);
+                g.scale.1 = (g.scale.1 * dy).clamp(10.0, 500.0);
+            }
+        });
         let g = &mut self.settings.galvo;
         egui::Grid::new("galvo-calibration-grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Scale X / Y").on_hover_text("Corrects size error. Set to design size ÷ measured size × 100. A 20 mm square that marks 21.7 mm needs 92.17 %.");
+            ui.label("Scale X / Y").on_hover_text("Corrects size error. A 20 mm square that marks 21.7 mm needs 92.17 %.");
             ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut g.scale.0).range(50.0..=200.0).speed(0.01).suffix(" %"));
-                ui.add(egui::DragValue::new(&mut g.scale.1).range(50.0..=200.0).speed(0.01).suffix(" %"));
+                ui.add(egui::DragValue::new(&mut g.scale.0).range(10.0..=500.0).speed(0.01).suffix(" %"));
+                ui.add(egui::DragValue::new(&mut g.scale.1).range(10.0..=500.0).speed(0.01).suffix(" %"));
             });
             ui.end_row();
             ui.label("Offset X / Y").on_hover_text("Shifts the whole field in mm to centre the mark.");
@@ -2000,7 +2033,7 @@ impl Laser {
                 ui.add(egui::DragValue::new(&mut g.distor.1).range(0.5..=1.5).speed(0.001));
             });
             ui.end_row();
-            ui.label("HV ratio (skew) X / Y").on_hover_text("GALVOHORVER: 1.0 = none.");
+            ui.label("HV ratio X / Y").on_hover_text("GALVOHORVER: fine X/Y scale balance, 1.0 = none.");
             ui.horizontal(|ui| {
                 ui.add(egui::DragValue::new(&mut g.horver.0).range(0.5..=1.5).speed(0.001));
                 ui.add(egui::DragValue::new(&mut g.horver.1).range(0.5..=1.5).speed(0.001));
@@ -2022,7 +2055,6 @@ impl Laser {
             }
             ui.end_row();
         });
-        ui.weak("Mark a known square, measure X and Y, then set Scale = design ÷ measured × 100.");
     }
 
     fn galvo_io_ui(&mut self, ui: &mut egui::Ui) {
@@ -2067,7 +2099,7 @@ impl Laser {
             ui.checkbox(&mut g.start_input_active_low, "Active low");
             ui.end_row();
         });
-        ui.weak("A trigger starts the current design like the Start button, without a confirmation dialog. Keep the pedal clear while connecting. Output port and polarity apply to BJJCZ/EZCad2 boards; BSL boards use their built-in pilot output.");
+        ui.weak("Pedal workflow: first press frames the design, second press marks it, then the next press frames again. Keep the pedal clear while connecting. Output port and polarity apply to BJJCZ/EZCad2 boards; BSL boards use their built-in pilot output.");
     }
 
     /// The Devices window: controller, connection, origin, speed and work area.
@@ -2075,6 +2107,7 @@ impl Laser {
         let mut bed_changed = false;
         let connected = self.device.connected;
         self.units = units;
+        let galvo_before = self.settings.galvo.clone();
         crate::dialogs::centered(ctx, "Devices").open(open).resizable(false).auto_sized().show(ctx, |ui| {
             // A set width: separators fill whatever width the window has, so without it the window
             // stays as wide as it ever was (after editing, or a long message).
@@ -2276,10 +2309,6 @@ impl Laser {
                             ControllerKind::Lp2 => self.port_row(ui),
                         }
                     });
-                    if self.settings.controller == ControllerKind::Galvo {
-                        ui.collapsing("Galvo calibration", |ui| self.galvo_calibration_ui(ui));
-                        ui.collapsing("Red pointer and start input", |ui| self.galvo_io_ui(ui));
-                    }
                     if self.settings.controller == ControllerKind::Grbl && self.settings.dialect == Dialect::Custom {
                         ui.collapsing("Custom G-code commands", |ui| self.custom_gcode_editor(ui));
                     }
@@ -2290,6 +2319,11 @@ impl Laser {
                         ui.checkbox(&mut self.settings.home_on_connect, "Home when connecting");
                     }
                 });
+                // Calibration and I/O stay editable while connected: changes are pushed live below.
+                if self.settings.controller == ControllerKind::Galvo {
+                    ui.collapsing("Galvo calibration", |ui| self.galvo_calibration_ui(ui));
+                    ui.collapsing("Red pointer and start input", |ui| self.galvo_io_ui(ui));
+                }
                 egui::Grid::new("device-grid-2").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                     ui.label("Laser spot").on_hover_text("The focused beam's width, in mm. Fill previews draw each scan line or contour this wide, so what you see is how wide the burn will be.");
                     units.drag(ui, &mut self.settings.spot_size, 0.01..=5.0);
@@ -2431,6 +2465,9 @@ impl Laser {
                 }
             });
         });
+        if connected && self.settings.controller == ControllerKind::Galvo && self.settings.galvo != galvo_before {
+            self.device.send(DeviceCmd::GalvoSettings(Box::new(self.settings.galvo.clone())));
+        }
         if let Some(w) = &mut self.wizard {
             match w.show(ctx, &self.ports, units) {
                 WizardOutcome::Open => {}

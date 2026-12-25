@@ -71,6 +71,8 @@ pub enum DeviceCmd {
     ConnectGcode { port: String, baud: u32, dtr: bool, options: Box<GcodeOptions> },
     ConnectGcodeTcp { host: String, port: u16, options: Box<GcodeOptions> },
     ConnectGalvo(Box<GalvoSettings>),
+    /// Apply changed galvo settings (calibration, timings, red pointer) to the live connection.
+    GalvoSettings(Box<GalvoSettings>),
     ConnectK40 { bed: (f64, f64), settings: Box<er_k40::controller::Settings> },
     ConnectMoshi { bed: (f64, f64), settings: Box<er_moshi::Settings> },
     ConnectNewly { bed: (f64, f64), settings: Box<er_newly::Settings> },
@@ -478,7 +480,9 @@ impl Worker {
                     let raw = bits & (1u16 << port.min(15)) != 0;
                     let active = raw ^ g.controller.settings.start_input_active_low;
                     let edge = g.start_prev.replace(active) == Some(false) && active;
-                    if edge && !running && !g.job {
+                    // A marking job is `g.job`; a red-light frame leaves it false and can be
+                    // replaced by the second pedal press.
+                    if edge && !g.job {
                         start_input = true;
                     }
                 }
@@ -668,6 +672,11 @@ impl Worker {
                 self.ruida_job = None;
                 self.send(DeviceEvent::Disconnected(None));
             }
+            DeviceCmd::GalvoSettings(settings) => {
+                if let Some(Backend::Galvo(g)) = &mut self.backend {
+                    g.controller.update_settings(*settings);
+                }
+            }
             DeviceCmd::Lp2Settings(settings) => {
                 let result = match &mut self.backend {
                     Some(Backend::Lp2(l)) if l.running.is_some() => Err("The LaserPecker's settings can't change during a job; they're sent when it next connects".to_string()),
@@ -782,7 +791,7 @@ fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: 
                 .map_err(|e| e.to_string());
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -835,7 +844,7 @@ fn gcode_command(g: &mut Grbl, options: &GcodeOptions, cmd: DeviceCmd) -> Result
             return Ok(Some(DeviceEvent::JobStarted));
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -900,7 +909,7 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             return Ok(Some(DeviceEvent::JobStarted));
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -953,7 +962,7 @@ fn k40_command(k: &mut K40, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui
             return Ok(None);
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -995,7 +1004,7 @@ fn moshi_command(m: &mut Moshi, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             return Ok(None);
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -1045,7 +1054,7 @@ fn newly_command(n: &mut Newly, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             return Ok(None);
         }
         DeviceCmd::Lp2Frame(..) => return Err("Only the LaserPecker 2 has a preview light".into()),
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None).map_err(|e| e.to_string())
 }
@@ -1265,7 +1274,7 @@ fn lp2_command(l: &mut Lp2, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui
             lp2_next(l, tx, ctx)?;
             return Ok(Some(DeviceEvent::JobStarted));
         }
-        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
+        DeviceCmd::ConnectRuida { .. } | DeviceCmd::ConnectGcode { .. } | DeviceCmd::ConnectGcodeTcp { .. } | DeviceCmd::ConnectGalvo(_) | DeviceCmd::GalvoSettings(_) | DeviceCmd::ConnectK40 { .. } | DeviceCmd::ConnectMoshi { .. } | DeviceCmd::ConnectNewly { .. } | DeviceCmd::ConnectLp2 { .. } | DeviceCmd::Lp2Settings(_) | DeviceCmd::RedPointer(_) | DeviceCmd::Disconnect => unreachable!("handled by the worker"),
     };
     r.map(|()| None)
 }

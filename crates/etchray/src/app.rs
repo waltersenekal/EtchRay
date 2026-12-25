@@ -305,6 +305,14 @@ pub struct EtchRayApp {
     manual_update_rx: Option<std::sync::mpsc::Receiver<Result<crate::update::UpdateCheck, String>>>,
     /// The result popup from a startup or manual update check.
     update_dialog: Option<UpdateDialog>,
+    /// Galvo start input (foot pedal): the next press marks instead of framing.
+    pedal_mark: bool,
+    /// A pedal mark job was sent and we are waiting to see it start/finish.
+    pedal_waiting_start: bool,
+    /// A pedal mark job was seen running; when it stops, the next press frames again.
+    pedal_mark_running: bool,
+    /// `jobs_completed` when the last pedal mark was sent.
+    pedal_jobs_baseline: u64,
     /// Production queue (Laser menu).
     pub(crate) queue: crate::queue::ProductionQueue,
     /// PixScan window (Tools menu).
@@ -542,6 +550,10 @@ impl EtchRayApp {
             },
             manual_update_rx: None,
             update_dialog: None,
+            pedal_mark: false,
+            pedal_waiting_start: false,
+            pedal_mark_running: false,
+            pedal_jobs_baseline: 0,
             queue: Default::default(),
             pixscan: Default::default(),
             uploads: Vec::new(),
@@ -2776,6 +2788,60 @@ impl EtchRayApp {
         }
     }
 
+    /// Adds (or refreshes) a test square with thirds grid and centre cross for galvo calibration.
+    fn add_galvo_calibration_pattern(&mut self) {
+        let lens = self.laser.settings.galvo.lens_size.max(10.0);
+        let size = (lens - 10.0).max(10.0);
+        let centre = Point::new(lens / 2.0, lens / 2.0);
+        let layer = if let Some(i) = self.doc.layers.iter().position(|l| l.name == "Calibrate") {
+            i
+        } else if let Some(i) = self.doc.spare_layer() {
+            let l = &mut self.doc.layers[i];
+            l.mode = LayerMode::Line;
+            l.name = "Calibrate".into();
+            i
+        } else {
+            self.status = "No free layer for the calibration pattern; remove or clear a layer first.".into();
+            return;
+        };
+        self.checkpoint_named("Add galvo calibration pattern");
+        // Refresh only the calibration layer, so pressing the button again does not stack copies.
+        self.doc.shapes.retain(|s| s.layer != layer);
+        {
+            let l = &mut self.doc.layers[layer];
+            l.name = "Calibrate".into();
+            l.mode = LayerMode::Line;
+            l.output = true;
+            l.visible = true;
+            if l.max_power > 20.0 {
+                l.min_power = 10.0;
+                l.max_power = 20.0;
+            }
+        }
+        let half = size / 2.0;
+        let mut grid = er_geom::BezPath::new();
+        for f in [1.0 / 3.0, 2.0 / 3.0] {
+            let x = centre.x - half + size * f;
+            grid.move_to(Point::new(x, centre.y - half));
+            grid.line_to(Point::new(x, centre.y + half));
+            let y = centre.y - half + size * f;
+            grid.move_to(Point::new(centre.x - half, y));
+            grid.line_to(Point::new(centre.x + half, y));
+        }
+        let mark = (size * 0.08).max(2.0);
+        grid.move_to(Point::new(centre.x - mark, centre.y));
+        grid.line_to(Point::new(centre.x + mark, centre.y));
+        grid.move_to(Point::new(centre.x, centre.y - mark));
+        grid.line_to(Point::new(centre.x, centre.y + mark));
+        let outer = self.doc.add_shape(ShapeKind::Rect { width: size, height: size, corner_radius: 0.0 }, Affine::translate(centre.to_vec2()), layer);
+        let inner = self.doc.add_shape(ShapeKind::Path(grid), Affine::IDENTITY, layer);
+        let ids: BTreeSet<u64> = [outer, inner].into_iter().collect();
+        self.doc.group(&ids);
+        self.selection = ids;
+        self.current_layer = layer;
+        self.status = format!("Calibration pattern added on layer {} ({} mm square). Set low power, then frame and mark it.", er_doc::layer_label(layer), size);
+    }
+
     /// Adds generated parts (box panels, hinge) as one group on a line layer, 10 mm in from the bed corner.
     fn add_generated(&mut self, parts: Vec<(&'static str, er_geom::BezPath)>, bed: (f64, f64), at: Option<Point>) {
         // Cut on the current layer if it cuts lines; otherwise on the first unused layer.
@@ -3344,19 +3410,52 @@ impl eframe::App for EtchRayApp {
                 self.canvas.request_fit();
                 self.status = format!("Work area for {}: {:.0} × {:.0} mm", self.laser.profile_name(), bed.0, bed.1);
             }
+        // Foot pedal / start input: first press frames the job, second press marks it, and after
+        // the mark finishes the next press frames again.
+        if !self.laser.device.connected {
+            self.pedal_mark = false;
+            self.pedal_waiting_start = false;
+            self.pedal_mark_running = false;
+        } else {
+            if self.pedal_waiting_start {
+                if self.laser.device.job_running() {
+                    self.pedal_waiting_start = false;
+                    self.pedal_mark_running = true;
+                } else if self.laser.device.jobs_completed > self.pedal_jobs_baseline {
+                    self.pedal_waiting_start = false;
+                    self.pedal_mark = false;
+                }
+            }
+            if self.pedal_mark_running && !self.laser.device.job_running() {
+                self.pedal_mark_running = false;
+                self.pedal_mark = false;
+            }
+        }
         if std::mem::take(&mut self.laser.device.start_requests) > 0
             && self.laser.device.connected
             && !self.laser.device.job_running()
         {
             let bed = self.doc.bed_size;
-            match self.design_job().and_then(|job| self.laser.start_now(&job, bed, "Start this job from the start input?")) {
-                Ok(true) => {
-                    self.laser.lp2_frame_until.set(None);
-                    self.status = "Sending job…".into();
-                    self.after_job_sent();
+            if self.pedal_mark {
+                match self.design_job().and_then(|job| self.laser.start_now(&job, bed, "Start this job from the start input?")) {
+                    Ok(true) => {
+                        self.laser.lp2_frame_until.set(None);
+                        self.status = "Sending job…".into();
+                        self.after_job_sent();
+                        self.pedal_waiting_start = true;
+                        self.pedal_jobs_baseline = self.laser.device.jobs_completed;
+                    }
+                    Ok(false) => {}
+                    Err(e) => self.error(e),
                 }
-                Ok(false) => {}
-                Err(e) => self.error(e),
+            } else {
+                match self.design_job().and_then(|job| self.laser.frame(&job, bed)) {
+                    Ok(()) => {
+                        self.pedal_mark = true;
+                        self.status = "Framing (start input); press again to mark".into();
+                    }
+                    Err(e) => self.error(e),
+                }
             }
         }
         self.follow_lp2_frame(&ctx);
@@ -3490,6 +3589,9 @@ impl eframe::App for EtchRayApp {
                 self.doc.bed_size = bed;
             }
             self.show_devices = open;
+        }
+        if std::mem::take(&mut self.laser.request_galvo_pattern) {
+            self.add_galvo_calibration_pattern();
         }
         if let Some(path) = self.startup_file.take() {
             // A project opens; anything else (pictures, vectors) is imported.

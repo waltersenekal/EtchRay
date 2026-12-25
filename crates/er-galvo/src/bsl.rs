@@ -49,6 +49,12 @@ impl BslController {
         Ok(GalvoStatus { busy: !armed, ready: armed, paused: false })
     }
 
+    /// Applies changed settings (calibration, timings, red pointer) to the running connection.
+    pub fn update_settings(&mut self, settings: GalvoSettings) {
+        self.job.field = settings.field();
+        self.settings = settings;
+    }
+
     /// Input bits from the board: bit 0..2 = IN0..IN2, bit 3 = REMARK trigger.
     pub fn input_bits(&mut self) -> Result<u16> {
         self.job

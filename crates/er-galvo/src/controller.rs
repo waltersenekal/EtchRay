@@ -240,6 +240,20 @@ impl Controller {
         }
     }
 
+    /// Applies changed settings to an existing connection, so calibration and timing changes take
+    /// effect immediately without reconnecting.
+    pub fn update_settings(&mut self, settings: GalvoSettings) {
+        let s = settings.clone();
+        match &mut self.backend {
+            Backend::Bsl(b) => b.update_settings(s),
+            Backend::EzCad2 { io, port, .. } => {
+                *port = with_red(*port, &s, false);
+                let _ = single(&mut **io, WRITE_PORT, &[*port]);
+            }
+        }
+        self.settings = settings;
+    }
+
     /// Reads the board's input port bits (bit N = input port N).
     pub fn input_bits(&mut self) -> Result<u16> {
         match &mut self.backend {
