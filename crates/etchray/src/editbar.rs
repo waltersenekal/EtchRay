@@ -130,7 +130,7 @@ impl EtchRayApp {
                 for i in 0..9 {
                     let (row, col) = ((i / 3) as f32, (i % 3) as f32);
                     let cell = egui::Rect::from_min_size(block.min + egui::vec2(col * (CELL + GAP), row * (CELL + GAP)), egui::vec2(CELL, CELL));
-                    let r = ui.interact(cell, ui.id().with(("anchor-dot", i)), egui::Sense::click());
+                    let r = ui.interact(cell, ui.scope_id().with(("anchor-dot", i)), egui::Sense::click());
                     if i == self.prefs.anchor {
                         ui.painter().circle_filled(cell.center(), 4.0, ui.visuals().selection.stroke.color);
                     } else {

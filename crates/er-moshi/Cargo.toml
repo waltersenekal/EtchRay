@@ -6,4 +6,4 @@ license.workspace = true
 
 [dependencies]
 er-k40 = { path = "../er-k40" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
