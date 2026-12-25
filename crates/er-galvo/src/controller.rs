@@ -262,8 +262,14 @@ fn wait_ready(io: &mut dyn UsbIo) -> Result<()> {
     }
 }
 
-/// Uploads a list and starts it. Execution begins once more than two packets are queued,
-/// or after the last one, so the board never runs dry while we're still sending.
+/// Uploads a command list and starts it, following the sequence observed from EZCad2 and
+/// implemented by balor: after every 3 KiB list packet, mark the end-of-list handshake
+/// (`SET_END_OF_LIST(0x8001, 0x8001)`) and issue `EXECUTE_LIST`, then finish with
+/// `SET_END_OF_LIST(0, 0)` and `SET_CONTROL_MODE(1, 0)`.
+///
+/// Sending only the packets and starting after the third packet leaves the board without the
+/// per-packet end marker; multi-packet lists (any real job, or a repeated frame outline) then
+/// stop after the first move instead of tracing or marking.
 fn run_list(
     io: &mut dyn UsbIo,
     port: &mut u16,
@@ -275,23 +281,19 @@ fn run_list(
     single(io, RESET_LIST, &[])?;
     single(io, WRITE_PORT, &[*port])?;
     let packets = list_packets(commands);
-    let mut executing = false;
     for (i, p) in packets.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
+            let _ = abort_ezcad(io, port, running);
             return Err(UsbError::Usb("stopped".into()));
         }
         wait_ready(io)?;
         io.write(p)?;
         progress(i + 1, packets.len());
-        if i + 1 > 2 && !executing {
-            single(io, EXECUTE_LIST, &[])?;
-            executing = true;
-        }
-    }
-    single(io, SET_END_OF_LIST, &[0])?;
-    if !executing {
+        single(io, SET_END_OF_LIST, &[0x8001, 0x8001])?;
         single(io, EXECUTE_LIST, &[])?;
     }
+    single(io, SET_END_OF_LIST, &[0, 0])?;
+    single(io, SET_CONTROL_MODE, &[1, 0])?;
     *running = true;
     Ok(())
 }
@@ -370,5 +372,65 @@ mod tests {
         let last = st.writes.last().expect("initialisation writes commands");
         assert_eq!(last[0], WRITE_PORT);
         assert_eq!(last[1], 0);
+    }
+
+    struct ListBoard {
+        events: Vec<String>,
+        status: [u16; 4],
+    }
+
+    impl UsbIo for ListBoard {
+        fn write(&mut self, data: &[u8]) -> std::result::Result<(), UsbError> {
+            if data.len() == LIST_BYTES {
+                self.events.push(format!("packet:{}", self.events.iter().filter(|e| e.starts_with("packet:")).count()));
+                return Ok(());
+            }
+            assert_eq!(data.len(), 12);
+            let mut c = [0u16; 6];
+            for (i, slot) in c.iter_mut().enumerate() {
+                *slot = u16::from_le_bytes([data[i * 2], data[i * 2 + 1]]);
+            }
+            self.events.push(format!("{}:{:x?}", c[0], &c[1..]));
+            Ok(())
+        }
+
+        fn read(&mut self) -> std::result::Result<[u8; 8], UsbError> {
+            let mut r = [0u8; 8];
+            for (i, w) in self.status.iter().enumerate() {
+                r[i * 2..i * 2 + 2].copy_from_slice(&w.to_le_bytes());
+            }
+            Ok(r)
+        }
+    }
+
+    #[test]
+    fn multi_packet_list_gets_the_end_of_list_handshake_and_executes() {
+        // 300 commands need two 256-command list packets.
+        let commands = vec![command(LIST_JUMP_TO, &[1, 2, 0, 1]); 300];
+        // Reply word 3 carries the ready bit checked by wait_ready.
+        let mut board = ListBoard { events: Vec::new(), status: [0, 0, 0, STATUS_READY] };
+        let mut port = PORT_LASER;
+        let mut running = false;
+        let cancel = AtomicBool::new(false);
+        let mut packets = 0;
+        run_list(&mut board, &mut port, &mut running, &commands, &mut |_, total| packets = total, &cancel).unwrap();
+        assert!(running);
+        assert_eq!(packets, 2);
+        let events = &board.events;
+        let expected = vec![
+            format!("{RESET_LIST}:[0, 0, 0, 0, 0]"),
+            format!("{WRITE_PORT}:[1, 0, 0, 0, 0]"),
+            format!("{GET_VERSION}:[0, 0, 0, 0, 0]"),
+            "packet:0".into(),
+            format!("{SET_END_OF_LIST}:[8001, 8001, 0, 0, 0]"),
+            format!("{EXECUTE_LIST}:[0, 0, 0, 0, 0]"),
+            format!("{GET_VERSION}:[0, 0, 0, 0, 0]"),
+            "packet:1".into(),
+            format!("{SET_END_OF_LIST}:[8001, 8001, 0, 0, 0]"),
+            format!("{EXECUTE_LIST}:[0, 0, 0, 0, 0]"),
+            format!("{SET_END_OF_LIST}:[0, 0, 0, 0, 0]"),
+            format!("{SET_CONTROL_MODE}:[1, 0, 0, 0, 0]"),
+        ];
+        assert_eq!(events, &expected);
     }
 }
