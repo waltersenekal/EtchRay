@@ -1336,6 +1336,15 @@ impl Laser {
 
     /// Asks for confirmation, then sends the job. Returns whether it was sent.
     pub fn start(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
+        self.start_job(job, bed, title, true)
+    }
+
+    /// Sends the job without asking for confirmation (used by the foot pedal / start input).
+    pub fn start_now(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
+        self.start_job(job, bed, title, false)
+    }
+
+    fn start_job(&self, job: &Job, bed: (f64, f64), title: &str, confirm: bool) -> Result<bool, String> {
         let job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
         let placement = self.job_placement(&job, bed)?;
@@ -1380,8 +1389,9 @@ impl Laser {
             StartFrom::UserOrigin => summary += "\n\nStarting from the user origin.",
         }
         summary += "\n\nMake sure the lid is closed, the exhaust and air assist are on, and the material is in place.";
-        let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
-            == rfd::MessageDialogResult::Ok;
+        let confirmed = !confirm
+            || rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
+                == rfd::MessageDialogResult::Ok;
         if confirmed {
             *self.live_job.borrow_mut() = Some(placement);
             self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds });
@@ -1698,6 +1708,16 @@ impl Laser {
                 action = Some(LaserAction::FrameOutline);
             }
         });
+        if self.settings.controller == ControllerKind::Galvo && self.settings.galvo.red_pointer_port.is_some() {
+            ui.horizontal(|ui| {
+                let on = self.device.red_pointer;
+                let label = if on { "Red pointer: on" } else { "Red pointer: off" };
+                let enabled = connected && !self.device.job_running();
+                if ui.add_enabled(enabled, big(label)).on_hover_text("Switch the red pointer directly on or off. Frame also switches it while tracing.").clicked() {
+                    self.device.send(DeviceCmd::RedPointer(!on));
+                }
+            });
+        }
         if self.settings.controller == ControllerKind::Lp2 && self.settings.lp2.roller() {
             // As in the LP2 app: once the frame is lit, the roller can turn it along the job.
             let lit = connected && self.lp2_frame_until.get().is_some();
@@ -1958,6 +1978,98 @@ impl Laser {
         self.grbl_config.show(ctx, &mut self.device, &name, &mut self.settings.s_max);
     }
 
+    /// Galvo optical calibration: scale, centre offset and the distortion terms EZCad2 keeps in markcfg7.
+    fn galvo_calibration_ui(&mut self, ui: &mut egui::Ui) {
+        let g = &mut self.settings.galvo;
+        egui::Grid::new("galvo-calibration-grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label("Scale X / Y").on_hover_text("Corrects size error. Set to design size ÷ measured size × 100. A 20 mm square that marks 21.7 mm needs 92.17 %.");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut g.scale.0).range(50.0..=200.0).speed(0.01).suffix(" %"));
+                ui.add(egui::DragValue::new(&mut g.scale.1).range(50.0..=200.0).speed(0.01).suffix(" %"));
+            });
+            ui.end_row();
+            ui.label("Offset X / Y").on_hover_text("Shifts the whole field in mm to centre the mark.");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut g.offset.0).range(-100.0..=100.0).speed(0.01).suffix(" mm"));
+                ui.add(egui::DragValue::new(&mut g.offset.1).range(-100.0..=100.0).speed(0.01).suffix(" mm"));
+            });
+            ui.end_row();
+            ui.label("Barrel / pincushion X / Y").on_hover_text("GALVODISTOR: 1.0 = none. Above 1.0 expands the sides; below 1.0 pulls them in.");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut g.distor.0).range(0.5..=1.5).speed(0.001));
+                ui.add(egui::DragValue::new(&mut g.distor.1).range(0.5..=1.5).speed(0.001));
+            });
+            ui.end_row();
+            ui.label("HV ratio (skew) X / Y").on_hover_text("GALVOHORVER: 1.0 = none.");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut g.horver.0).range(0.5..=1.5).speed(0.001));
+                ui.add(egui::DragValue::new(&mut g.horver.1).range(0.5..=1.5).speed(0.001));
+            });
+            ui.end_row();
+            ui.label("Trapezoid X / Y").on_hover_text("GALVOTRAPEDISTOR: 1.0 = none.");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut g.trapezoid.0).range(0.5..=1.5).speed(0.001));
+                ui.add(egui::DragValue::new(&mut g.trapezoid.1).range(0.5..=1.5).speed(0.001));
+            });
+            ui.end_row();
+            ui.label("");
+            if ui.button("Reset calibration").clicked() {
+                g.scale = (100.0, 100.0);
+                g.offset = (0.0, 0.0);
+                g.distor = (1.0, 1.0);
+                g.horver = (1.0, 1.0);
+                g.trapezoid = (1.0, 1.0);
+            }
+            ui.end_row();
+        });
+        ui.weak("Mark a known square, measure X and Y, then set Scale = design ÷ measured × 100.");
+    }
+
+    fn galvo_io_ui(&mut self, ui: &mut egui::Ui) {
+        let g = &mut self.settings.galvo;
+        egui::Grid::new("galvo-io-grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label("Red pointer output").on_hover_text("EZCad2 output port wired to the red dot (usually port 8). Disable if the board has no red pointer output.");
+            ui.horizontal(|ui| {
+                let mut enabled = g.red_pointer_port.is_some();
+                if ui.checkbox(&mut enabled, "").changed() {
+                    g.red_pointer_port = enabled.then_some(8);
+                }
+                if let Some(port) = &mut g.red_pointer_port {
+                    ui.label("Port");
+                    egui::ComboBox::from_id_salt("galvo-red-port").selected_text(port.to_string()).show_ui(ui, |ui| {
+                        for p in 0..=15u8 {
+                            ui.selectable_value(port, p, p.to_string());
+                        }
+                    });
+                }
+            });
+            ui.end_row();
+            ui.label("Red pointer polarity").on_hover_text("Choose Active low if the red dot is on when the output is low (or stays on with the default high).");
+            ui.checkbox(&mut g.red_pointer_active_low, "Active low");
+            ui.end_row();
+            ui.label("Start input (foot pedal)").on_hover_text("Input port that starts the current job when triggered. BJJCZ/EZCad2 uses ports 0-15 (often 15 for a foot pedal); BSL uses 0-2 and 3 = REMARK.");
+            ui.horizontal(|ui| {
+                let mut enabled = g.start_input_port.is_some();
+                if ui.checkbox(&mut enabled, "").changed() {
+                    g.start_input_port = enabled.then_some(15);
+                }
+                if let Some(port) = &mut g.start_input_port {
+                    ui.label("Port");
+                    egui::ComboBox::from_id_salt("galvo-start-port").selected_text(port.to_string()).show_ui(ui, |ui| {
+                        for p in 0..=15u8 {
+                            ui.selectable_value(port, p, p.to_string());
+                        }
+                    });
+                }
+            });
+            ui.end_row();
+            ui.label("Start input polarity");
+            ui.checkbox(&mut g.start_input_active_low, "Active low");
+            ui.end_row();
+        });
+        ui.weak("A trigger starts the current design like the Start button, without a confirmation dialog. Keep the pedal clear while connecting. Output port and polarity apply to BJJCZ/EZCad2 boards; BSL boards use their built-in pilot output.");
+    }
+
     /// The Devices window: controller, connection, origin, speed and work area.
     pub fn devices_window(&mut self, ctx: &egui::Context, open: &mut bool, bed: &mut (f64, f64), units: Units) -> bool {
         let mut bed_changed = false;
@@ -2164,6 +2276,10 @@ impl Laser {
                             ControllerKind::Lp2 => self.port_row(ui),
                         }
                     });
+                    if self.settings.controller == ControllerKind::Galvo {
+                        ui.collapsing("Galvo calibration", |ui| self.galvo_calibration_ui(ui));
+                        ui.collapsing("Red pointer and start input", |ui| self.galvo_io_ui(ui));
+                    }
                     if self.settings.controller == ControllerKind::Grbl && self.settings.dialect == Dialect::Custom {
                         ui.collapsing("Custom G-code commands", |ui| self.custom_gcode_editor(ui));
                     }

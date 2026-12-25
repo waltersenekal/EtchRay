@@ -5,7 +5,7 @@ use crate::job::{GalvoLayer, GalvoSettings, MarkSettings, Source};
 use crate::usb::UsbError;
 use er_bsl::job::Job;
 use er_bsl::protocol::{cmd, CMD_JUMP, CMD_MARK};
-use er_bsl::{Board, BoardError, Field};
+use er_bsl::{Board, BoardError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -31,13 +31,15 @@ impl BslController {
             BoardError::NotFound(_) => UsbError::NotFound,
             other => UsbError::Usb(format!("BSL: {other}")),
         })?;
-        let field = Field::new(settings.lens_size.max(1.0));
+        let field = settings.field();
         let mut job = Job::new(board, kind(&settings), Some(field)).map_err(bsl_err)?;
         // Start from a quiet board, then make sure the unlock LED is green.
         job.laser_off();
         if !job.ensure_unlocked(2) {
             return Err(UsbError::Usb("BSL: the board did not unlock; reconnect it and try again".into()));
         }
+        // The reset/unlock exchange can leave an output latched; silence it again before use.
+        job.laser_off();
         Ok(Self { job, settings, at: None, pointer: false })
     }
 
@@ -47,14 +49,18 @@ impl BslController {
         Ok(GalvoStatus { busy: !armed, ready: armed, paused: false })
     }
 
-    fn mm_per_count(&self) -> f64 {
-        self.settings.lens_size.max(1.0) / 65535.0
+    /// Input bits from the board: bit 0..2 = IN0..IN2, bit 3 = REMARK trigger.
+    pub fn input_bits(&mut self) -> Result<u16> {
+        self.job
+            .inputs()
+            .map(u16::from)
+            .ok_or_else(|| UsbError::Usb("BSL: the board did not reply".into()))
     }
 
     fn distance_mm(&self, a: (u16, u16), b: (u16, u16)) -> f64 {
-        let dx = (b.0 as f64 - a.0 as f64) * self.mm_per_count();
-        let dy = (b.1 as f64 - a.1 as f64) * self.mm_per_count();
-        dx.hypot(dy)
+        let (ax, ay) = self.settings.to_mm(a.0 as f64, a.1 as f64);
+        let (bx, by) = self.settings.to_mm(b.0 as f64, b.1 as f64);
+        (bx - ax).hypot(by - ay)
     }
 
     fn duration_us(&self, a: (u16, u16), b: (u16, u16), speed_mm_s: f64) -> u16 {
@@ -63,7 +69,10 @@ impl BslController {
     }
 
     fn full_field_us(&self) -> u16 {
-        let us = self.settings.lens_size.max(1.0) / self.settings.jump_speed.max(1.0) * 1e6;
+        let sx = self.settings.scale.0.max(1.0) / 100.0;
+        let sy = self.settings.scale.1.max(1.0) / 100.0;
+        let span = self.settings.lens_size.max(1.0) / (sx * sy).sqrt();
+        let us = span / self.settings.jump_speed.max(1.0) * 1e6;
         us.round().clamp(1.0, 65535.0) as u16
     }
 
@@ -426,7 +435,7 @@ mod tests {
     fn bsl_with_fake(settings: GalvoSettings) -> (BslController, Arc<Mutex<FakeState>>) {
         let state = Arc::new(Mutex::new(FakeState::default()));
         let board = Board::with_transport(Box::new(FakeTransport { state: Arc::clone(&state) }));
-        let job = Job::new(board, kind(&settings), Some(Field::new(settings.lens_size))).unwrap();
+        let job = Job::new(board, kind(&settings), Some(settings.field())).unwrap();
         (BslController { job, settings, at: None, pointer: false }, state)
     }
 

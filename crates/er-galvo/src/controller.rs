@@ -7,9 +7,17 @@ use crate::usb::{RusbIo, UsbError, UsbIo};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Port bit that enables the laser output, and the one that turns on the red pointer.
+/// Port bit that enables the laser output. The red pointer bit comes from the settings.
 const PORT_LASER: u16 = 0x0001;
-const PORT_LIGHT: u16 = 0x0100;
+
+/// Builds port state with the red pointer switched `on` or `off` according to the configured port
+/// and polarity, leaving the other output bits untouched.
+fn with_red(mut bits: u16, settings: &GalvoSettings, on: bool) -> u16 {
+    let mask = settings.red_pointer_mask();
+    bits &= !mask;
+    bits |= if on { settings.red_pointer_on_bits() } else { settings.red_pointer_off_bits() };
+    bits
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GalvoStatus {
@@ -89,7 +97,7 @@ impl Controller {
             single(&mut **io, ENABLE_Z, &[])?;
             single(&mut **io, WRITE_ANALOG_PORT_1, &[0x07FF])?;
             single(&mut **io, ENABLE_Z, &[])?;
-            *port = 0;
+            *port = with_red(0, &s, false);
             single(&mut **io, WRITE_PORT, &[*port])?;
             Some(serial)
         };
@@ -121,13 +129,13 @@ impl Controller {
         match &mut self.backend {
             Backend::Bsl(b) => b.run_job(layers, progress, cancel),
             Backend::EzCad2 { io, port, running } => {
-                let port_bits = (*port | PORT_LASER) & !PORT_LIGHT;
+                let port_bits = with_red(*port | PORT_LASER, &settings, false);
                 let (commands, skipped) = encode_job(&settings, port_bits, layers);
                 if !commands.iter().any(|c| c[0] == LIST_MARK_TO) {
                     return Err(UsbError::Usb("the job is empty".into()));
                 }
                 if *running {
-                    abort_ezcad(&mut **io, port, running)?;
+                    abort_ezcad(&mut **io, port, running, &settings)?;
                     *running = false;
                 }
                 if settings.source == Source::Fiber {
@@ -135,7 +143,7 @@ impl Controller {
                     single(&mut **io, FIBER_SET_MO, &[1])?;
                 }
                 *port = port_bits;
-                run_list(&mut **io, port, running, &commands, &mut progress, cancel)?;
+                run_list(&mut **io, port, running, &commands, &mut progress, cancel, &settings)?;
                 Ok(skipped)
             }
         }
@@ -152,14 +160,14 @@ impl Controller {
         match &mut self.backend {
             Backend::Bsl(b) => b.light(outline, loops, cancel),
             Backend::EzCad2 { io, port, running } => {
-                let port_bits = (*port & !PORT_LASER) | PORT_LIGHT;
+                let port_bits = with_red(*port & !PORT_LASER, &settings, true);
                 let commands = encode_light(&settings, port_bits, outline, loops.max(1));
                 if *running {
-                    abort_ezcad(&mut **io, port, running)?;
+                    abort_ezcad(&mut **io, port, running, &settings)?;
                     *running = false;
                 }
                 *port = port_bits;
-                run_list(&mut **io, port, running, &commands, &mut |_, _| {}, cancel)
+                run_list(&mut **io, port, running, &commands, &mut |_, _| {}, cancel, &settings)
             }
         }
     }
@@ -179,7 +187,7 @@ impl Controller {
                 if busy || paused {
                     return Ok(true);
                 }
-                finish_ezcad(&mut **io, port, running)?;
+                finish_ezcad(&mut **io, port, running, &self.settings)?;
                 Ok(false)
             }
         }
@@ -204,7 +212,7 @@ impl Controller {
         match &mut self.backend {
             Backend::Bsl(b) => b.abort(),
             Backend::EzCad2 { io, port, running } => {
-                abort_ezcad(&mut **io, port, running)?;
+                abort_ezcad(&mut **io, port, running, &self.settings)?;
                 *running = false;
                 Ok(())
             }
@@ -226,13 +234,17 @@ impl Controller {
         match &mut self.backend {
             Backend::Bsl(b) => b.red_pointer(on),
             Backend::EzCad2 { io, port, .. } => {
-                if on {
-                    *port |= PORT_LIGHT;
-                } else {
-                    *port &= !PORT_LIGHT;
-                }
+                *port = with_red(*port, &self.settings, on);
                 single(&mut **io, WRITE_PORT, &[*port]).map(|_| ())
             }
+        }
+    }
+
+    /// Reads the board's input port bits (bit N = input port N).
+    pub fn input_bits(&mut self) -> Result<u16> {
+        match &mut self.backend {
+            Backend::EzCad2 { io, .. } => Ok(single(&mut **io, READ_PORT, &[])?[1]),
+            Backend::Bsl(b) => b.input_bits(),
         }
     }
 }
@@ -277,13 +289,14 @@ fn run_list(
     commands: &[Command],
     progress: &mut dyn FnMut(usize, usize),
     cancel: &AtomicBool,
+    settings: &GalvoSettings,
 ) -> Result<()> {
     single(io, RESET_LIST, &[])?;
     single(io, WRITE_PORT, &[*port])?;
     let packets = list_packets(commands);
     for (i, p) in packets.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
-            let _ = abort_ezcad(io, port, running);
+            let _ = abort_ezcad(io, port, running, settings);
             return Err(UsbError::Usb("stopped".into()));
         }
         wait_ready(io)?;
@@ -298,18 +311,18 @@ fn run_list(
     Ok(())
 }
 
-fn finish_ezcad(io: &mut dyn UsbIo, port: &mut u16, running: &mut bool) -> Result<()> {
+fn finish_ezcad(io: &mut dyn UsbIo, port: &mut u16, running: &mut bool, settings: &GalvoSettings) -> Result<()> {
     *running = false;
     single(io, FIBER_SET_MO, &[0])?;
-    *port &= !(PORT_LASER | PORT_LIGHT);
+    *port = with_red(*port & !PORT_LASER, settings, false);
     single(io, WRITE_PORT, &[*port])?;
     Ok(())
 }
 
-fn abort_ezcad(io: &mut dyn UsbIo, port: &mut u16, running: &mut bool) -> Result<()> {
+fn abort_ezcad(io: &mut dyn UsbIo, port: &mut u16, running: &mut bool, settings: &GalvoSettings) -> Result<()> {
     single(io, STOP_EXECUTE, &[])?;
     single(io, RESET_LIST, &[])?;
-    finish_ezcad(io, port, running)
+    finish_ezcad(io, port, running, settings)
 }
 
 #[cfg(test)]
@@ -413,7 +426,7 @@ mod tests {
         let mut running = false;
         let cancel = AtomicBool::new(false);
         let mut packets = 0;
-        run_list(&mut board, &mut port, &mut running, &commands, &mut |_, total| packets = total, &cancel).unwrap();
+        run_list(&mut board, &mut port, &mut running, &commands, &mut |_, total| packets = total, &cancel, &GalvoSettings::default()).unwrap();
         assert!(running);
         assert_eq!(packets, 2);
         let events = &board.events;

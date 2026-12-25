@@ -1,6 +1,7 @@
 //! Galvo settings, field coordinates and marking-list encoding.
 
 use crate::protocol::*;
+use er_bsl::Field;
 use serde::{Deserialize, Serialize};
 
 /// The laser source type changes how power and frequency are sent.
@@ -54,9 +55,27 @@ pub struct GalvoSettings {
     pub source: Source,
     /// Width (and height) of the marking field, in mm.
     pub lens_size: f64,
+    /// Per-axis scale correction in percent (100 = nominal lens field).
+    pub scale: (f64, f64),
+    /// Field centre offset in mm.
+    pub offset: (f64, f64),
+    /// Barrel/pincushion correction, 1.0 = none (GALVODISTOR).
+    pub distor: (f64, f64),
+    /// Horizontal/vertical ratio, 1.0 = none (GALVOHORVER).
+    pub horver: (f64, f64),
+    /// Trapezoid/keystone correction, 1.0 = none (GALVOTRAPEDISTOR).
+    pub trapezoid: (f64, f64),
     pub flip_x: bool,
     pub flip_y: bool,
     pub swap_xy: bool,
+    /// EZCad2 output port bit for the red pointer, None disables it.
+    pub red_pointer_port: Option<u8>,
+    /// The red pointer output is active-low on this machine.
+    pub red_pointer_active_low: bool,
+    /// EZCad2 input port bit for a foot pedal / start signal, None disables it.
+    pub start_input_port: Option<u8>,
+    /// The start input is active-low on this machine.
+    pub start_input_active_low: bool,
     /// Travel (jump) speed in mm/s.
     pub jump_speed: f64,
     /// Red-light framing speed in mm/s.
@@ -93,9 +112,18 @@ impl Default for GalvoSettings {
             board: GalvoBoard::Auto,
             source: Source::Fiber,
             lens_size: 110.0,
+            scale: (100.0, 100.0),
+            offset: (0.0, 0.0),
+            distor: (1.0, 1.0),
+            horver: (1.0, 1.0),
+            trapezoid: (1.0, 1.0),
             flip_x: false,
             flip_y: true,
             swap_xy: true,
+            red_pointer_port: Some(8),
+            red_pointer_active_low: false,
+            start_input_port: None,
+            start_input_active_low: false,
             jump_speed: 2000.0,
             light_speed: 3000.0,
             laser_on_delay: 100.0,
@@ -122,34 +150,61 @@ impl Default for GalvoSettings {
 }
 
 impl GalvoSettings {
-    /// Galvo steps per mm.
+    /// The optical field calibration as an `er-bsl` field, used for both backends so millimetre
+    /// scale, offset and distortion behave the same on BJJCZ/EZCad2 and BSL boards.
+    pub fn field(&self) -> Field {
+        Field {
+            size_mm: self.lens_size.max(1.0),
+            offset_mm: self.offset,
+            aspect: self.scale,
+            negate: (self.flip_x, self.flip_y),
+            swap_xy: self.swap_xy,
+            distor: self.distor,
+            horver: self.horver,
+            trapezoid: self.trapezoid,
+            path: None,
+            created: false,
+        }
+    }
+
+    /// Galvo steps per mm of calibrated (design) length.
     pub fn units_per_mm(&self) -> f64 {
-        65535.0 / self.lens_size.max(1.0)
+        let sx = self.scale.0.max(1.0) / 100.0;
+        let sy = self.scale.1.max(1.0) / 100.0;
+        65535.0 / self.lens_size.max(1.0) * (sx * sy).sqrt()
     }
 
     /// Field mm (origin top-left of the field, Y down) to galvo units, or `None` outside the field.
     pub fn to_galvo(&self, (x, y): (f64, f64)) -> Option<(u16, u16)> {
         let half = self.lens_size / 2.0;
-        let (mut cx, mut cy) = (x - half, y - half);
-        if self.flip_x {
-            cx = -cx;
-        }
-        if self.flip_y {
-            cy = -cy;
-        }
-        if self.swap_xy {
-            (cx, cy) = (cy, cx);
-        }
-        let k = self.units_per_mm();
-        let (gx, gy) = (0x8000 as f64 + cx * k, 0x8000 as f64 + cy * k);
-        // One unit of slack so the exact field edge (65535.5) still counts as inside.
-        let inside = |v: f64| (-1.0..=65536.0).contains(&v);
-        (inside(gx) && inside(gy)).then(|| (gx.round().clamp(0.0, 65535.0) as u16, gy.round().clamp(0.0, 65535.0) as u16))
+        self.field().to_counts(x - half, y - half, false).ok()
+    }
+
+    /// Galvo counts back to field mm (origin top-left, Y down).
+    pub fn to_mm(&self, x: f64, y: f64) -> (f64, f64) {
+        let half = self.lens_size / 2.0;
+        let (x, y) = self.field().to_mm(x, y);
+        (x + half, y + half)
     }
 
     /// mm/s to the board's speed units.
     pub fn speed(&self, mm_s: f64) -> u16 {
         (mm_s * self.units_per_mm() / 1000.0).abs().min(65535.0) as u16
+    }
+
+    /// Output port bit for the red pointer (0 when disabled).
+    pub fn red_pointer_mask(&self) -> u16 {
+        self.red_pointer_port.map_or(0, |p| 1u16 << p.min(15))
+    }
+
+    /// Port bits that turn the red pointer off.
+    pub fn red_pointer_off_bits(&self) -> u16 {
+        if self.red_pointer_active_low { self.red_pointer_mask() } else { 0 }
+    }
+
+    /// Port bits that turn the red pointer on.
+    pub fn red_pointer_on_bits(&self) -> u16 {
+        if self.red_pointer_active_low { 0 } else { self.red_pointer_mask() }
     }
 }
 
@@ -277,4 +332,47 @@ pub fn encode_light(s: &GalvoSettings, port_bits: u16, outline: &[(f64, f64)], l
     }
     out.push(command(LIST_END_OF_LIST, &[]));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identity_calibration_matches_the_original_mapping() {
+        let s = GalvoSettings::default();
+        let (gx, gy) = s.to_galvo((10.0, 20.0)).unwrap();
+        assert!((gx as i32 - 53620).abs() <= 1, "x was {gx}");
+        assert!((gy as i32 - 5959).abs() <= 1, "y was {gy}");
+    }
+
+    #[test]
+    fn scale_corrects_a_measured_square() {
+        let mut s = GalvoSettings { lens_size: 110.0, flip_x: false, flip_y: false, swap_xy: false, ..GalvoSettings::default() };
+        let span = |s: &GalvoSettings| {
+            let a = s.to_galvo((45.0, 55.0)).unwrap();
+            let b = s.to_galvo((65.0, 55.0)).unwrap();
+            (b.0 as f64 - a.0 as f64).abs()
+        };
+        let nominal = span(&s);
+        let k = 20.0 / 21.7 * 100.0;
+        s.scale = (k, k);
+        let corrected = span(&s);
+        assert!((corrected / nominal - 20.0 / 21.7).abs() < 0.001, "ratio was {}", corrected / nominal);
+        let (x, _) = s.to_mm(s.to_galvo((65.0, 55.0)).unwrap().0 as f64, s.to_galvo((65.0, 55.0)).unwrap().1 as f64);
+        assert!((x - 65.0).abs() < 0.01, "x round trip was {x}");
+    }
+
+    #[test]
+    fn red_pointer_port_and_polarity_bits() {
+        let mut s = GalvoSettings::default();
+        assert_eq!(s.red_pointer_mask(), 0x0100);
+        assert_eq!((s.red_pointer_on_bits(), s.red_pointer_off_bits()), (0x0100, 0));
+        s.red_pointer_port = Some(4);
+        assert_eq!((s.red_pointer_on_bits(), s.red_pointer_off_bits()), (0x0010, 0));
+        s.red_pointer_active_low = true;
+        assert_eq!((s.red_pointer_on_bits(), s.red_pointer_off_bits()), (0, 0x0010));
+        s.red_pointer_port = None;
+        assert_eq!((s.red_pointer_mask(), s.red_pointer_off_bits()), (0, 0));
+    }
 }

@@ -30,6 +30,7 @@ pub const STOP_EXECUTE: u16 = 0x001F;
 pub const STOP_LIST: u16 = 0x0020;
 pub const WRITE_PORT: u16 = 0x0021;
 pub const WRITE_ANALOG_PORT_1: u16 = 0x0022;
+pub const READ_PORT: u16 = 0x0025;
 pub const SET_FPK_PARAM_2: u16 = 0x002E;
 pub const SET_FLY_RES: u16 = 0x0032;
 pub const FIBER_SET_MO: u16 = 0x0033;

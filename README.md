@@ -512,8 +512,10 @@ Newly support ports the protocol, USB transfer and command builder from [MeerK40
 1. On Windows, a **BJJCZ / EZCad2** board needs its EZCad driver replaced with **WinUSB** using [Zadig](https://zadig.akeo.ie/); EZCad won't be able to use the board until you switch the driver back. A **BSL / SeaCAD DBK2JP** board uses its stock Cypress CYUSB3 driver and needs no driver swap.
 2. Choose **Galvo**, then the **controller board** (Auto detects either a BJJCZ/EZCad2 or BSL/DBK2JP board), your laser source (Fiber, CO2 or UV), and enter the **lens field size**. The work area follows it.
 3. Adjust the flip/swap orientation if your marks come out mirrored or rotated, and the laser delays if corners burn too much or too little.
-4. Set each layer's **frequency** in the Cut Settings editor.
-5. **Frame** traces the job with the red pointer.
+4. If a known square comes out the wrong size or distorted, open **Galvo calibration** under the controller settings. Set **Scale X / Y** to design size ÷ measured size × 100 (a 20 mm square that marks 21.7 mm needs 92.17 %), and adjust the offset and barrel/skew/trapezoid terms if needed.
+5. Under **Red pointer and start input**, choose the EZCad2 output port and polarity wired to the red pointer (or disable it), and optionally assign the foot pedal/start signal input port and polarity. The Laser tab also has a direct **Red pointer: on/off** button; a start input triggers the current design like **Start** without the confirmation dialog.
+6. Set each layer's **frequency** in the Cut Settings editor.
+7. **Frame** traces the job with the red pointer.
 
 BSL/DBK2JP support is new and uses [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy (WTFPL; see `crates/er-bsl` and `NOTICE`). CO2 and fiber output are verified by its author; UV, green, YAG and MOPA output are unverified, and pause/resume is not supported on BSL boards yet. Treat the first run on a new board as a bench test.
 

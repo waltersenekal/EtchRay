@@ -3344,6 +3344,21 @@ impl eframe::App for EtchRayApp {
                 self.canvas.request_fit();
                 self.status = format!("Work area for {}: {:.0} × {:.0} mm", self.laser.profile_name(), bed.0, bed.1);
             }
+        if std::mem::take(&mut self.laser.device.start_requests) > 0
+            && self.laser.device.connected
+            && !self.laser.device.job_running()
+        {
+            let bed = self.doc.bed_size;
+            match self.design_job().and_then(|job| self.laser.start_now(&job, bed, "Start this job from the start input?")) {
+                Ok(true) => {
+                    self.laser.lp2_frame_until.set(None);
+                    self.status = "Sending job…".into();
+                    self.after_job_sent();
+                }
+                Ok(false) => {}
+                Err(e) => self.error(e),
+            }
+        }
         self.follow_lp2_frame(&ctx);
         // Files dropped onto the window are imported.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
