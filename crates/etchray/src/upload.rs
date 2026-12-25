@@ -91,7 +91,7 @@ impl Upload {
         let mut outcome = UploadOutcome::Open;
         let mut open = true;
         let title = format!("Import picture - {}", self.name);
-        crate::dialogs::centered(ctx, title).id(egui::Id::new("upload-window")).open(&mut open).resizable(false).auto_sized().collapsible(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, title).id(egui::Id::unique("upload-window")).open(&mut open).resizable(false).auto_sized().collapsible(false).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
                 self.preview(ui);
                 ui.vertical(|ui| {

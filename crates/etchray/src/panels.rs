@@ -437,7 +437,7 @@ fn envelope_editor(ui: &mut egui::Ui, before: &er_geom::BezPath, cols: u32, rows
         for i in 0..=cols {
             let k = (j * (cols + 1) + i) as usize;
             let c = at(i, j, moves);
-            let handle = ui.interact(egui::Rect::from_center_size(c, egui::vec2(12.0, 12.0)), ui.id().with(("envelope-handle", k)), egui::Sense::drag());
+            let handle = ui.interact(egui::Rect::from_center_size(c, egui::vec2(12.0, 12.0)), ui.scope_id().with(("envelope-handle", k)), egui::Sense::drag());
             if handle.dragged() {
                 let d = handle.drag_delta();
                 // Kept inside the box, so a handle can't be dragged out of reach.
@@ -681,7 +681,7 @@ impl EtchRayApp {
         let count = self.doc.shapes.iter().filter(|s| s.layer == i).count();
         let others: Vec<usize> = self.doc.palette_layers().into_iter().filter(|&j| j != i).collect();
         let (mut open, mut done) = (true, None);
-        crate::dialogs::window(ctx, &format!("Remove layer {}", er_doc::layer_label(i))).id(egui::Id::new("remove-layer")).open(&mut open).show(ctx, |ui| {
+        crate::dialogs::window(ctx, &format!("Remove layer {}", er_doc::layer_label(i))).id(egui::Id::unique("remove-layer")).open(&mut open).show(ctx, |ui| {
             ui.label(format!("Layer {} has {count} shape(s) on it. What should happen to them?", er_doc::layer_label(i)));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -949,7 +949,7 @@ impl EtchRayApp {
                     // to read them and repair them here.
                     let problems: Vec<usize> = self.issues.iter().enumerate().filter(|(_, issue)| issue.layer == i).map(|(k, _)| k).collect();
                     if !problems.is_empty() {
-                        let popup = egui::Id::new(("layer-problems", i));
+                        let popup = egui::Id::unique(("layer-problems", i));
                         let badge = problem_badge(ui, problems.len(), popup);
                         egui::Popup::menu(&badge)
                             .id(popup)
@@ -1104,7 +1104,7 @@ impl EtchRayApp {
         let mut changed = false;
         // A fixed id: the title shows the layer name, which changes as it's typed, and a window
         // whose id changes is rebuilt each time (taking the focus out of the name box).
-        crate::dialogs::centered(ctx, format!("Cut Settings Editor: {}", layer.name)).id(egui::Id::new("cut-settings-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, format!("Cut Settings Editor: {}", layer.name)).id(egui::Id::unique("cut-settings-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
             let mut choose = None;
             ui.horizontal(|ui| {
                 swatch(ui, index, layer.rgb(index), 18.0);
@@ -1539,7 +1539,7 @@ impl EtchRayApp {
             MaterialNameAction::Add => "New material",
             MaterialNameAction::Copy(_) => "Copy material",
         };
-        crate::dialogs::centered(ctx, title).id(egui::Id::new("material-name")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, title).id(egui::Id::unique("material-name")).open(&mut open).resizable(false).show(ctx, |ui| {
             ui.label("Name");
             ui.add(egui::TextEdit::singleline(&mut self.material_name_text).hint_text("e.g. MDF 3 mm").desired_width(240.0));
             ui.separator();
@@ -1587,7 +1587,7 @@ impl EtchRayApp {
         let mut ok = false;
         let mut cancel = false;
         let title = if is_default { "Default material".to_string() } else { format!("Material: {}", editor.material.name) };
-        crate::dialogs::centered(ctx, title).id(egui::Id::new("material-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, title).id(egui::Id::unique("material-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Name");
                 if is_default {
@@ -1701,7 +1701,7 @@ impl EtchRayApp {
         let mut open = true;
         let mut delete = false;
         let mut cancel = false;
-        crate::dialogs::centered(ctx, "Delete material").id(egui::Id::new("material-delete")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, "Delete material").id(egui::Id::unique("material-delete")).open(&mut open).resizable(false).show(ctx, |ui| {
             ui.label(format!("Delete the material \"{name}\"?"));
             ui.weak("Layers that already use its settings keep them.");
             ui.separator();

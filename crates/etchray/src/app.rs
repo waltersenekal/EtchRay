@@ -349,7 +349,7 @@ fn dark_palette(ctx: &egui::Context, bg: Color32, panel: Color32, accent: Color3
         v.window_fill = panel;
         v.extreme_bg_color = shade(bg, 0.75);
         v.faint_bg_color = shade(panel, 1.15);
-        v.code_bg_color = shade(bg, 0.8);
+        v.code.bg_color = shade(bg, 0.8);
         v.hyperlink_color = accent;
         v.selection.bg_fill = alpha(accent, 80);
         v.selection.stroke.color = accent;
@@ -367,7 +367,7 @@ fn light_palette(ctx: &egui::Context, bg: Color32, panel: Color32, accent: Color
         v.window_fill = panel;
         v.extreme_bg_color = Color32::WHITE;
         v.faint_bg_color = shade(bg, 0.96);
-        v.code_bg_color = shade(bg, 0.98);
+        v.code.bg_color = shade(bg, 0.98);
         v.hyperlink_color = shade(accent, 0.62);
         v.selection.bg_fill = alpha(accent, 90);
         v.selection.stroke.color = Color32::from_rgb(0x04, 0x10, 0x1f);
@@ -3431,7 +3431,7 @@ impl eframe::App for EtchRayApp {
         // The panel's remembered width is keyed by that column count, so it snaps narrower or wider
         // when the window height changes how many columns are needed; manual widening sticks until then.
         let min_width = Self::left_toolbar_min_width(ui.available_height());
-        let panel_id = egui::Id::new(("tools", min_width as u32));
+        let panel_id = egui::Id::unique(("tools", min_width as u32));
         egui::Panel::left(panel_id).resizable(true).default_size(min_width).size_range(min_width..=240.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.left_toolbar(ui));
         });

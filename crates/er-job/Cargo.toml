@@ -8,5 +8,5 @@ license.workspace = true
 er-doc = { path = "../er-doc" }
 er-geom = { path = "../er-geom" }
 er-raster = { path = "../er-raster" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 

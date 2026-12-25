@@ -277,7 +277,7 @@ fn origin_picker(ui: &mut egui::Ui, value: &mut usize, enabled: bool) {
     for i in 0..9 {
         let (row, col) = ((i / 3) as f32, (i % 3) as f32);
         let cell = egui::Rect::from_min_size(block.min + egui::vec2(col * (CELL + GAP), row * (CELL + GAP)), egui::vec2(CELL, CELL));
-        let r = ui.interact(cell, ui.id().with(("job-origin", i)), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+        let r = ui.interact(cell, ui.scope_id().with(("job-origin", i)), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
         if i == *value {
             let fill = if enabled { ui.visuals().selection.stroke.color } else { ink };
             ui.painter().circle_filled(cell.center(), 4.0, fill);
@@ -2408,7 +2408,7 @@ impl Laser {
                                 })
                                 .response;
                             let sense = if connected { egui::Sense::hover() } else { egui::Sense::click() };
-                            let r = ui.interact(row.rect, ui.id().with(("device-row", i)), sense);
+                            let r = ui.interact(row.rect, ui.scope_id().with(("device-row", i)), sense);
                             if r.clicked() {
                                 pick = Some(i);
                             }

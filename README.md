@@ -347,7 +347,7 @@ Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [
 
 ### Requirements
 
-- **Rust** 1.88 or newer (latest stable recommended). Install it from [rustup.rs](https://rustup.rs).
+- **Rust** 1.96 or newer (latest stable recommended). Install it from [rustup.rs](https://rustup.rs).
 - **Windows:** the *Desktop development with C++* workload from the Visual Studio Build Tools. It includes the Windows SDK, which EtchRay uses to embed its icon.
 - **Linux (Ubuntu / Debian):** a C compiler, `pkg-config`, and the development files for udev (serial ports), clang (the camera bindings) and the keyboard / windowing libraries:
 

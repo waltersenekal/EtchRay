@@ -7,4 +7,4 @@ license.workspace = true
 [dependencies]
 er-bsl = { path = "../er-bsl" }
 rusb = { version = "0.9.4", features = ["vendored"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }

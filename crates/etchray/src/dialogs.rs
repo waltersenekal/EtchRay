@@ -35,7 +35,7 @@ pub(crate) fn centered<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetTex
     // Its own id: positions remembered from before windows opened centred are left behind.
     // A window whose title changes while open (it shows a name being edited) must set a fixed
     // id with `.id(…)` instead, or it's rebuilt at each change.
-    let id = egui::Id::new(("centred-window", title.text().to_owned()));
+    let id = egui::Id::unique(("centred-window", title.text().to_owned()));
     egui::Window::new(title).id(id).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center())
 }
 
@@ -1494,7 +1494,7 @@ impl Preview {
         let moment = self.job.moment(self.start, self.rapid_speed, self.progress as f64);
         // Filling uses its own window id, so the floating window's remembered position and size
         // are left untouched and come back when "Fill window" is unticked.
-        let window_id = if self.fill_window { egui::Id::new("preview-window-filled") } else { egui::Id::new("preview-window") };
+        let window_id = if self.fill_window { egui::Id::unique("preview-window-filled") } else { egui::Id::unique("preview-window") };
         let mut window = centered(ctx, format!("Preview: {}", self.title)).id(window_id).open(&mut open).default_size([760.0, 600.0]);
         if self.fill_window {
             // Pinned to the whole app window: no title-bar centring, no resize handles.
