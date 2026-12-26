@@ -2084,6 +2084,9 @@ impl EtchRayApp {
         ui.separator();
         // The one repair that matters for a line that won't fill or cut as an outline.
         self.command_item(ui, CloseShape);
+        for c in [BreakApart, Offset] {
+            self.command_item(ui, c);
+        }
         ui.separator();
         for c in [Group, Ungroup, Lock, Unlock] {
             self.command_item(ui, c);
