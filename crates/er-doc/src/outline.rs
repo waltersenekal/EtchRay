@@ -56,6 +56,8 @@ impl IssueKind {
 pub enum Fix {
     /// Join separate lines that already meet end to end into one outline.
     Join { lines: usize },
+    /// Join overlapping/touching open lines and close the resulting outline.
+    JoinClose,
     /// Close one shape whose two ends already meet.
     Close,
     /// Close one open shape with a straight line across its gap.
@@ -67,6 +69,7 @@ impl Fix {
     pub fn label(self) -> String {
         match self {
             Fix::Join { lines } => format!("Join {lines} lines"),
+            Fix::JoinClose => "Join and close".into(),
             Fix::Close => "Close outline".into(),
             Fix::CloseGap => "Close gap".into(),
         }
@@ -419,6 +422,43 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
     let order = comp.iter().map(|&i| (open[i].shape_order, open[i].subpath)).min().unwrap_or((0, 0));
     let fills = comp.iter().all(|&i| doc.layers.get(open[i].layer).is_some_and(|l| l.mode == LayerMode::Fill));
 
+    // A loose end that lies on another line of the same group (a T-junction or an overlap) does
+    // close the outline visually; report the group as unjoined rather than as a gap to nowhere.
+    let covered_end = |n: usize| {
+        let p = nodes[n];
+        comp.iter().any(|&i| {
+            let pts = &open[i].points;
+            if pts.len() < 2 || pts[0].distance(p) <= JOIN_TOL || pts.last().is_some_and(|q| q.distance(p) <= JOIN_TOL) {
+                return false;
+            }
+            pts.windows(2).any(|w| er_geom::distance_to_segment(p, w[0], w[1]) <= JOIN_TOL)
+        })
+    };
+    if !loose.is_empty() && comp.len() > 1 && loose.iter().all(|&n| covered_end(n)) {
+        let lines = shapes.len();
+        let marker = branch.first().or_else(|| loose.first()).map(|&n| nodes[n]);
+        return (
+            order,
+            Issue {
+                key: format!("join-close:{comp_key}"),
+                kind: IssueKind::NotClosed,
+                hint: format!("{lines} open lines form a closed outline, but they overlap and are not joined"),
+                message: with_fill(
+                    fills,
+                    "These lines form a closed outline, but some ends touch the middle of other lines (or overlap them), so they are not joined as one outline. Use the Fix button to join and close them into one shape.".into(),
+                ),
+                shapes,
+                layer,
+                focus: all_bb.inflate(2.0, 2.0),
+                marker,
+                gap: None,
+                highlights,
+                fix: Some(Fix::JoinClose),
+                fills,
+            },
+        );
+    }
+
     if loose.is_empty() {
         if let Some(&n) = branch.first() {
             let p = nodes[n];
@@ -702,6 +742,29 @@ mod tests {
         assert_eq!(found[0].shapes.len(), 3);
         assert!(found[0].message.contains("gap"), "{}", found[0].message);
         assert_eq!(found[0].fix, None, "a gap between separate lines needs the ends dragged together");
+    }
+
+    #[test]
+    fn open_lines_touching_other_lines_offer_join_and_close() {
+        let mut doc = Document::default();
+        // A closed loop whose ends touch the middle of the other sides, with overlapping joints:
+        // the pattern left after trimming replacement lines onto a segmented outline.
+        line(&mut doc, (0.0, 0.2), (0.0, 0.0)); // loose start lies on V
+        line(&mut doc, (0.0, 0.0), (10.0, 0.0));
+        line(&mut doc, (10.0, 0.0), (10.0, 10.0));
+        line(&mut doc, (10.0, 10.0), (5.0, 10.0)); // loose end lies on H
+        line(&mut doc, (0.0, 10.0), (10.0, 10.0)); // H
+        line(&mut doc, (0.0, 0.0), (0.0, 10.0)); // V
+        let found = issues(&doc);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].kind, IssueKind::NotClosed);
+        assert_eq!(found[0].fix, Some(Fix::JoinClose));
+        assert_eq!(found[0].fix_label().as_deref(), Some("Join and close"));
+        assert!(found[0].gap.is_none(), "no misleading gap line");
+        let (sel, _merged, _closed) = edit::close_shape(&mut doc, &found[0].shapes, 1.0);
+        assert_eq!(sel.len(), 1, "the lines become one shape");
+        assert!(doc.shape(*sel.iter().next().unwrap()).unwrap().is_closed());
+        assert!(issues(&doc).is_empty(), "the fix clears the warning");
     }
 
     #[test]

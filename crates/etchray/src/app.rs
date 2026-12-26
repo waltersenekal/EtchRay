@@ -2931,6 +2931,12 @@ impl EtchRayApp {
                 self.checkpoint_named("Join outline");
                 self.selection = edit::auto_join(&mut self.doc, &ids, er_doc::outline::JOIN_TOL);
             }
+            er_doc::outline::Fix::JoinClose => {
+                self.checkpoint_named("Join and close outline");
+                let (sel, _merged, n) = edit::close_shape(&mut self.doc, &ids, 1.0);
+                self.selection = sel;
+                closed = n;
+            }
             er_doc::outline::Fix::Close => {
                 self.checkpoint_named("Close outline");
                 closed = edit::close_paths(&mut self.doc, &ids, er_doc::outline::JOIN_TOL);
