@@ -128,6 +128,13 @@ fn main() {
     if let Some(code) = desktop::command_line() {
         std::process::exit(code);
     }
+    // A staged Windows update runs this copy with --apply-update to swap in the new files after
+    // EtchRay exits and start it again; it is not a normal launch.
+    if let Some(code) = update::command_line() {
+        std::process::exit(code);
+    }
+    // Clean up temporary update files left by a helper from an earlier launch (Windows).
+    update::schedule_temp_cleanup();
     // Decide before the log is overwritten: did the GPU renderer kill the last start?
     let prefer_opengl = startup::prefer_opengl();
     startup::begin();

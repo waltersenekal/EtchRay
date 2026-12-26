@@ -103,6 +103,13 @@ pub fn ensure_installed() -> Result<Option<PathBuf>, String> {
         return Ok(None);
     }
     if entry_is_usable(&data) && icons_are_installed(&data) {
+        // Remember that this entry existed, so a later deliberate removal by the user isn't
+        // silently undone on the next launch.
+        remember_installed(&data);
+        return Ok(None);
+    }
+    if was_installed(&data) {
+        // The user removed the menu entry after it had been installed; leave it removed.
         return Ok(None);
     }
     install().map(Some)
@@ -178,7 +185,24 @@ pub fn install() -> Result<PathBuf, String> {
     }
 
     refresh_caches(&data);
+    remember_installed(&data);
     Ok(entry)
+}
+
+/// Remembers that the user-level menu entry was installed (or deliberately removed), so
+/// `ensure_installed` doesn't recreate an entry the user removed.
+#[cfg(target_os = "linux")]
+fn remember_installed(data: &std::path::Path) {
+    let marker = data.join("etchray").join("desktop-entry-installed");
+    if let Some(parent) = marker.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(marker, "EtchRay installed its desktop entry once; delete this file to let it install it automatically again.\n");
+}
+
+#[cfg(target_os = "linux")]
+fn was_installed(data: &std::path::Path) -> bool {
+    data.join("etchray").join("desktop-entry-installed").is_file()
 }
 
 /// Removes the menu entry and every icon size, returning the entry that was removed.
@@ -199,6 +223,7 @@ pub fn uninstall() -> Result<PathBuf, String> {
         }
     }
     refresh_caches(&data);
+    remember_installed(&data);
     Ok(entry)
 }
 

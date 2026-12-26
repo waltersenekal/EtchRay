@@ -139,12 +139,15 @@ Each release contains:
 
 | File | Contents |
 |---|---|
-| `EtchRay-<version>-windows-x86_64.zip` | `etchray.exe`, manual PDF, README, changelog, licence, notices, build info |
+| `EtchRay-<version>-windows-x86_64-setup.exe` | Windows installer (Inno Setup): install for the current user or all users (Program Files), shortcuts, optional `.etchray` association, uninstaller and modern EtchRay-branded wizard |
+| `EtchRay-<version>-windows-x86_64.zip` | `etchray.exe`, manual PDF, README, changelog, licence, notices, build info (portable) |
 | `EtchRay-<version>-linux-x86_64.tar.gz` | `etchray`, manual PDF, README, changelog, licence, notices, build info |
-| `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, desktop entry, icons and documentation |
+| `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, application-menu entry, desktop shortcut for the installing user, icons and documentation |
 | `EtchRay-<version>-linux-x86_64.AppImage` | Portable AppImage with desktop file, icons and documentation |
 | `EtchRayFarm-<version>-linux-x86_64.tar.gz` | EtchRay Farm server, built web console, Docker/Caddy files, setup docs, README, changelog, licence and notices |
 | `SHA256SUMS.txt` | checksums for the archives |
+
+The Windows installer is compiled in the release workflow with Inno Setup (`scripts/windows-installer.py` wrapping the Windows zip) and is listed in `SHA256SUMS.txt` with the other assets.
 
 Windows binaries are not code-signed, so Windows SmartScreen may ask for confirmation the first
 time. This is expected for an unsigned build. macOS is not attached to releases for now: build

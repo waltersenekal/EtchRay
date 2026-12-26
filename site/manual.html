@@ -98,15 +98,14 @@
 <!-- ============================== 2. Install ============================== -->
 <h1 id="install">2. Install and first launch</h1>
 
-<p class="lead">EtchRay is a native application. On Windows it is a single executable; on Linux you can use a packaged build; on macOS you currently build it from source.</p>
+<p class="lead">EtchRay is a native application. On Windows you can use the installer or the portable zip; on Linux you can use a packaged build; on macOS you currently build it from source.</p>
 
 <h2 id="windows">Windows</h2>
 <ol>
-  <li>Download the Windows zip for your build. If you received it with a PDF manual, keep the PDF with the program for reference.</li>
-  <li>Extract the zip to a folder such as <span class="code">C:\Users\you\EtchRay</span>.</li>
-  <li>Run <span class="code">etchray.exe</span>. There is no installer, no Rust runtime and no Visual C++ Redistributable to install.</li>
+  <li>Download <span class="code">EtchRay-&lt;version&gt;-windows-x86_64-setup.exe</span> and run it. On the install-mode screen choose <b>Install for me only</b> (<span class="code">LocalAppData\Programs\EtchRay</span>, no administrator permission) or <b>Install for all users</b> (<span class="code">Program Files\EtchRay</span>, requires administrator permission). The wizard also offers Start menu and optional desktop shortcuts, optional <span class="code">.etchray</span> file association, and an uninstaller. No Rust runtime or Visual C++ Redistributable is needed.</li>
+  <li>Alternatively, download the portable <span class="code">EtchRay-&lt;version&gt;-windows-x86_64.zip</span>, extract it to a folder such as <span class="code">C:\Users\you\EtchRay</span>, and run <span class="code">etchray.exe</span>.</li>
 </ol>
-<p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The zip contains <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
+<p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The installed folder and portable zip contain <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
 
 <h2 id="macos">macOS</h2>
 <p>Prebuilt macOS downloads are temporarily paused while GitHub-hosted macOS runners are capacity-constrained. Build EtchRay locally instead: install the Xcode command-line tools and Rust, then run <span class="code">sh scripts/macos-app.sh</span>; it creates <span class="code">target/release/EtchRay.app</span>. Drag it to Applications. The app is signed locally (“ad-hoc”), not notarised with an Apple Developer certificate, so Gatekeeper may ask for confirmation the first time it is opened (right-click → Open, or System Settings → Privacy &amp; Security → Open Anyway). Prebuilt macOS app and DMG downloads will return when GitHub capacity allows.</p>
@@ -114,9 +113,9 @@
 <h2 id="linux">Linux</h2>
 <p>Choose the package that suits your distribution, or build from source:</p>
 <ul>
-  <li><b>Debian / Ubuntu (.deb):</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.deb</span> and install it with <span class="code">sudo apt install ./EtchRay-&lt;version&gt;-linux-x86_64.deb</span> (or <span class="code">sudo dpkg -i</span> followed by <span class="code">sudo apt -f install</span>). It adds the menu entry and system icons.</li>
-  <li><b>AppImage:</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.AppImage</span>, make it executable (<span class="code">chmod +x</span>) and run it. No installation is needed; the app carries its desktop entry and icons.</li>
-  <li><b>Portable archive:</b> the <span class="code">tar.gz</span> contains the executable; run it directly or use the desktop installer below.</li>
+  <li><b>Debian / Ubuntu (.deb):</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.deb</span> and install it with <span class="code">sudo apt install ./EtchRay-&lt;version&gt;-linux-x86_64.deb</span> (or <span class="code">sudo dpkg -i</span> followed by <span class="code">sudo apt -f install</span>). It adds the menu entry, system icons and a desktop shortcut for the installing user, and later updates install the new <span class="code">.deb</span> with apt after asking for administrator permission.</li>
+  <li><b>AppImage:</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.AppImage</span>, make it executable (<span class="code">chmod +x</span>) and run it. No installation is needed; the app carries its desktop entry and icons, and updates save the new versioned AppImage next to the old one, asking whether to update links and remove the old file.</li>
+  <li><b>Portable archive:</b> the <span class="code">tar.gz</span> contains the executable; run it directly or use the desktop installer below. Automatic updates replace that executable in place.</li>
 </ul>
 <p>To build from source with the packages listed in the README, then run:</p>
 <pre>cargo run -p etchray --release</pre>
@@ -186,7 +185,7 @@
   <figcaption><b>Settings.</b> Positions can count from the machine origin (the machine's own corner), Bottom left or Top left. The same window carries the font embedding option and the startup update check.</figcaption>
 </figure>
 
-<p><b>Updates and Help.</b> Under <b>Settings → Updates</b>, <b>Check for updates on startup</b> is on by default; turn it off to stop the startup GitHub release check. In the <b>Help</b> menu, <b>Help guide</b> opens the online manual, <b>Check for updates</b> checks GitHub now and shows a popup with a link when a newer release exists, and <b>About</b> (at the end of the menu) shows the version, branch and commit.</p>
+<p><b>Updates and Help.</b> Under <b>Settings → Updates</b>, <b>Check for updates on startup</b> is on by default; turn it off to stop the startup GitHub release check. In the <b>Help</b> menu, <b>Help guide</b> opens the online manual, <b>Check for updates</b> checks GitHub now, and <b>About</b> (at the end of the menu) shows the version, branch and commit. When a newer release exists, the update popup shows how this copy was installed and offers to install it the same way: a Linux AppImage is saved beside the old one with the new versioned filename and asks whether to update links to it and remove the old file, a portable executable is replaced in place, a Debian package is installed with apt after asking for administrator permission, when EtchRay closes and restarts a Windows installer runs silently (asking for administrator permission for an all-users install), and a portable Windows zip closes EtchRay, replaces its files and restarts. The download is checked against the release's <span class="code">SHA256SUMS.txt</span> first. Builds from source are not overwritten automatically and open the release page instead.</p>
 
 <!-- ============================== 4. Machines ============================== -->
 <h1 id="machines">4. Add and connect your laser</h1>
@@ -777,7 +776,7 @@
 
 <h2 id="the-program-does-not-start">The program does not start</h2>
 <ul>
-  <li>On Windows, check that the zip was fully extracted and that <span class="code">etchray.exe</span> is not still inside the compressed folder.</li>
+  <li>On Windows, portable-zip users should check that the zip was fully extracted and that <span class="code">etchray.exe</span> is not still inside the compressed folder. Installer users can reinstall from the setup program.</li>
   <li>If the window never appears, read <span class="code">crash.log</span> in the app data folder. The path is shown in the error dialog.</li>
   <li>If the graphics driver cannot start, EtchRay tries OpenGL automatically. To force it, set the environment variable <span class="code">ETCHRAY_RENDERER=gl</span> before launching.</li>
   <li>Update the graphics driver. EtchRay needs DirectX 12, Vulkan or OpenGL 2 or newer.</li>
@@ -896,7 +895,7 @@
 <p>EtchRay is free software: you can redistribute it and/or modify it under the terms of the <b>GNU General Public License, version 3 or later</b>. It comes with no warranty, including without the implied warranty of merchantability or fitness for a particular purpose. See <span class="code">LICENSE</span> in the source tree.</p>
 
 <h2 id="this-build">This build</h2>
-<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About</b> and in <span class="code">BUILD-INFO.txt</span> in the Windows zip.</p>
+<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About</b> and in <span class="code">BUILD-INFO.txt</span> in the installed folder or Windows zip.</p>
 <p>No warranty is offered. If you distribute a modified build, keep the GPL notices, make the corresponding source available, and do not imply that it is the original project.</p>
 
 <figure class="figure-small">
