@@ -1014,19 +1014,20 @@ impl Canvas {
                 self.draw_nodes(&painter, origin, shape, accent);
             }
         self.draw_gesture_preview(&painter, origin, hover_doc, accent, ui.input(|i| i.modifiers.shift));
-        // Trim tool: show the outline a click would trim. Knife: the cut line being dragged.
+        // Trim tool: show the piece a click would delete in red. Extend: show where the line would
+        // grow. Knife: the cut line being dragged.
+        let pick_tol = 6.0 / self.view.zoom as f64;
         if self.tool == Tool::Trim
-            && let Some(id) = hover_doc.and_then(|p| er_doc::edit::outline_near(doc, p, 6.0 / self.view.zoom as f64))
-            && let Some(s) = doc.shape(id)
+            && let Some(removed) = hover_doc.and_then(|p| er_doc::edit::trim_preview(doc, p, pick_tol))
         {
-            for line in er_geom::flatten(&s.world_path(), 0.25 / self.view.zoom as f64) {
+            for line in er_geom::flatten(&removed, 0.25 / self.view.zoom as f64) {
                 let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
                 let stroke = Stroke::new(2.5, Color32::from_rgb(230, 60, 60));
                 painter.add(if line.closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });
             }
         }
         if self.tool == Tool::Extend
-            && let Some((_id, extended)) = hover_doc.and_then(|p| er_doc::edit::extend_preview(doc, p, 6.0 / self.view.zoom as f64))
+            && let Some((_id, extended)) = hover_doc.and_then(|p| er_doc::edit::extend_preview(doc, p, pick_tol))
         {
             for line in er_geom::flatten(&extended, 0.25 / self.view.zoom as f64) {
                 let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();

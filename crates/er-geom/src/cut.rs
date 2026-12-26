@@ -78,6 +78,29 @@ impl Poly {
         out
     }
 
+    /// The part of a closed loop from distance `a` to `b` along increasing distance, wrapping past
+    /// the start when needed. Distances may lie outside `0..total`.
+    fn arc(&self, a: f64, b: f64) -> Vec<Point> {
+        let total = self.total();
+        if !self.closed || total <= 0.0 {
+            return Vec::new();
+        }
+        let start = a.rem_euclid(total);
+        let span = (b - a).clamp(0.0, total);
+        let end = start + span;
+        if end <= total {
+            self.piece(start, end)
+        } else {
+            let mut pts = self.piece(start, total);
+            let mut tail = self.piece(0.0, end - total);
+            if !tail.is_empty() {
+                tail.remove(0);
+            }
+            pts.extend(tail);
+            pts
+        }
+    }
+
     /// Nearest distance along the polyline to `p`, and how far `p` is from it.
     fn project(&self, p: Point) -> (f64, f64) {
         let mut best = (0.0, f64::MAX);
@@ -132,11 +155,9 @@ fn polys(path: &BezPath) -> Vec<Poly> {
     flatten(path, TOLERANCE).into_iter().filter(|l| l.points.len() >= 2).map(|l| Poly::new(l.points, l.closed)).collect()
 }
 
-/// Removes the piece of `target`'s outline under `at` (within `tol`), between its nearest crossings
-/// with `cutters` (and with itself) on either side. Open outlines are trimmed back to their ends if
-/// there's no crossing that way. Returns the new outline (possibly empty), or `None` if nothing was
-/// under `at` or a closed outline has no crossings to trim between.
-pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+/// Works out what trimming `target` at `at` does: the new outline and the piece that is removed.
+/// `None` when nothing is under `at` or a closed outline has no crossings to trim between.
+fn trim_parts(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<(BezPath, Vec<Point>)> {
     let subs = split_subpaths(target);
     // Which subpath is under the click.
     let (hit, poly, s_click) = subs
@@ -168,6 +189,7 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
     let below = cuts.iter().copied().rev().find(|&s| s < s_click - eps);
     let above = cuts.iter().copied().find(|&s| s > s_click + eps);
     let mut kept: Vec<(Vec<Point>, bool)> = Vec::new();
+    let removed;
     if poly.closed {
         // Keep the rest of the loop: from the crossing after the click, round to the one before it.
         let (lo, hi) = match (below, above) {
@@ -177,6 +199,7 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
             (Some(lo), None) if cuts.len() >= 2 => (lo, cuts[0] + total),
             _ => return None,
         };
+        removed = poly.arc(lo, hi);
         let mut pts = if hi <= total { poly.piece(hi, total) } else { Vec::new() };
         let wrap_end = if lo < 0.0 { lo + total } else { lo };
         let start = if hi > total { hi - total } else { 0.0 };
@@ -189,6 +212,7 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
     } else {
         let lo = below.unwrap_or(0.0);
         let hi = above.unwrap_or(total);
+        removed = poly.piece(lo, hi);
         if lo > eps {
             kept.push((poly.piece(0.0, lo), false));
         }
@@ -208,7 +232,22 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
             out.extend(sp.iter());
         }
     }
-    Some(out)
+    Some((out, removed))
+}
+
+/// Removes the piece of `target`'s outline under `at` (within `tol`), between its nearest crossings
+/// with `cutters` (and with itself) on either side. Open outlines are trimmed back to their ends if
+/// there's no crossing that way. Returns the new outline (possibly empty), or `None` if nothing was
+/// under `at` or a closed outline has no crossings to trim between.
+pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+    trim_parts(target, cutters, at, tol).map(|(trimmed, _)| trimmed)
+}
+
+/// The piece of `target`'s outline that [`trim`] would remove at `at`, as an open path (for a
+/// hover preview). `None` when [`trim`] would do nothing.
+pub fn trim_removed(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+    let (_, removed) = trim_parts(target, cutters, at, tol)?;
+    (removed.len() >= 2).then(|| polyline_path(&removed, false))
 }
 
 /// Where the ray from `origin` along `dir` meets segment `a`→`b`, as the positive distance from

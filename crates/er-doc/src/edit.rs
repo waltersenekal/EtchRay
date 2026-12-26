@@ -1068,6 +1068,15 @@ pub fn extend_at(doc: &mut Document, p: Point, tolerance: f64) -> Option<u64> {
     Some(id)
 }
 
+/// The piece of outline the Trim tool would delete under `p` (document coordinates), for the
+/// hover preview. `None` when there is nothing to trim there.
+pub fn trim_preview(doc: &Document, p: Point, tolerance: f64) -> Option<er_geom::BezPath> {
+    let id = outline_near(doc, p, tolerance)?;
+    let target = doc.shape(id)?.world_path();
+    let cutters: Vec<er_geom::BezPath> = doc.shapes.iter().filter(|s| s.id != id && doc.layers[s.layer].visible && cuttable(s)).map(|s| s.world_path()).collect();
+    er_geom::cut::trim_removed(&target, &cutters, p, tolerance)
+}
+
 /// Knife tool: splits every visible, unlocked vector shape the line `a`→`b` cuts through. Pieces stay
 /// on the same layer and group. Returns the ids of all pieces.
 pub fn knife(doc: &mut Document, a: Point, b: Point) -> Vec<u64> {
@@ -1332,6 +1341,18 @@ mod tests {
         let b = doc.shape(target).unwrap().bounds().unwrap();
         assert!((b.y0 - 5.0).abs() < 1e-3, "the part above the touching endpoint is removed");
         assert!((b.y1 - 15.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn trim_preview_marks_only_the_piece_that_will_be_removed() {
+        let mut doc = Document::default();
+        let target = line(&mut doc, &[Point::new(0.0, 0.0), Point::new(20.0, 0.0)], false);
+        let _cutter = line(&mut doc, &[Point::new(10.0, -5.0), Point::new(10.0, 5.0)], false);
+        let removed = trim_preview(&doc, Point::new(15.0, 0.0), 1.0).expect("there is a piece to remove");
+        let b = er_geom::bounds(&removed).expect("removed piece has bounds");
+        assert!((b.x0 - 10.0).abs() < 1e-6, "highlight starts at the crossing, not the whole line");
+        assert!((b.x1 - 20.0).abs() < 1e-6, "highlight ends at the line end");
+        assert_eq!(doc.shape(target).unwrap().bounds().unwrap().x1, 20.0, "preview does not edit the design");
     }
 
     #[test]
