@@ -1113,11 +1113,6 @@ impl Laser {
         if self.settings.controller == ControllerKind::Grbl && self.rotary_scale().is_some() { self.settings.rotary.axis } else { RotaryAxis::Y }
     }
 
-    /// The rotary doesn't turn with Y, so framing has to run as a job on its own axis.
-    fn rotary_off_y(&self) -> bool {
-        self.rotary_axis() != RotaryAxis::Y
-    }
-
     /// The work area to show for the rotary attachment, if it is enabled.
     pub fn rotary_workarea(&self) -> Option<(f64, f64)> {
         let r = &self.settings.rotary;
@@ -1326,19 +1321,40 @@ impl Laser {
         Ok(())
     }
 
+    /// Machine-coordinate bounds of the job's bounding box, in the order used by every frame
+    /// path: from the corner closest to the machine origin.
+    fn frame_machine_bounds(&self, job: &Job, bed: (f64, f64)) -> Result<((f64, f64), (f64, f64)), String> {
+        let (a, b) = job.bounds().ok_or_else(|| "Nothing to cut.".to_string())?;
+        let map = self.job_mapper(job, bed)?;
+        let (p, q) = (map(a), map(b));
+        Ok(((p.0.min(q.0), p.1.min(q.1)), (p.0.max(q.0), p.1.max(q.1))))
+    }
+
+    fn frame_machine_ring(&self, job: &Job, bed: (f64, f64)) -> Result<Vec<(f64, f64)>, String> {
+        let (min, max) = self.frame_machine_bounds(job, bed)?;
+        Ok(vec![min, (max.0, min.1), max, (min.0, max.1), min])
+    }
+
     /// Traces the job's bounding box with the laser off.
     pub fn frame(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
         let job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
-        let (a, b) = job.bounds().expect("checked");
-        let map = self.job_mapper(&job, bed)?;
-        let (p, q) = (map(a), map(b));
-        let (min, max) = ((p.0.min(q.0), p.1.min(q.1)), (p.0.max(q.0), p.1.max(q.1)));
-        if self.rotary_off_y() {
-            // Jogging moves X/Y only, so trace the frame as a laser-off job on the rotary's axis.
-            let ring = vec![min, (max.0, min.1), max, (min.0, max.1), min];
-            let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths: vec![(ring, 0.0)] };
-            self.device.send(DeviceCmd::Run { layers: vec![layer], estimate: 0.0 });
+        let (min, max) = self.frame_machine_bounds(&job, bed)?;
+        if self.settings.controller == ControllerKind::Grbl {
+            // Trace the frame as a laser-off G-code job: GRBL's jog command acknowledges before
+            // the move finishes, so separate jog commands would finish "instantly" while the
+            // head is still moving. A streamed job is paced, follows the same speed limits as a
+            // cut, and can be stopped or paused normally.
+            let ring = self.frame_machine_ring(&job, bed)?;
+            let mut paths = vec![(ring, 0.0)];
+            if let Some(state) = &self.device.state {
+                let origin = machine_point_for_rotary(self.rotary_scale().is_some(), self.rotary_axis(), state);
+                if origin != min {
+                    paths.push((vec![min, origin], 0.0));
+                }
+            }
+            let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths };
+            self.device.send(DeviceCmd::Run { layers: vec![layer], estimate: 0.0, options: Box::new(self.gcode_options()) });
         } else if self.settings.controller == ControllerKind::Lp2 {
             let centre = ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0);
             let roller = self.settings.lp2.roller();
@@ -1360,22 +1376,38 @@ impl Laser {
     pub fn frame_with_laser(&self, job: &Job, bed: (f64, f64)) -> Result<bool, String> {
         let job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
-        let (a, b) = job.bounds().expect("checked");
+        let placement = self.job_placement(&job, bed)?;
+        let ring = self.frame_machine_ring(&job, bed)?.into_iter().map(|p| placement.to_design(p)).collect::<Vec<_>>();
         let mut settings = Layer::new(0);
         settings.speed = self.settings.rapid_speed.min(100.0);
         settings.min_power = self.settings.frame_power;
         settings.max_power = self.settings.frame_power;
         settings.air_assist = false;
-        let ring = vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y), a];
         let frame = Job { layers: vec![er_job::JobLayer { index: 0, settings, paths: vec![er_job::JobPath::burn(ring)] }], skipped: Vec::new() };
-        self.start(&frame, bed, &format!("Trace the job outline with the laser ON at {:.1}% power?", self.settings.frame_power))
+        self.start_with_return(&frame, bed, &format!("Trace the job outline with the laser ON at {:.1}% power?", self.settings.frame_power), true)
     }
 
     /// Asks for confirmation, then sends the job. Returns whether it was sent.
     pub fn start(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
-        let job = self.rotary_clipped(job);
+        self.start_with_return(job, bed, title, false)
+    }
+
+    fn start_with_return(&self, job: &Job, bed: (f64, f64), title: &str, return_to_start: bool) -> Result<bool, String> {
+        let mut job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
         let placement = self.job_placement(&job, bed)?;
+        if return_to_start
+            && let Some(state) = &self.device.state
+        {
+            let machine = machine_point_for_rotary(self.rotary_scale().is_some(), self.rotary_axis(), state);
+            let back = placement.to_design(machine);
+            if let Some(layer) = job.layers.last_mut()
+                && let Some(end) = layer.paths.iter().rev().find_map(|path| path.points.last().copied())
+                && ((end.x - back.x).abs() > 1e-9 || (end.y - back.y).abs() > 1e-9)
+            {
+                layer.paths.push(er_job::JobPath::off(vec![end, back]));
+            }
+        }
         let map = move |p: Point| placement.to_machine(p);
         let cfg = self.machine(bed);
         let start = self.head_position(bed).unwrap_or(Point::ORIGIN);
@@ -1421,7 +1453,7 @@ impl Laser {
             == rfd::MessageDialogResult::Ok;
         if confirmed {
             *self.live_job.borrow_mut() = Some(placement);
-            self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds });
+            self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds, options: Box::new(self.gcode_options()) });
             self.job_estimate.set(Some(stats.seconds));
         }
         Ok(confirmed)
@@ -2849,6 +2881,17 @@ mod rotary_tests {
         let now = chrono::Local.with_ymd_and_hms(2026, 12, 23, 7, 55, 0).single().expect("local time");
         assert_eq!(completion_time(now, 5.0 * 60.0), "08:00");
         assert_eq!(completion_time(now, 0.0), "07:55");
+    }
+
+    #[test]
+    fn gcode_options_follow_rotary_enabled_changes() {
+        let mut laser = Laser::new(None, Some(LaserSettings::default()), crate::device::Device::spawn(egui::Context::default()));
+        laser.settings.controller = ControllerKind::Grbl;
+        laser.settings.rotary.enabled = true;
+        laser.settings.rotary.axis = RotaryAxis::A;
+        assert_eq!(laser.gcode_options().rotary_axis, RotaryAxis::A);
+        laser.settings.rotary.enabled = false;
+        assert_eq!(laser.gcode_options().rotary_axis, RotaryAxis::Y);
     }
 
     #[test]

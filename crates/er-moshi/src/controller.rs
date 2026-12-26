@@ -281,9 +281,13 @@ impl Controller {
 
     pub fn frame(&mut self, min: (f64, f64), max: (f64, f64)) -> Result<(), String> {
         let corners = [(min.0, min.1), (max.0, min.1), (max.0, max.1), (min.0, max.1), (min.0, min.1)];
+        let origin = self.at;
         let mut b = Builder::new();
         b.vector_speed(self.settings.travel_speed.clamp(1.0, MAX_SPEED_MM_S), self.settings.travel_speed.clamp(1.0, MAX_SPEED_MM_S));
-        let mapped: Vec<(i32, i32)> = corners.iter().map(|&p| self.to_mils(p)).collect();
+        let mut mapped: Vec<(i32, i32)> = corners.iter().map(|&p| self.to_mils(p)).collect();
+        if let Some(origin) = origin {
+            mapped.push(self.to_mils(origin));
+        }
         let (ox, oy) = mapped.iter().fold((i32::MAX, i32::MAX), |(mx, my), &(x, y)| (mx.min(x), my.min(y)));
         b.set_offset(0, ox.max(0), oy.max(0));
         for &(x, y) in &mapped {
@@ -295,7 +299,7 @@ impl Controller {
         let mut done = 0;
         let mut noop = |_: usize, _: usize| {};
         self.send_program(&p, &mut noop, &mut done, p.bytes.len(), &cancel)?;
-        self.at = Some(min);
+        self.at = Some(origin.unwrap_or(min));
         Ok(())
     }
 

@@ -102,6 +102,9 @@ pub enum DeviceCmd {
         layers: Vec<MachineLayer>,
         /// Rough duration in seconds, used to detect a Ruida job ending when it never reports back.
         estimate: f64,
+        /// Current G-code options from the app. They can change while connected (rotary on/off,
+        /// rotary axis, Z axis), so the job uses these rather than the options from connect time.
+        options: Box<GcodeOptions>,
     },
     Pause,
     Resume,
@@ -753,7 +756,7 @@ fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: 
     r.map(|()| None).map_err(|e| e.to_string())
 }
 
-fn gcode_command(g: &mut Grbl, options: &GcodeOptions, cmd: DeviceCmd) -> Result<Option<DeviceEvent>, String> {
+fn gcode_command(g: &mut Grbl, options: &mut GcodeOptions, cmd: DeviceCmd) -> Result<Option<DeviceEvent>, String> {
     if g.is_streaming() && !matches!(cmd, DeviceCmd::Pause | DeviceCmd::Resume | DeviceCmd::Stop) {
         return Err("A job is running; pause or stop it first".into());
     }
@@ -792,11 +795,23 @@ fn gcode_command(g: &mut Grbl, options: &GcodeOptions, cmd: DeviceCmd) -> Result
             let settings = g.read_settings().0.ok();
             return Ok(Some(DeviceEvent::SettingsWritten { written, error, settings }));
         }
-        DeviceCmd::Frame(min, max, feed) => [min, (max.0, min.1), max, (min.0, max.1), min].into_iter().try_for_each(|(x, y)| g.jog_to(x, y, feed * 60.0)),
+        DeviceCmd::Frame(min, max, feed) => {
+            // Remember where the head was before framing and return there afterwards.
+            let _ = g.query_status(Duration::from_secs(2));
+            let origin = g.work_position();
+            let mut result = [min, (max.0, min.1), max, (min.0, max.1), min].into_iter().try_for_each(|(x, y)| g.jog_to(x, y, feed * 60.0));
+            if result.is_ok()
+                && let Some((x, y)) = origin
+            {
+                result = g.jog_to(x, y, feed * 60.0);
+            }
+            result
+        }
         DeviceCmd::Pause => g.pause(),
         DeviceCmd::Resume => g.resume(),
         DeviceCmd::Stop => g.stop(),
-        DeviceCmd::Run { layers, .. } => {
+        DeviceCmd::Run { layers, options: run_options, .. } => {
+            *options = *run_options;
             g.start_stream(er_grbl::generate(&to_gcode_layers(layers), options));
             return Ok(Some(DeviceEvent::JobStarted));
         }
@@ -831,8 +846,13 @@ fn galvo_command(g: &mut Galvo, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &
             let ring = [min, (max.0, min.1), max, (min.0, max.1), min];
             let perimeter = 2.0 * ((max.0 - min.0) + (max.1 - min.1));
             let loops = (GALVO_FRAME_SECONDS * c.settings.light_speed / perimeter.max(1.0)).clamp(1.0, 2000.0) as usize;
+            let origin = g.at;
             g.job = false;
-            c.light_cancellable(&ring, loops, abort)
+            let result = c.light_cancellable(&ring, loops, abort);
+            if result.is_ok() {
+                let _ = c.goto(origin);
+            }
+            result
         }
         DeviceCmd::Pause => c.pause(),
         DeviceCmd::Resume => c.resume(),
