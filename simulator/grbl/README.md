@@ -104,7 +104,8 @@ the process.
 
 `--settings FILE` loads a report like [`grbl_settings.txt`](grbl_settings.txt) in this folder: the
 same text EtchRay shows in the Console for `$$`, header lines included. The values are used for the
-`$$` reply, the work area (`$130`/`$131`) and the simulated rapid feed (`$110`/`$111`). Anything the
+`$$` reply, the work area (`$130`/`$131`) and the per-axis speed limits (`$110`/`$111`/`$112`),
+which cap G0, G1 and jog feeds live, including when settings are changed over the link. Anything the
 file does not contain keeps the built-in GRBL 1.1 default. Without `--settings`, `--bed` and the
 defaults are used; the file wins over `--bed` for the work area.
 
