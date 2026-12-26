@@ -89,21 +89,23 @@ impl EtchRayApp {
                     let (mut wc, mut hc, mut pc_w, mut pc_h) = (false, false, false, false);
                     egui::Grid::new("size").num_columns(3).spacing([4.0, ROW_GAP]).show(ui, |ui| {
                         ui.label("Width");
-                        wc = u.spin(ui, &mut w, 0.01..=10000.0, FIELD);
+                        // Allow below 0.01 mm: a trimmed or exactly straight line can be thinner
+                        // than that, and clamping the field on selection would resize the shape.
+                        wc = u.spin(ui, &mut w, 0.0..=10000.0, FIELD);
                         pc_w = crate::units::spin(ui, &mut pw, 1.0..=10000.0, 1.0, 0.5, 1, " %", 58.0);
                         ui.end_row();
                         ui.label("Height");
-                        hc = u.spin(ui, &mut h, 0.01..=10000.0, FIELD);
+                        hc = u.spin(ui, &mut h, 0.0..=10000.0, FIELD);
                         pc_h = crate::units::spin(ui, &mut ph, 1.0..=10000.0, 1.0, 0.5, 1, " %", 58.0);
                         ui.end_row();
                     });
                     let (mut sx, mut sy) = (1.0, 1.0);
                     if wc && b.width() > 1e-9 {
-                        sx = w / b.width();
+                        sx = w.max(0.001) / b.width();
                         sy = if self.lock_aspect { sx } else { 1.0 };
                     }
                     if hc && b.height() > 1e-9 {
-                        sy = h / b.height();
+                        sy = h.max(0.001) / b.height();
                         sx = if self.lock_aspect { sy } else { 1.0 };
                     }
                     if pc_w {
