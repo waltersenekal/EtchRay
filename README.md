@@ -87,8 +87,14 @@ marker shows the actual position on the design and follows the selected rotary a
 ### Update checks and Help menu
 
 EtchRay checks GitHub for a newer release on startup; switch it off under **Settings → Updates →
-Check for updates on startup**. **Help → Check for updates** shows the result and links to the release,
-**Help → Help guide** opens the online manual, and **Help → About** sits at the end of the menu.
+Check for updates on startup**. When a newer release exists, the popup shows how this copy was installed
+and offers **Download and install** using the same method: a Linux AppImage is saved beside the old
+one with the new versioned filename and asks whether to retarget links and remove the old file, a
+portable executable is replaced in place, a Debian package is installed with apt after asking for administrator permission,
+and a Windows installer install runs silently when EtchRay closes and restarts (an all-users install asks for administrator permission); a portable Windows zip closes EtchRay, replaces its files and restarts. Downloads are verified against the
+release's `SHA256SUMS.txt` first. Builds from source are never overwritten and link to the release page
+instead. **Help → Check for updates** runs the same check on demand, **Help → Help guide** opens the
+online manual, and **Help → About** sits at the end of the menu.
 
 <p align="center">
   <img src="assets/screenshots/settings-origin-fonts.png" alt="EtchRay Settings showing machine origin, embedded fonts and Check for updates on startup" width="60%">
@@ -335,13 +341,13 @@ You can also drag files onto the window to import them.
 - **[Online user manual](https://etchray.com/manual.html)** — browsable guide with every chapter and feature, including network discovery, rotary, origin, updates and the farm.
 - **[User manual (PDF)](docs/manual/EtchRay-User-Manual.pdf)** — the same illustrated guide for offline reading, included with the packaged builds.
 - **[Changelog](CHANGELOG.md)** — what changed in each version.
-- **Check for updates** — in the Help menu, or automatically on startup (can be turned off in Settings → Updates).
+- **Check for updates** — in the Help menu, or automatically on startup (can be turned off in Settings → Updates); offers to install the update the same way EtchRay was installed.
 - **[Contributing](CONTRIBUTING.md)** — branch workflow, coding expectations and how to send changes.
 - **[Issues](https://github.com/waltersenekal/EtchRay/issues)** — bug reports and feature requests.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Windows releases include an installer (`EtchRay-<version>-windows-x86_64-setup.exe`) and a portable zip. Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 **macOS downloads are temporarily paused.** GitHub-hosted macOS runners are capacity-constrained and release jobs kept timing out waiting for one, so prebuilt macOS app/DMG downloads are not attached to releases for now. macOS users can build locally from source with the Xcode command-line tools and `sh scripts/macos-app.sh` (see below); prebuilt macOS downloads will return when GitHub has enough macOS capacity.
 
@@ -386,7 +392,16 @@ sh scripts/windows-zip.sh
 
 On Linux or macOS it cross-compiles with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which needs clang and downloads the Microsoft C runtime and Windows SDK on the first run; on Windows it uses a normal `cargo build`. The zip ends up in `dist/EtchRay-<version>-windows-x86_64.zip`, with `etchray.exe`, the README, licence and build information.
 
-The zip is unsigned, so Windows SmartScreen may warn on first run.
+To wrap that zip in the Windows installer wizard (Install for me only or Install for all users under Program Files, Start menu/desktop shortcuts, optional `.etchray` association and uninstaller), install [Inno Setup](https://jrsoftware.org/isinfo.php) 6 or newer, then run:
+
+```bash
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+python3 scripts/windows-installer.py --version "$VERSION" --zip "dist/EtchRay-$VERSION-windows-x86_64.zip"
+```
+
+It writes `dist/EtchRay-<version>-windows-x86_64-setup.exe`. The release workflow builds both the installer and the portable zip.
+
+The Windows installer and zip are unsigned, so Windows SmartScreen may warn on first run.
 
 **Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb` or AppImage:
 
@@ -396,7 +411,7 @@ sh scripts/linux-deb.sh
 sh scripts/linux-appimage.sh
 ```
 
-The `.deb` installs `etchray` with its desktop entry, icons and documentation; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
+The `.deb` installs `etchray` with its application-menu entry, icons, documentation and a desktop shortcut for the installing user; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
 
 EtchRay has no telemetry and does not contact an EtchRay server. It uses the network only for a laser controller you configure (for example Ruida over Ethernet or a network G-code bridge), to check GitHub for a newer release when update checks are enabled, and for the optional remote-monitoring page on the local network. See [PRIVACY.md](PRIVACY.md) for the details.
 

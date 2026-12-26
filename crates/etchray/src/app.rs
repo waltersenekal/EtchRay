@@ -179,9 +179,30 @@ impl Default for ViewPrefs {
 #[derive(Clone)]
 enum UpdateDialog {
     Available(crate::update::LatestRelease),
+    Installing { release: crate::update::LatestRelease, stage: String },
+    Installed { version: String, staged: bool },
+    AppImageReady {
+        version: String,
+        old_path: PathBuf,
+        new_path: PathBuf,
+        links: Vec<crate::update::AppImageLink>,
+        remove_old: bool,
+        update_links: bool,
+        error: Option<String>,
+    },
+    InstallFailed { version: String, page: String, error: String },
     UpToDate,
     Ahead { latest: String },
     Failed(String),
+}
+
+/// An update already installed or staged and waiting for EtchRay to restart.
+#[derive(Clone)]
+struct PendingUpdate {
+    version: String,
+    /// Where to launch the new version from on restart. `None` means the Windows update helper,
+    /// which is already waiting for this process to exit, will start it.
+    restart: Option<PathBuf>,
 }
 
 /// The one tool window open at a time (the preview has its own slot).
@@ -305,6 +326,14 @@ pub struct EtchRayApp {
     manual_update_rx: Option<std::sync::mpsc::Receiver<Result<crate::update::UpdateCheck, String>>>,
     /// The result popup from a startup or manual update check.
     update_dialog: Option<UpdateDialog>,
+    /// Background download and installation of an update.
+    install_rx: Option<std::sync::mpsc::Receiver<crate::update::InstallEvent>>,
+    /// How this copy was installed, worked out the first time an update is offered.
+    install_method: Option<crate::update::InstallMethod>,
+    /// An update already installed or staged, waiting for a restart.
+    pending_update: Option<PendingUpdate>,
+    /// Set when the user chose "Restart now" in the update dialog.
+    restart_after_update: bool,
     /// Production queue (Laser menu).
     pub(crate) queue: crate::queue::ProductionQueue,
     /// PixScan window (Tools menu).
@@ -542,6 +571,10 @@ impl EtchRayApp {
             },
             manual_update_rx: None,
             update_dialog: None,
+            install_rx: None,
+            install_method: None,
+            pending_update: None,
+            restart_after_update: false,
             queue: Default::default(),
             pixscan: Default::default(),
             uploads: Vec::new(),
@@ -1195,6 +1228,41 @@ impl EtchRayApp {
         self.selection = ids;
         self.status = format!("Dimension {label} (on tool layer Tool1, never cut)");
     }
+    /// Closes EtchRay so a staged update helper can finish installing it; false if the user
+    /// cancelled the unsaved-changes prompt.
+    fn close_for_update_restart(&mut self, ctx: &egui::Context) -> bool {
+        if !self.confirm_close() {
+            return false;
+        }
+        self.restart_after_update = true;
+        self.closing = true;
+        self.autosaver.clear();
+        self.update_dialog = None;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        true
+    }
+
+    /// Asks about unsaved work before closing or restarting; true when it is safe to go.
+    fn confirm_close(&mut self) -> bool {
+        if !self.is_dirty() {
+            return true;
+        }
+        let name = self.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
+        let answer = rfd::MessageDialog::new()
+            .set_title("EtchRay")
+            .set_description(format!("Save changes to {name} before closing?"))
+            .set_buttons(rfd::MessageButtons::YesNoCancel)
+            .show();
+        match answer {
+            rfd::MessageDialogResult::Yes => {
+                self.save(false);
+                !self.is_dirty()
+            }
+            rfd::MessageDialogResult::No => true,
+            _ => false,
+        }
+    }
+
     /// Offers to restore a backup left by a crash (once, at startup), backs up unsaved changes
     /// every minute, and asks about unsaved changes when the window is closed.
     fn crash_safety(&mut self, ctx: &egui::Context) {
@@ -1234,21 +1302,7 @@ impl EtchRayApp {
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
             if self.is_dirty() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                let name = self.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
-                let answer = rfd::MessageDialog::new()
-                    .set_title("EtchRay")
-                    .set_description(format!("Save changes to {name} before closing?"))
-                    .set_buttons(rfd::MessageButtons::YesNoCancel)
-                    .show();
-                let close = match answer {
-                    rfd::MessageDialogResult::Yes => {
-                        self.save(false);
-                        !self.is_dirty()
-                    }
-                    rfd::MessageDialogResult::No => true,
-                    _ => false,
-                };
-                if close {
+                if self.confirm_close() {
                     self.closing = true;
                     self.autosaver.clear();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -2118,7 +2172,11 @@ impl EtchRayApp {
 
     /// Starts a manual update check from the About window.
     fn check_for_updates(&mut self, ctx: &egui::Context) {
-        if self.manual_update_rx.is_some() {
+        if let Some(pending) = &self.pending_update {
+            self.update_dialog = Some(UpdateDialog::Installed { version: pending.version.clone(), staged: pending.restart.is_none() });
+            return;
+        }
+        if self.manual_update_rx.is_some() || self.install_rx.is_some() {
             return;
         }
         self.update_dialog = None;
@@ -2185,15 +2243,59 @@ impl EtchRayApp {
         self.show_about = open;
     }
 
-    /// Shows the result of the startup or manual update check in a popup. When a newer release
-    /// exists, the button opens its GitHub release page.
+    fn fail_install(&mut self, version: String, page: String, error: String) {
+        self.status = format!("Couldn't install the update: {error}");
+        self.update_dialog = Some(UpdateDialog::InstallFailed { version, page, error });
+    }
+
+    /// Starts downloading and installing `release` in the background.
+    fn start_install(&mut self, ctx: &egui::Context, release: crate::update::LatestRelease, method: crate::update::InstallMethod) {
+        if self.install_rx.is_some() {
+            return;
+        }
+        self.update_dialog = Some(UpdateDialog::Installing { release: release.clone(), stage: "Fetching checksums…".into() });
+        self.status = format!("Downloading EtchRay {}…", release.version);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
+        let progress_tx = tx.clone();
+        let progress_repaint = ctx.clone();
+        let thread_release = release.clone();
+        let spawned = std::thread::Builder::new().name("update-install".into()).spawn(move || {
+            let progress = |stage: &str| {
+                let _ = progress_tx.send(crate::update::InstallEvent::Progress(stage.to_string()));
+                progress_repaint.request_repaint();
+            };
+            let result = crate::update::install(&thread_release, &method, &progress);
+            let _ = tx.send(crate::update::InstallEvent::Finished(result));
+            repaint.request_repaint();
+        });
+        match spawned {
+            Ok(_) => self.install_rx = Some(rx),
+            Err(e) => self.fail_install(release.version, release.page, format!("Couldn't start the update download: {e}")),
+        }
+    }
+
+    /// Shows the result of the startup or manual update check in a popup. A newer release can be
+    /// installed the same way this copy was installed, or opened on its GitHub release page.
     fn update_window(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.update_dialog.clone() else { return };
         let mut open = true;
         let mut go = false;
         let mut dismiss = false;
+        let mut restart = false;
+        let mut request_install: Option<(crate::update::LatestRelease, crate::update::InstallMethod)> = None;
         match &dialog {
             UpdateDialog::Available(latest) => {
+                let method = self.install_method.get_or_insert_with(crate::update::detect_install_method).clone();
+                let asset_present = method.asset_name(&latest.version).is_some_and(|name| latest.assets.iter().any(|asset| asset.name == name));
+                let can_install = method.auto_update_supported() && asset_present;
+                let reason = if !method.auto_update_supported() {
+                    method.unsupported_reason()
+                } else if !asset_present {
+                    format!("Release {} doesn't include a package for this installation.", latest.version)
+                } else {
+                    String::new()
+                };
                 crate::dialogs::centered(ctx, "Update available")
                     .open(&mut open)
                     .resizable(false)
@@ -2201,12 +2303,192 @@ impl EtchRayApp {
                     .show(ctx, |ui| {
                         ui.heading("A newer version of EtchRay is available");
                         ui.label(format!("You are running {}. The latest release is {}.", crate::build_info::VERSION, latest.version));
+                        ui.add_space(4.0);
+                        ui.label(format!("Installed as: {}", method.label()));
+                        ui.add_space(4.0);
+                        if can_install {
+                            let tip = match &method {
+                                crate::update::InstallMethod::LinuxDeb { .. } => {
+                                    "Download the new Debian package and install it with apt. Your administrator password may be requested."
+                                }
+                                crate::update::InstallMethod::LinuxAppImage { .. } => {
+                                    "Download the new versioned AppImage into the same folder, then choose whether to update links and remove the old file."
+                                }
+                                crate::update::InstallMethod::LinuxPortable { .. } => "Download the new portable archive and replace this executable.",
+                                crate::update::InstallMethod::WindowsPortable { .. } => {
+                                    "Download the new Windows zip, verify it, close EtchRay, replace its files and restart."
+                                }
+                                crate::update::InstallMethod::WindowsInstaller { .. } => {
+                                    "Download the new Windows setup program, verify it, close EtchRay and run the installer silently."
+                                }
+                                _ => "",
+                            };
+                            if ui.button(egui::RichText::new("Download and install").strong()).on_hover_text(tip).clicked() {
+                                request_install = Some((latest.clone(), method.clone()));
+                            }
+                        } else {
+                            ui.label(reason);
+                        }
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             if ui.button("Cancel").clicked() {
                                 dismiss = true;
                             }
-                            if ui.button(egui::RichText::new("Go to update").strong()).clicked() {
+                            if can_install {
+                                if ui.button("Release page").clicked() {
+                                    go = true;
+                                }
+                            } else if ui.button(egui::RichText::new("Go to update").strong()).clicked() {
+                                go = true;
+                            }
+                        });
+                    });
+            }
+            UpdateDialog::Installing { release, stage } => {
+                crate::dialogs::centered(ctx, "Installing update")
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading(format!("Updating EtchRay to {}", release.version));
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(stage);
+                        });
+                        ui.add_space(4.0);
+                        ui.weak("The download is checked against the release's SHA-256 checksums before it is installed.");
+                    });
+            }
+            UpdateDialog::Installed { version, staged } => {
+                crate::dialogs::centered(ctx, "Update ready")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        if *staged {
+                            ui.heading(format!("EtchRay {version} is ready to install"));
+                            ui.label("EtchRay will close, replace the old files with the new version and restart.");
+                        } else {
+                            ui.heading(format!("EtchRay {version} has been installed"));
+                            ui.label("Restart EtchRay to start using the new version.");
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Later").clicked() {
+                                dismiss = true;
+                            }
+                            if ui.button(egui::RichText::new("Restart now").strong()).clicked() {
+                                restart = true;
+                            }
+                        });
+                    });
+            }
+            UpdateDialog::AppImageReady { version, old_path, new_path, links, remove_old, update_links, error } => {
+                let mut remove_old_choice = *remove_old;
+                let mut update_links_choice = *update_links;
+                let mut apply = false;
+                let mut later = false;
+                let old_name = old_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                let new_name = new_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::dialogs::centered(ctx, "Update downloaded")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading(format!("EtchRay {version} is ready"));
+                        ui.label(format!("The new AppImage was saved as {new_name} in the same folder."));
+                        ui.weak(new_path.display().to_string());
+                        ui.add_space(6.0);
+                        if old_path != new_path {
+                            if !links.is_empty() {
+                                ui.checkbox(&mut update_links_choice, format!("Update {} link(s) to the new filename", links.len()));
+                                for link in links.iter().take(5) {
+                                    ui.weak(format!("  {}", link.path.display()));
+                                }
+                                if links.len() > 5 {
+                                    ui.weak(format!("  …and {} more", links.len() - 5));
+                                }
+                            }
+                            ui.checkbox(&mut remove_old_choice, format!("Remove old AppImage ({old_name})"));
+                            if remove_old_choice && !links.is_empty() && !update_links_choice {
+                                ui.colored_label(ui.visuals().warn_fg_color, "Links will stop working if the old AppImage is removed.");
+                            }
+                        }
+                        if let Some(error) = error {
+                            ui.add_space(4.0);
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Later").clicked() {
+                                later = true;
+                            }
+                            if ui.button(egui::RichText::new("Apply and restart").strong()).clicked() {
+                                apply = true;
+                            }
+                        });
+                    });
+                if apply {
+                    match crate::update::apply_appimage_changes(old_path, new_path, links, update_links_choice, remove_old_choice) {
+                        Ok(()) => {
+                            self.status = format!("EtchRay {version} installed at {}.", new_path.display());
+                            self.pending_update = Some(PendingUpdate { version: version.clone(), restart: Some(new_path.clone()) });
+                            self.update_dialog = Some(UpdateDialog::Installed { version: version.clone(), staged: false });
+                            self.close_for_update_restart(ctx);
+                        }
+                        Err(e) => {
+                            self.update_dialog = Some(UpdateDialog::AppImageReady {
+                                version: version.clone(),
+                                old_path: old_path.clone(),
+                                new_path: new_path.clone(),
+                                links: links.clone(),
+                                remove_old: remove_old_choice,
+                                update_links: update_links_choice,
+                                error: Some(e),
+                            });
+                        }
+                    }
+                    return;
+                }
+                if later {
+                    self.status = format!("EtchRay {version} downloaded to {}.", new_path.display());
+                    self.pending_update = Some(PendingUpdate { version: version.clone(), restart: Some(new_path.clone()) });
+                    self.update_dialog = None;
+                    return;
+                }
+                if remove_old_choice != *remove_old || update_links_choice != *update_links {
+                    self.update_dialog = Some(UpdateDialog::AppImageReady {
+                        version: version.clone(),
+                        old_path: old_path.clone(),
+                        new_path: new_path.clone(),
+                        links: links.clone(),
+                        remove_old: remove_old_choice,
+                        update_links: update_links_choice,
+                        error: error.clone(),
+                    });
+                }
+            }
+            UpdateDialog::InstallFailed { version, error, .. } => {
+                crate::dialogs::centered(ctx, "Update failed")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading("Couldn't install the update");
+                        ui.label(format!("EtchRay {} is still installed.", crate::build_info::VERSION));
+                        if !version.is_empty() {
+                            ui.label(format!("The update to {} wasn't installed.", version));
+                        }
+                        if !error.is_empty() {
+                            ui.add_space(4.0);
+                            ui.weak(error);
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Close").clicked() {
+                                dismiss = true;
+                            }
+                            if ui.button(egui::RichText::new("Release page").strong()).clicked() {
                                 go = true;
                             }
                         });
@@ -2263,10 +2545,20 @@ impl EtchRayApp {
                     });
             }
         }
-        if go
-            && let UpdateDialog::Available(latest) = &dialog
-        {
-            crate::external::open_url(&latest.page);
+        if let Some((release, method)) = request_install {
+            self.start_install(ctx, release, method);
+            return;
+        }
+        if restart {
+            self.close_for_update_restart(ctx);
+            return;
+        }
+        if go {
+            match &dialog {
+                UpdateDialog::Available(latest) => crate::external::open_url(&latest.page),
+                UpdateDialog::InstallFailed { page, .. } => crate::external::open_url(page),
+                _ => {}
+            }
         }
         if go || dismiss || !open {
             self.update_dialog = None;
@@ -2315,7 +2607,7 @@ impl EtchRayApp {
                 ui.end_row();
                 ui.label("Updates");
                 ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
-                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice opens with a link to its release page.");
+                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
                 ui.end_row();
                 ui.label("Colour scheme");
                 egui::ComboBox::from_id_salt("color-scheme")
@@ -3349,22 +3641,26 @@ impl eframe::App for EtchRayApp {
             match rx.try_recv() {
                 Ok(result) => {
                     self.manual_update_rx = None;
-                    match result {
-                        Ok(crate::update::UpdateCheck::Newer(latest)) => {
-                            self.status = format!("Update available: EtchRay {}.", latest.version);
-                            self.update_dialog = Some(UpdateDialog::Available(latest));
-                        }
-                        Ok(crate::update::UpdateCheck::UpToDate { .. }) => {
-                            self.status = format!("EtchRay {} is up to date.", crate::build_info::VERSION);
-                            self.update_dialog = Some(UpdateDialog::UpToDate);
-                        }
-                        Ok(crate::update::UpdateCheck::Ahead { latest }) => {
-                            self.status = format!("EtchRay {} is newer than the latest release ({}).", crate::build_info::VERSION, latest);
-                            self.update_dialog = Some(UpdateDialog::Ahead { latest });
-                        }
-                        Err(e) => {
-                            self.status = format!("Couldn't check for updates: {e}");
-                            self.update_dialog = Some(UpdateDialog::Failed(e));
+                    if self.pending_update.is_some() {
+                        // The user chose Later; don't offer the same update again.
+                    } else {
+                        match result {
+                            Ok(crate::update::UpdateCheck::Newer(latest)) => {
+                                self.status = format!("Update available: EtchRay {}.", latest.version);
+                                self.update_dialog = Some(UpdateDialog::Available(latest));
+                            }
+                            Ok(crate::update::UpdateCheck::UpToDate { .. }) => {
+                                self.status = format!("EtchRay {} is up to date.", crate::build_info::VERSION);
+                                self.update_dialog = Some(UpdateDialog::UpToDate);
+                            }
+                            Ok(crate::update::UpdateCheck::Ahead { latest }) => {
+                                self.status = format!("EtchRay {} is newer than the latest release ({}).", crate::build_info::VERSION, latest);
+                                self.update_dialog = Some(UpdateDialog::Ahead { latest });
+                            }
+                            Err(e) => {
+                                self.status = format!("Couldn't check for updates: {e}");
+                                self.update_dialog = Some(UpdateDialog::Failed(e));
+                            }
                         }
                     }
                 }
@@ -3376,6 +3672,63 @@ impl eframe::App for EtchRayApp {
                     self.update_dialog = Some(UpdateDialog::Failed(message));
                 }
             }
+        }
+        let install_event = self.install_rx.as_ref().map(|rx| rx.try_recv());
+        match install_event {
+            Some(Ok(crate::update::InstallEvent::Progress(stage))) => {
+                if let Some(UpdateDialog::Installing { stage: current, .. }) = &mut self.update_dialog {
+                    *current = stage;
+                }
+            }
+            Some(Ok(crate::update::InstallEvent::Finished(result))) => {
+                self.install_rx = None;
+                match result {
+                    Ok(crate::update::InstallOutcome::Installed { version, restart }) => {
+                        self.status = format!("EtchRay {version} installed. Restart EtchRay to use it.");
+                        self.pending_update = Some(PendingUpdate { version: version.clone(), restart: Some(restart) });
+                        self.update_dialog = Some(UpdateDialog::Installed { version, staged: false });
+                    }
+                    Ok(crate::update::InstallOutcome::AppImage { version, old_path, new_path, links }) => {
+                        self.status = format!("EtchRay {version} downloaded to {}.", new_path.display());
+                        let update_links = !links.is_empty();
+                        self.update_dialog = Some(UpdateDialog::AppImageReady {
+                            version,
+                            old_path,
+                            new_path,
+                            links,
+                            remove_old: true,
+                            update_links,
+                            error: None,
+                        });
+                    }
+                    Ok(crate::update::InstallOutcome::Staged { version }) => {
+                        self.status = format!("EtchRay {version} is ready to install. Closing EtchRay to finish.");
+                        self.pending_update = Some(PendingUpdate { version: version.clone(), restart: None });
+                        self.update_dialog = Some(UpdateDialog::Installed { version: version.clone(), staged: true });
+                        // The Windows helper is already waiting for this process to exit. Close now
+                        // (asking about unsaved work first) so it replaces the old files and restarts.
+                        if !self.close_for_update_restart(&ctx) {
+                            self.status = format!("EtchRay {version} is ready to install. Restart EtchRay to finish.");
+                        }
+                    }
+                    Err(error) => {
+                        let (version, page) = match &self.update_dialog {
+                            Some(UpdateDialog::Installing { release, .. }) => (release.version.clone(), release.page.clone()),
+                            _ => (String::new(), crate::update::RELEASES_URL.to_string()),
+                        };
+                        self.fail_install(version, page, error);
+                    }
+                }
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.install_rx = None;
+                let (version, page) = match &self.update_dialog {
+                    Some(UpdateDialog::Installing { release, .. }) => (release.version.clone(), release.page.clone()),
+                    _ => (String::new(), crate::update::RELEASES_URL.to_string()),
+                };
+                self.fail_install(version, page, "The update download stopped unexpectedly.".into());
+            }
+            _ => {}
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
             self.show_settings = true;
@@ -3546,6 +3899,18 @@ impl eframe::App for EtchRayApp {
             }
         }
         self.frame_watch.frame(&ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.restart_after_update
+            && let Some(path) = self.pending_update.as_ref().and_then(|update| update.restart.as_ref())
+        {
+            let _ = std::process::Command::new(path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

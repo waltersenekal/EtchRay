@@ -58,6 +58,8 @@ development-assistance credit added in 0.3.5.
   rasterises the `.ico`, window icon and Linux theme PNGs at build time.
 - `assets/icons/icon-{16,20,24,32,40,48,64,128,256,512,1024}.png` are pre-rendered theme sizes;
   `assets/icon.png` and `assets/icon-sizes.png` are derived branding images.
+- `assets/windows/installer-welcome.bmp` and `installer-small.bmp` are the Inno Setup wizard
+  sidebar and header images derived from the EtchRay brand icon and colours.
 - `scripts/make-placeholders.sh` is the legacy placeholder generator; never use it for release
   screenshots.
 

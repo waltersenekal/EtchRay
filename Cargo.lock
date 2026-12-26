@@ -2005,9 +2005,11 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2",
  "tiny_http",
  "ureq",
  "winresource",
+ "zip",
 ]
 
 [[package]]

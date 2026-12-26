@@ -68,6 +68,11 @@ jobs:
         shell: pwsh
         run: choco install nasm --yes --no-progress
 
+      - name: Install Inno Setup (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -129,6 +134,7 @@ jobs:
         run: |
           if [ "${{ matrix.platform }}" = "windows" ]; then
             python scripts/package.py --platform windows --version "$VERSION" --binary target/release/etchray.exe
+            python scripts/windows-installer.py --version "$VERSION" --zip "dist/EtchRay-$VERSION-windows-x86_64.zip"
           else
             python scripts/package.py --platform linux --version "$VERSION" --binary target/release/etchray
             sh scripts/linux-deb.sh target/release/etchray
