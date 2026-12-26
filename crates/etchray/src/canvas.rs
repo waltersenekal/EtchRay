@@ -38,7 +38,7 @@ impl View {
         let margin = 40.0;
         let zx = (size.x - 2.0 * margin) / area.width().max(1.0) as f32;
         let zy = (size.y - 2.0 * margin) / area.height().max(1.0) as f32;
-        self.zoom = zx.min(zy).clamp(0.05, 200.0);
+        self.zoom = zx.min(zy).clamp(MIN_ZOOM, MAX_ZOOM);
         let centre = egui::vec2(area.center().x as f32, area.center().y as f32) * self.zoom;
         self.offset = size / 2.0 - centre;
     }
@@ -528,6 +528,10 @@ const DISABLED_OPACITY: f32 = 0.3;
 const ROTATE_HANDLE_GAP: f32 = 24.0;
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 18.0;
+/// View zoom limits in pixels per millimetre. The upper limit is small enough to inspect sub-micron
+/// detail (0.0005 mm per pixel) without losing screen precision to f32 coordinates.
+const MIN_ZOOM: f32 = 0.05;
+const MAX_ZOOM: f32 = 2000.0;
 
 impl Canvas {
     pub fn request_fit(&mut self) {
@@ -684,7 +688,7 @@ impl Canvas {
         if let Some(f) = self.pending_zoom_factor.take() {
             let centre = rect.center();
             let anchor = self.view.to_doc(origin, centre);
-            self.view.zoom = (self.view.zoom * f).clamp(0.05, 200.0);
+            self.view.zoom = (self.view.zoom * f).clamp(MIN_ZOOM, MAX_ZOOM);
             self.view.offset += centre - self.view.to_screen(origin, anchor);
         }
         self.rebuild_snap_points(doc, selection);
@@ -698,7 +702,7 @@ impl Canvas {
             if scroll != 0.0 {
                 let factor = (scroll * 0.0015).exp();
                 let anchor = self.view.to_doc(origin, hover);
-                self.view.zoom = (self.view.zoom * factor).clamp(0.05, 200.0);
+                self.view.zoom = (self.view.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
                 let new_screen = self.view.to_screen(origin, anchor);
                 self.view.offset += hover - new_screen;
             }
