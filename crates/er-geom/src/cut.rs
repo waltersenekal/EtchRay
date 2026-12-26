@@ -194,6 +194,88 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
     Some(out)
 }
 
+/// Where the ray from `origin` along `dir` meets segment `a`→`b`, as the positive distance from
+/// `origin`, or `None` when parallel or behind the ray.
+fn ray_hit(origin: Point, dir: Vec2, a: Point, b: Point) -> Option<f64> {
+    let s = b - a;
+    let denom = dir.cross(s);
+    if denom.abs() < 1e-12 {
+        return None;
+    }
+    let q = a - origin;
+    let t = q.cross(s) / denom;
+    let u = q.cross(dir) / denom;
+    (t > 1e-6 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(t)
+}
+
+/// Extends the open end of `target` nearest `at` (within `tol`) along its last segment until it
+/// meets `cutters` (or another subpath of the same path). Returns the new outline, or `None` if
+/// nothing is under `at`, the end is closed, or there is no outline ahead of it.
+pub fn extend(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+    let subs = split_subpaths(target);
+    let (hit, poly, s_click) = subs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, sp)| {
+            let p = polys(sp).into_iter().next()?;
+            let (s, d) = p.project(at);
+            (d <= tol).then_some((i, p, s, d))
+        })
+        .min_by(|a, b| a.3.total_cmp(&b.3))
+        .map(|(i, p, s, _)| (i, p, s))?;
+    if poly.closed || poly.pts.len() < 2 {
+        return None;
+    }
+    let total = poly.total();
+    if total <= 1e-9 {
+        return None;
+    }
+    let extend_start = s_click <= total * 0.5;
+    let last = poly.pts.len() - 1;
+    let (origin, prev) = if extend_start { (poly.pts[0], poly.pts[1]) } else { (poly.pts[last], poly.pts[last - 1]) };
+    let d = origin - prev;
+    if d.hypot() <= 1e-9 {
+        return None;
+    }
+    let dir = d.normalize();
+    let mut best: Option<f64> = None;
+    let mut consider = |sp: &BezPath| {
+        for other in polys(sp) {
+            for w in other.pts.windows(2) {
+                if let Some(t) = ray_hit(origin, dir, w[0], w[1])
+                    && best.is_none_or(|b| t < b)
+                {
+                    best = Some(t);
+                }
+            }
+        }
+    };
+    for (i, sp) in subs.iter().enumerate() {
+        if i != hit {
+            consider(sp);
+        }
+    }
+    for c in cutters {
+        consider(c);
+    }
+    let tip = origin + dir * best?;
+    let mut pts = poly.pts.clone();
+    if extend_start {
+        pts[0] = tip;
+    } else {
+        *pts.last_mut().expect("checked above") = tip;
+    }
+    let mut out = BezPath::new();
+    for (i, sp) in subs.iter().enumerate() {
+        if i == hit {
+            out.extend(polyline_path(&pts, false));
+        } else {
+            out.extend(sp.iter());
+        }
+    }
+    Some(out)
+}
+
 /// Splits `path` along the line through `a` and `b`: closed regions it fully crosses become two
 /// shapes (one on each side); open lines it crosses are cut at the crossings. Returns the pieces, or
 /// `None` if the knife misses.
