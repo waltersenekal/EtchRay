@@ -1310,6 +1310,31 @@ mod tests {
     }
 
     #[test]
+    fn trim_cuts_where_a_line_ends_just_short_of_the_target() {
+        let mut doc = Document::default();
+        let target = line(&mut doc, &[Point::new(0.0, 10.0), Point::new(20.0, 10.0)], false);
+        // An outline endpoint 0.001 mm short of the line: no exact segment crossing, but touching.
+        let _cutter = line(&mut doc, &[Point::new(10.0, 0.0), Point::new(10.0, 9.999)], false);
+        let changed = trim_at(&mut doc, Point::new(15.0, 10.0), 1.0).expect("the line trims at the touch");
+        assert_eq!(changed, target);
+        let b = doc.shape(target).unwrap().bounds().unwrap();
+        assert!((b.x0 - 0.0).abs() < 1e-9);
+        assert!((b.x1 - 10.0).abs() < 1e-3, "the piece past the touching endpoint is removed");
+    }
+
+    #[test]
+    fn trim_cuts_where_another_line_touches_tangentially() {
+        let mut doc = Document::default();
+        let target = line(&mut doc, &[Point::new(0.0, -5.0), Point::new(0.0, 15.0)], false);
+        let _cutter = line(&mut doc, &[Point::new(0.001, 5.0), Point::new(2.0, 4.0)], false);
+        let changed = trim_at(&mut doc, Point::new(0.0, 0.0), 1.0).expect("the line trims at the tangent touch");
+        assert_eq!(changed, target);
+        let b = doc.shape(target).unwrap().bounds().unwrap();
+        assert!((b.y0 - 5.0).abs() < 1e-3, "the part above the touching endpoint is removed");
+        assert!((b.y1 - 15.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn close_shape_leaves_a_lone_line_open() {
         let mut doc = Document::default();
         let id = line(&mut doc, &[Point::new(0.0, 0.0), Point::new(20.0, 0.0)], false);
