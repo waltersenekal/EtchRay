@@ -367,6 +367,33 @@ pub fn reorder(doc: &mut Document, sel: &Selection, how: Order) {
     }
 }
 
+/// Whether `shape` is a compound path: a path holding more than one subpath. Clicking selects the
+/// whole shape; double-clicking picks one component by breaking it apart (see
+/// [`break_apart_component`]).
+pub fn is_compound_path(shape: &crate::Shape) -> bool {
+    matches!(shape.kind, ShapeKind::Path(_)) && split_subpaths(&shape.world_path()).len() > 1
+}
+
+/// Breaks one compound path apart and selects only the component nearest to `at` (document
+/// coordinates). Returns `None` if `id` is not a compound path.
+pub fn break_apart_component(doc: &mut Document, id: u64, at: Point) -> Option<Selection> {
+    let shape = doc.shape(id)?.clone();
+    if !is_compound_path(&shape) {
+        return None;
+    }
+    let parts = split_subpaths(&shape.world_path());
+    doc.remove_where(|sid| sid == id);
+    let mut best: Option<(f64, u64)> = None;
+    for part in parts {
+        let distance = er_geom::distance_to_outline(&part, at);
+        let new_id = doc.add_shape(ShapeKind::Path(part), Affine::IDENTITY, shape.layer);
+        if best.is_none_or(|(d, _)| distance < d) {
+            best = Some((distance, new_id));
+        }
+    }
+    best.map(|(_, new_id)| Selection::from([new_id]))
+}
+
 /// Splits each selected shape into one shape per subpath, or, for a shape that is a single
 /// outline (a rectangle, say), into its separate lines and curves. Returns the new selection.
 pub fn break_apart(doc: &mut Document, sel: &Selection) -> Selection {
@@ -1218,6 +1245,24 @@ mod tests {
         assert_eq!(loaded.shape(a).unwrap().group, Some(inner));
         assert_eq!(loaded.shape(b).unwrap().group, Some(inner));
         assert_eq!(loaded.shape(c).unwrap().group, None);
+    }
+
+    #[test]
+    fn break_apart_component_selects_the_clicked_subpath() {
+        let mut doc = Document::default();
+        let first = er_geom::polyline_path(&[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0)], true);
+        let second = er_geom::polyline_path(&[Point::new(50.0, 0.0), Point::new(60.0, 0.0), Point::new(60.0, 10.0), Point::new(50.0, 10.0)], true);
+        let mut path = first.clone();
+        path.extend(second.iter());
+        let id = doc.add_shape(ShapeKind::Path(path), Affine::IDENTITY, 0);
+        assert!(is_compound_path(doc.shape(id).unwrap()));
+
+        let picked = break_apart_component(&mut doc, id, Point::new(51.0, 5.0)).expect("compound path breaks apart");
+        assert_eq!(doc.shapes.len(), 2, "one shape per subpath");
+        assert_eq!(picked.len(), 1, "only the clicked component is selected");
+        let picked = doc.shape(*picked.iter().next().unwrap()).expect("selected component exists");
+        let b = picked.bounds().expect("has bounds");
+        assert!((b.x0 - 50.0).abs() < 1e-9 && (b.x1 - 60.0).abs() < 1e-9, "the right-hand outline was picked");
     }
 
     #[test]

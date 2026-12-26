@@ -3155,6 +3155,15 @@ impl EtchRayApp {
                         format!("{count} connected shapes selected - press {key} to group them, or Tools > Auto-Join to make them one outline")
                     };
                 }
+                CanvasAction::SelectComponent { id, at, add } => {
+                    self.checkpoint_named("Break Apart");
+                    if let Some(picked) = edit::break_apart_component(&mut self.doc, id, at) {
+                        let mut sel = if add { self.selection.clone() } else { BTreeSet::new() };
+                        sel.extend(picked);
+                        self.set_selection(sel);
+                        self.status = "Component selected - the other parts of the compound path are now separate shapes (Undo restores it)".into();
+                    }
+                }
                 CanvasAction::TextAt(p) => self.open_text_dialog(None, p),
                 CanvasAction::EditText(id) => self.open_text_dialog(Some(id), Point::ORIGIN),
                 CanvasAction::SetPath(id, path) => {

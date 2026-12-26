@@ -421,6 +421,8 @@ pub enum CanvasAction {
     /// A double-click on a shape: take the whole run of shapes joined end to end with it.
     /// `count` is how many shapes the run has, before groups widen the selection.
     SelectConnected { ids: BTreeSet<u64>, count: usize, add: bool },
+    /// A double-click on a compound path: break it apart and select the component at `at`.
+    SelectComponent { id: u64, at: Point, add: bool },
     /// Text tool clicked at this point.
     TextAt(Point),
     /// Double-clicked a text shape or barcode.
@@ -1385,6 +1387,10 @@ impl Canvas {
         {
             if matches!(doc.shape(id).map(|s| &s.kind), Some(ShapeKind::Text { .. } | ShapeKind::Barcode { .. })) {
                 actions.push(CanvasAction::EditText(id));
+                return;
+            }
+            if doc.shape(id).is_some_and(er_doc::edit::is_compound_path) {
+                actions.push(CanvasAction::SelectComponent { id, at: p, add: shift });
                 return;
             }
             let run = er_doc::outline::connected(doc, id, er_doc::outline::JOIN_TOL);
