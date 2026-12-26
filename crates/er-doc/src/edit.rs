@@ -1048,6 +1048,26 @@ pub fn trim_at(doc: &mut Document, p: Point, tolerance: f64) -> Option<u64> {
     Some(id)
 }
 
+/// The visible shape under `p` and the outline the Extend tool would make there.
+pub fn extend_preview(doc: &Document, p: Point, tolerance: f64) -> Option<(u64, er_geom::BezPath)> {
+    let id = outline_near(doc, p, tolerance)?;
+    let target = doc.shape(id)?.world_path();
+    let cutters: Vec<er_geom::BezPath> = doc.shapes.iter().filter(|s| s.id != id && doc.layers[s.layer].visible && cuttable(s)).map(|s| s.world_path()).collect();
+    let extended = er_geom::cut::extend(&target, &cutters, p, tolerance)?;
+    Some((id, extended))
+}
+
+/// Extend tool: grows the open end of the outline under `p` along its direction to meet another
+/// shape (or another part of the same shape) ahead of it. Returns the shape changed.
+pub fn extend_at(doc: &mut Document, p: Point, tolerance: f64) -> Option<u64> {
+    let (id, extended) = extend_preview(doc, p, tolerance)?;
+    if let Some(s) = doc.shape_mut(id) {
+        s.kind = ShapeKind::Path(extended);
+        s.transform = Affine::IDENTITY;
+    }
+    Some(id)
+}
+
 /// Knife tool: splits every visible, unlocked vector shape the line `a`→`b` cuts through. Pieces stay
 /// on the same layer and group. Returns the ids of all pieces.
 pub fn knife(doc: &mut Document, a: Point, b: Point) -> Vec<u64> {
@@ -1263,6 +1283,30 @@ mod tests {
         let picked = doc.shape(*picked.iter().next().unwrap()).expect("selected component exists");
         let b = picked.bounds().expect("has bounds");
         assert!((b.x0 - 50.0).abs() < 1e-9 && (b.x1 - 60.0).abs() < 1e-9, "the right-hand outline was picked");
+    }
+
+    #[test]
+    fn extend_grows_an_open_line_to_the_next_outline() {
+        let mut doc = Document::default();
+        let line_id = line(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], false);
+        let _wall = line(&mut doc, &[Point::new(20.0, -5.0), Point::new(20.0, 5.0)], false);
+        let changed = extend_at(&mut doc, Point::new(9.0, 0.0), 1.0).expect("the right end extends");
+        assert_eq!(changed, line_id);
+        let b = doc.shape(line_id).unwrap().bounds().unwrap();
+        assert!((b.x0 - 0.0).abs() < 1e-9, "the other end stays put");
+        assert!((b.x1 - 20.0).abs() < 1e-6, "the right end grows to the wall");
+    }
+
+    #[test]
+    fn extend_grows_the_start_end_along_its_direction() {
+        let mut doc = Document::default();
+        let line_id = line(&mut doc, &[Point::new(0.0, 10.0), Point::new(10.0, 10.0)], false);
+        let _wall = line(&mut doc, &[Point::new(-5.0, -5.0), Point::new(-5.0, 15.0)], false);
+        let changed = extend_at(&mut doc, Point::new(1.0, 10.0), 1.0).expect("the left end extends");
+        assert_eq!(changed, line_id);
+        let b = doc.shape(line_id).unwrap().bounds().unwrap();
+        assert!((b.x0 + 5.0).abs() < 1e-6, "the left end grows to the wall");
+        assert!((b.x1 - 10.0).abs() < 1e-9, "the right end stays put");
     }
 
     #[test]

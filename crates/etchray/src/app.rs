@@ -3216,6 +3216,17 @@ impl EtchRayApp {
                         None => self.status = "Nothing to trim there: click a piece of outline between lines that cross it".into(),
                     }
                 }
+                CanvasAction::Extend(p, tolerance) => {
+                    let mut changed = self.doc.clone();
+                    match edit::extend_at(&mut changed, p, tolerance) {
+                        Some(_) => {
+                            self.checkpoint_named("Extend");
+                            self.doc = changed;
+                            self.status = "Extended".into();
+                        }
+                        None => self.status = "Nothing to extend there: click near the end of an open line with another outline ahead of it".into(),
+                    }
+                }
                 CanvasAction::ShapeBuild { points, delete } => self.shape_build(&points, delete),
                 CanvasAction::Knife(a, b) => {
                     let mut changed = self.doc.clone();

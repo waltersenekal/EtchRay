@@ -60,6 +60,8 @@ pub enum Tool {
     Corner,
     /// Click a piece of outline to delete it back to where other lines cross it.
     Trim,
+    /// Click near an open line's end to grow it to the next outline ahead.
+    Extend,
     /// Drag a line to split the shapes it cuts through.
     Knife,
     /// Drag between two points to add a dimension (on a tool layer, never cut).
@@ -90,6 +92,7 @@ impl Tool {
             Tool::Measure => Icon::Measure,
             Tool::Corner => Icon::Corner,
             Tool::Trim => Icon::Trim,
+            Tool::Extend => Icon::Extend,
             Tool::Knife => Icon::Knife,
             Tool::Eraser => Icon::Eraser,
             Tool::Dimension => Icon::Dimension,
@@ -112,6 +115,7 @@ impl Tool {
             Tool::Measure => "Measure",
             Tool::Corner => "Round corner",
             Tool::Trim => "Trim",
+            Tool::Extend => "Extend",
             Tool::Knife => "Knife",
             Tool::Eraser => "Image eraser",
             Tool::Dimension => "Dimension",
@@ -131,7 +135,7 @@ impl Tool {
             Tool::Polygon => Some(Key::P),
             Tool::Star => Some(Key::S),
             Tool::Text => Some(Key::T),
-            Tool::PositionLaser | Tool::Corner | Tool::Trim | Tool::Knife | Tool::Dimension | Tool::Eraser | Tool::CutStart => None,
+            Tool::PositionLaser | Tool::Corner | Tool::Trim | Tool::Extend | Tool::Knife | Tool::Dimension | Tool::Eraser | Tool::CutStart => None,
             Tool::ShapeBuilder => Some(Key::B),
             Tool::Measure => Some(Key::M),
         }
@@ -172,6 +176,7 @@ impl Tool {
             ],
             Tool::Measure => &["Drag between two points to see the distance and angle. Nothing is added to the design."],
             Tool::Trim => &["Click a piece of outline to delete it back to the nearest lines crossing it.", "Press Esc when you're done."],
+            Tool::Extend => &["Click near the end of an open line to grow it along its direction to the next outline ahead.", "Press Esc when you're done."],
             Tool::Knife => &["Drag a line right across shapes to split each of them in two.", "Press Esc when you're done."],
             Tool::Eraser => &["Brush: drag over a picture to rub parts of it out; they won't burn. Set the brush size under the tools.", "Colour: click an area of a picture (a white background, say) to clear it, and everything touching it of that colour. Tick All to clear that colour all over the picture.", "Press Esc when you're done."],
             Tool::Dimension => &["Drag between two points to add a labelled dimension.", "Dimensions are shown but never cut."],
@@ -438,6 +443,8 @@ pub enum CanvasAction {
     SetGuides(Vec<er_doc::GuideLine>),
     /// Trim tool clicked here (with this pick tolerance, mm).
     Trim(Point, f64),
+    /// Extend tool clicked here (with this pick tolerance, mm).
+    Extend(Point, f64),
     /// Cut Start tool: start the cut of the outline near a point there (within a tolerance in mm),
     /// or with `true`, reverse which way it runs.
     CutStart(Point, f64, bool),
@@ -764,6 +771,13 @@ impl Canvas {
                     actions.push(CanvasAction::Trim(p, 6.0 / self.view.zoom as f64));
                 }
             }
+            Tool::Extend => {
+                if response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(p) = pointer
+                {
+                    actions.push(CanvasAction::Extend(p, 6.0 / self.view.zoom as f64));
+                }
+            }
             Tool::CutStart => {
                 if response.clicked_by(egui::PointerButton::Primary)
                     && let Some(p) = pointer
@@ -1008,6 +1022,15 @@ impl Canvas {
             for line in er_geom::flatten(&s.world_path(), 0.25 / self.view.zoom as f64) {
                 let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
                 let stroke = Stroke::new(2.5, Color32::from_rgb(230, 60, 60));
+                painter.add(if line.closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });
+            }
+        }
+        if self.tool == Tool::Extend
+            && let Some((_id, extended)) = hover_doc.and_then(|p| er_doc::edit::extend_preview(doc, p, 6.0 / self.view.zoom as f64))
+        {
+            for line in er_geom::flatten(&extended, 0.25 / self.view.zoom as f64) {
+                let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
+                let stroke = Stroke::new(2.5, Color32::from_rgb(60, 190, 90));
                 painter.add(if line.closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });
             }
         }
@@ -1367,6 +1390,7 @@ impl Canvas {
             Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Line | Tool::Measure | Tool::PositionLaser => Some(C::Crosshair),
             Tool::Corner => Some(if self.corner_at(doc, doc_point).is_some() { C::PointingHand } else { C::Crosshair }),
             Tool::Trim | Tool::CutStart => Some(if er_doc::edit::outline_near(doc, doc_point, 6.0 / self.view.zoom as f64).is_some() { C::PointingHand } else { C::Crosshair }),
+            Tool::Extend => Some(if er_doc::edit::extend_preview(doc, doc_point, 6.0 / self.view.zoom as f64).is_some() { C::PointingHand } else { C::Crosshair }),
             Tool::Knife | Tool::Dimension => Some(C::Crosshair),
             Tool::Eraser | Tool::ShapeBuilder => Some(C::Crosshair),
         }

@@ -113,7 +113,7 @@ impl EtchRayApp {
             vec![Cmd(Icon::Offset, Command::Offset), Cmd(Icon::Weld, Command::Boolean(BooleanOp::Union)), Cmd(Icon::Subtract, Command::Boolean(BooleanOp::Subtract)), Cmd(Icon::Intersect, Command::Boolean(BooleanOp::Intersect))],
             vec![Cmd(Icon::GridArray, Command::GridArray), Cmd(Icon::CircularArray, Command::CircularArray)],
             vec![Cmd(Icon::Trace, Command::TraceImage), Cmd(Icon::Barcode, Command::Barcode)],
-            vec![ToolButton(Tool::Trim), ToolButton(Tool::Knife), ToolButton(Tool::ShapeBuilder), ToolButton(Tool::CutStart), ToolButton(Tool::Dimension), ToolButton(Tool::Eraser)],
+            vec![ToolButton(Tool::Trim), ToolButton(Tool::Extend), ToolButton(Tool::Knife), ToolButton(Tool::ShapeBuilder), ToolButton(Tool::CutStart), ToolButton(Tool::Dimension), ToolButton(Tool::Eraser)],
             vec![ToolButton(Tool::Corner)],
         ]
     }
@@ -136,6 +136,7 @@ impl EtchRayApp {
             LeftItem::ToolButton(tool) => {
                 let tip = match (tool, tool.key()) {
                     (Tool::Trim, _) => "Trim: click a piece of outline to delete it back to the lines crossing it".to_string(),
+                    (Tool::Extend, _) => "Extend: click near the end of an open line to grow it to the next outline in line with it".to_string(),
                     (Tool::Knife, _) => "Knife: drag a line across shapes to split them".to_string(),
                     (Tool::ShapeBuilder, _) => "Shape Builder (B): click or drag across overlapping areas to merge them (Alt: delete)".to_string(),
                     (Tool::CutStart, _) => "Cut start: click an outline where its cut should start (Shift: cut it the other way round)".to_string(),
