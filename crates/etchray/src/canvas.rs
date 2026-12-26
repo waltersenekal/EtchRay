@@ -532,6 +532,9 @@ const RULER_PX: f32 = 18.0;
 /// detail (0.0005 mm per pixel) without losing screen precision to f32 coordinates.
 const MIN_ZOOM: f32 = 0.05;
 const MAX_ZOOM: f32 = 2000.0;
+/// A backtrack smaller than this (in mm) is import noise, not a feature: SVG/DXF outlines often
+/// carry tiny spikes at corners. Egui's miter joins turn those into visible needles, so drop them.
+const SPIKE_MM: f32 = 0.02;
 
 impl Canvas {
     pub fn request_fit(&mut self) {
@@ -914,7 +917,8 @@ impl Canvas {
                 if line.closed && pts.len() > 2 && pts[0].distance(*pts.last().unwrap()) <= 0.02 {
                     pts.pop();
                 }
-                let pts = straighten(pts, line.closed);
+                let spike_tol = (SPIKE_MM * self.view.zoom).max(0.1);
+                let pts = straighten(pts, line.closed, spike_tol);
                 let minimum = if line.closed { 3 } else { 2 };
                 if pts.len() < minimum {
                     continue;
@@ -937,8 +941,13 @@ impl Canvas {
         if let Some(lines) = &self.highlight {
             // Yellow on a dark edge, readable over any picture and either design-area colour.
             let (edge, ink) = (Stroke::new(4.0, Color32::from_black_alpha(160)), Stroke::new(2.0, Color32::from_rgb(255, 214, 0)));
+            let spike_tol = (SPIKE_MM * self.view.zoom).max(0.1);
             for line in er_geom::flatten(lines, 0.25 / self.view.zoom as f64) {
                 let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
+                let pts = straighten(pts, line.closed, spike_tol);
+                if pts.len() < if line.closed { 3 } else { 2 } {
+                    continue;
+                }
                 for s in [edge, ink] {
                     painter.add(if line.closed { egui::Shape::closed_line(pts.clone(), s) } else { egui::Shape::line(pts.clone(), s) });
                 }
@@ -2264,22 +2273,39 @@ fn marquee_pick(doc: &Document, start: Point, end: Point) -> Vec<u64> {
         .collect()
 }
 
-/// Drops points that don't change direction, including exact reversals. Egui's miter joins divide
-/// by the cross product of adjacent edges; a collinear point (common in SVG/DXF outlines, and in
-/// mirrored copies of the same outline) makes that zero, and whole edges can disappear.
-fn straighten(mut points: Vec<Pos2>, closed: bool) -> Vec<Pos2> {
+/// Drops points that don't change direction, including exact reversals, and tiny out-and-back
+/// spurs (closer than `spike_tol` screen pixels). Egui's miter joins divide by the cross product of
+/// adjacent edges: a collinear point (common in SVG/DXF outlines, and in mirrored copies of the
+/// same outline) makes that zero, and whole edges can disappear; a near-reversal turns into a
+/// visible needle.
+fn straighten(mut points: Vec<Pos2>, closed: bool, spike_tol: f32) -> Vec<Pos2> {
     let collinear = |a: Pos2, b: Pos2, c: Pos2| {
         let (ab, bc) = (b - a, c - b);
         let cross = ab.x * bc.y - ab.y * bc.x;
         let scale = ab.length() * bc.length();
         scale > 0.0 && cross.abs() < 0.001 * scale
     };
+    let spike = |a: Pos2, b: Pos2, c: Pos2| (b - a).dot(c - b) < 0.0 && a.distance(c) <= spike_tol;
     if closed {
         while points.len() > 3 {
             let n = points.len();
             let mut removed = false;
             for i in 0..n {
-                if collinear(points[(i + n - 1) % n], points[i], points[(i + 1) % n]) {
+                let (a, b, c) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+                if spike(a, b, c) {
+                    // Drop the tip and the return point; the path resumes from `a`.
+                    let j = (i + 1) % n;
+                    if j == 0 {
+                        points.remove(i);
+                        points.remove(0);
+                    } else {
+                        points.remove(j);
+                        points.remove(i);
+                    }
+                    removed = true;
+                    break;
+                }
+                if collinear(a, b, c) {
                     points.remove(i);
                     removed = true;
                     break;
@@ -2295,7 +2321,11 @@ fn straighten(mut points: Vec<Pos2>, closed: bool) -> Vec<Pos2> {
             out.push(p);
             while out.len() >= 3 {
                 let n = out.len();
-                if collinear(out[n - 3], out[n - 2], out[n - 1]) {
+                let (a, b, c) = (out[n - 3], out[n - 2], out[n - 1]);
+                if spike(a, b, c) {
+                    out.pop();
+                    out.pop();
+                } else if collinear(a, b, c) {
                     out.remove(n - 2);
                 } else {
                     break;
@@ -2305,4 +2335,26 @@ fn straighten(mut points: Vec<Pos2>, closed: bool) -> Vec<Pos2> {
         points = out;
     }
     points
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::pos2;
+
+    #[test]
+    fn straighten_drops_tiny_spikes_and_collinear_points() {
+        // A straight edge with a 0.01 mm back-and-forth spur at x = 10 (the shape DXF/SVG outlines
+        // often arrive with), in screen pixels at 100 px/mm.
+        let pts = vec![pos2(0.0, 0.0), pos2(1000.0, 0.0), pos2(1001.0, 1.0), pos2(1000.1, 0.0), pos2(2000.0, 0.0)];
+        let out = straighten(pts, false, 2.0);
+        assert_eq!(out, vec![pos2(0.0, 0.0), pos2(2000.0, 0.0)]);
+    }
+
+    #[test]
+    fn straighten_drops_a_spike_on_a_closed_outline() {
+        let pts = vec![pos2(0.0, 0.0), pos2(100.0, 0.0), pos2(100.0, 100.0), pos2(101.0, 101.0), pos2(100.1, 100.0), pos2(0.0, 100.0)];
+        let out = straighten(pts, true, 3.0);
+        assert_eq!(out, vec![pos2(0.0, 0.0), pos2(100.0, 0.0), pos2(100.0, 100.0), pos2(0.0, 100.0)]);
+    }
 }
