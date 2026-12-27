@@ -71,7 +71,9 @@ still be a mistake. You **must** say so before implementing it. Silence is not c
   baseline; run it before saying work is done.
 - Do not report generated artifacts (icons, `docs/manual/EtchRay-User-Manual.pdf`,
   screenshots) as regenerated, fresh, or current unless you re-ran the generator and checked
-  the output. Stale captures in the manual are a known, documented condition.
+  the output. A stale capture is not acceptable for a release: version-bearing screenshots must
+  be recaptured and `docs/manual/assets/screenshot-versions.json` updated before the release PR;
+  documenting that they are stale does not waive this.
 - Do not claim a PR, release or CI run exists. There is no `gh` CLI on the dev box; state what
   you could not check instead of assuming.
 
@@ -107,8 +109,12 @@ bump is made on the release branch before the pull request; no workflow commits 
   images current with every release and UI change.
 - Images: before opening screenshots, read `docs/IMAGE-GUIDE.md`; it lists what every manual,
   README and website image shows and how to refresh it. Never leave outdated screenshots or claim
-  they are current without recapturing and checking them. `python3 scripts/check-docs.py` verifies
-  image references, site/manual copies, version stamps and the PDF build.
+  they are current without recapturing and checking them. Whenever the version changes, recapture
+  the version-bearing screenshots listed in `docs/manual/assets/screenshot-versions.json` and
+  update its `captured_for` value; do not waive this with a note in the PR/release notes.
+  `python3 scripts/check-docs.py` verifies image references, site/manual copies, version stamps,
+  the PDF build and that the version-bearing screenshots match the current `Cargo.toml` version
+  (it fails the Linux build/release step until they are refreshed).
 
 ## Layout
 

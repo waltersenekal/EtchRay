@@ -367,6 +367,33 @@ pub fn reorder(doc: &mut Document, sel: &Selection, how: Order) {
     }
 }
 
+/// Whether `shape` is a compound path: a path holding more than one subpath. Clicking selects the
+/// whole shape; double-clicking picks one component by breaking it apart (see
+/// [`break_apart_component`]).
+pub fn is_compound_path(shape: &crate::Shape) -> bool {
+    matches!(shape.kind, ShapeKind::Path(_)) && split_subpaths(&shape.world_path()).len() > 1
+}
+
+/// Breaks one compound path apart and selects only the component nearest to `at` (document
+/// coordinates). Returns `None` if `id` is not a compound path.
+pub fn break_apart_component(doc: &mut Document, id: u64, at: Point) -> Option<Selection> {
+    let shape = doc.shape(id)?.clone();
+    if !is_compound_path(&shape) {
+        return None;
+    }
+    let parts = split_subpaths(&shape.world_path());
+    doc.remove_where(|sid| sid == id);
+    let mut best: Option<(f64, u64)> = None;
+    for part in parts {
+        let distance = er_geom::distance_to_outline(&part, at);
+        let new_id = doc.add_shape(ShapeKind::Path(part), Affine::IDENTITY, shape.layer);
+        if best.is_none_or(|(d, _)| distance < d) {
+            best = Some((distance, new_id));
+        }
+    }
+    best.map(|(_, new_id)| Selection::from([new_id]))
+}
+
 /// Splits each selected shape into one shape per subpath, or, for a shape that is a single
 /// outline (a rectangle, say), into its separate lines and curves. Returns the new selection.
 pub fn break_apart(doc: &mut Document, sel: &Selection) -> Selection {
@@ -1021,6 +1048,35 @@ pub fn trim_at(doc: &mut Document, p: Point, tolerance: f64) -> Option<u64> {
     Some(id)
 }
 
+/// The visible shape under `p` and the outline the Extend tool would make there.
+pub fn extend_preview(doc: &Document, p: Point, tolerance: f64) -> Option<(u64, er_geom::BezPath)> {
+    let id = outline_near(doc, p, tolerance)?;
+    let target = doc.shape(id)?.world_path();
+    let cutters: Vec<er_geom::BezPath> = doc.shapes.iter().filter(|s| s.id != id && doc.layers[s.layer].visible && cuttable(s)).map(|s| s.world_path()).collect();
+    let extended = er_geom::cut::extend(&target, &cutters, p, tolerance)?;
+    Some((id, extended))
+}
+
+/// Extend tool: grows the open end of the outline under `p` along its direction to meet another
+/// shape (or another part of the same shape) ahead of it. Returns the shape changed.
+pub fn extend_at(doc: &mut Document, p: Point, tolerance: f64) -> Option<u64> {
+    let (id, extended) = extend_preview(doc, p, tolerance)?;
+    if let Some(s) = doc.shape_mut(id) {
+        s.kind = ShapeKind::Path(extended);
+        s.transform = Affine::IDENTITY;
+    }
+    Some(id)
+}
+
+/// The piece of outline the Trim tool would delete under `p` (document coordinates), for the
+/// hover preview. `None` when there is nothing to trim there.
+pub fn trim_preview(doc: &Document, p: Point, tolerance: f64) -> Option<er_geom::BezPath> {
+    let id = outline_near(doc, p, tolerance)?;
+    let target = doc.shape(id)?.world_path();
+    let cutters: Vec<er_geom::BezPath> = doc.shapes.iter().filter(|s| s.id != id && doc.layers[s.layer].visible && cuttable(s)).map(|s| s.world_path()).collect();
+    er_geom::cut::trim_removed(&target, &cutters, p, tolerance)
+}
+
 /// Knife tool: splits every visible, unlocked vector shape the line `a`→`b` cuts through. Pieces stay
 /// on the same layer and group. Returns the ids of all pieces.
 pub fn knife(doc: &mut Document, a: Point, b: Point) -> Vec<u64> {
@@ -1120,6 +1176,8 @@ mod tests {
     #[test]
     fn rotary_project_settings_survive_a_project_round_trip() {
         let mut doc = Document {
+            ignored_issues: Vec::new(),
+            layer_order: Vec::new(),
             rotary: Some(crate::ProjectRotary {
                 enabled: true,
                 circumference: 230.5,
@@ -1218,6 +1276,85 @@ mod tests {
         assert_eq!(loaded.shape(a).unwrap().group, Some(inner));
         assert_eq!(loaded.shape(b).unwrap().group, Some(inner));
         assert_eq!(loaded.shape(c).unwrap().group, None);
+    }
+
+    #[test]
+    fn break_apart_component_selects_the_clicked_subpath() {
+        let mut doc = Document::default();
+        let first = er_geom::polyline_path(&[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0)], true);
+        let second = er_geom::polyline_path(&[Point::new(50.0, 0.0), Point::new(60.0, 0.0), Point::new(60.0, 10.0), Point::new(50.0, 10.0)], true);
+        let mut path = first.clone();
+        path.extend(second.iter());
+        let id = doc.add_shape(ShapeKind::Path(path), Affine::IDENTITY, 0);
+        assert!(is_compound_path(doc.shape(id).unwrap()));
+
+        let picked = break_apart_component(&mut doc, id, Point::new(51.0, 5.0)).expect("compound path breaks apart");
+        assert_eq!(doc.shapes.len(), 2, "one shape per subpath");
+        assert_eq!(picked.len(), 1, "only the clicked component is selected");
+        let picked = doc.shape(*picked.iter().next().unwrap()).expect("selected component exists");
+        let b = picked.bounds().expect("has bounds");
+        assert!((b.x0 - 50.0).abs() < 1e-9 && (b.x1 - 60.0).abs() < 1e-9, "the right-hand outline was picked");
+    }
+
+    #[test]
+    fn extend_grows_an_open_line_to_the_next_outline() {
+        let mut doc = Document::default();
+        let line_id = line(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], false);
+        let _wall = line(&mut doc, &[Point::new(20.0, -5.0), Point::new(20.0, 5.0)], false);
+        let changed = extend_at(&mut doc, Point::new(9.0, 0.0), 1.0).expect("the right end extends");
+        assert_eq!(changed, line_id);
+        let b = doc.shape(line_id).unwrap().bounds().unwrap();
+        assert!((b.x0 - 0.0).abs() < 1e-9, "the other end stays put");
+        assert!((b.x1 - 20.0).abs() < 1e-6, "the right end grows to the wall");
+    }
+
+    #[test]
+    fn extend_grows_the_start_end_along_its_direction() {
+        let mut doc = Document::default();
+        let line_id = line(&mut doc, &[Point::new(0.0, 10.0), Point::new(10.0, 10.0)], false);
+        let _wall = line(&mut doc, &[Point::new(-5.0, -5.0), Point::new(-5.0, 15.0)], false);
+        let changed = extend_at(&mut doc, Point::new(1.0, 10.0), 1.0).expect("the left end extends");
+        assert_eq!(changed, line_id);
+        let b = doc.shape(line_id).unwrap().bounds().unwrap();
+        assert!((b.x0 + 5.0).abs() < 1e-6, "the left end grows to the wall");
+        assert!((b.x1 - 10.0).abs() < 1e-9, "the right end stays put");
+    }
+
+    #[test]
+    fn trim_cuts_where_a_line_ends_just_short_of_the_target() {
+        let mut doc = Document::default();
+        let target = line(&mut doc, &[Point::new(0.0, 10.0), Point::new(20.0, 10.0)], false);
+        // An outline endpoint 0.001 mm short of the line: no exact segment crossing, but touching.
+        let _cutter = line(&mut doc, &[Point::new(10.0, 0.0), Point::new(10.0, 9.999)], false);
+        let changed = trim_at(&mut doc, Point::new(15.0, 10.0), 1.0).expect("the line trims at the touch");
+        assert_eq!(changed, target);
+        let b = doc.shape(target).unwrap().bounds().unwrap();
+        assert!((b.x0 - 0.0).abs() < 1e-9);
+        assert!((b.x1 - 10.0).abs() < 1e-3, "the piece past the touching endpoint is removed");
+    }
+
+    #[test]
+    fn trim_cuts_where_another_line_touches_tangentially() {
+        let mut doc = Document::default();
+        let target = line(&mut doc, &[Point::new(0.0, -5.0), Point::new(0.0, 15.0)], false);
+        let _cutter = line(&mut doc, &[Point::new(0.001, 5.0), Point::new(2.0, 4.0)], false);
+        let changed = trim_at(&mut doc, Point::new(0.0, 0.0), 1.0).expect("the line trims at the tangent touch");
+        assert_eq!(changed, target);
+        let b = doc.shape(target).unwrap().bounds().unwrap();
+        assert!((b.y0 - 5.0).abs() < 1e-3, "the part above the touching endpoint is removed");
+        assert!((b.y1 - 15.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn trim_preview_marks_only_the_piece_that_will_be_removed() {
+        let mut doc = Document::default();
+        let target = line(&mut doc, &[Point::new(0.0, 0.0), Point::new(20.0, 0.0)], false);
+        let _cutter = line(&mut doc, &[Point::new(10.0, -5.0), Point::new(10.0, 5.0)], false);
+        let removed = trim_preview(&doc, Point::new(15.0, 0.0), 1.0).expect("there is a piece to remove");
+        let b = er_geom::bounds(&removed).expect("removed piece has bounds");
+        assert!((b.x0 - 10.0).abs() < 1e-6, "highlight starts at the crossing, not the whole line");
+        assert!((b.x1 - 20.0).abs() < 1e-6, "highlight ends at the line end");
+        assert_eq!(doc.shape(target).unwrap().bounds().unwrap().x1, 20.0, "preview does not edit the design");
     }
 
     #[test]

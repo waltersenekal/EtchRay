@@ -14,7 +14,7 @@ remain in the repository for local builds and future CI use.
 ## The branching model
 
 ```
-your branch  ──►  release/V0_3_5  ──►  main  ──►  tag + build + release
+your branch  ──►  release/V0_3_6  ──►  main  ──►  tag + build + release
                (work accumulates)     (the release)      (automatic)
 ```
 
@@ -37,7 +37,7 @@ release pull request.
 
 ### Pull requests into a release branch
 
-**No automation.** A pull request into `release/V0_3_5` only adds commits to that branch; nothing
+**No automation.** A pull request into `release/V0_3_6` only adds commits to that branch; nothing
 builds, tests or publishes. Review it and run the checks yourself before merging:
 
 ```bash
@@ -69,14 +69,22 @@ On the release branch, before opening the release pull request:
 
 ```bash
 python3 scripts/bump_version.py minor       # or patch / major
-sh scripts/build-manual.sh                  # rebuild the PDF with the new version
+# Recapture the version-bearing screenshots listed in docs/manual/assets/screenshot-versions.json
+# following docs/IMAGE-GUIDE.md, then update its "captured_for" value to the new version.
+WEASYPRINT=weasyprint sh scripts/build-manual.sh
+python3 scripts/build-site-manual.py
+python3 scripts/check-docs.py
 ```
 
 `scripts/bump_version.py` updates the workspace version in `Cargo.toml`, every matching package in
 `Cargo.lock`, and adds a dated entry at the top of `CHANGELOG.md`. Replace the generated changelog
 placeholder with the release notes, refresh the manual screenshots and index (`docs/IMAGE-GUIDE.md`),
 rebuild the PDF and website manual, and fill the release/PR notes under `docs/release-notes/` and
-`docs/pr-notes/`. Then commit those changes together with the rebuilt PDF:
+`docs/pr-notes/`. Version-bearing screenshots must be recaptured after the bump and
+`docs/manual/assets/screenshot-versions.json` updated to the new version before the release PR;
+`scripts/check-docs.py` fails while the manifest and `Cargo.toml` disagree, and the Linux build step
+runs it. Stale screenshots are a release blocker, not something to note and waive in the PR. Then
+commit those changes together with the rebuilt PDF:
 
 ```bash
 git add Cargo.toml Cargo.lock CHANGELOG.md docs/manual/EtchRay-User-Manual.pdf
@@ -86,8 +94,8 @@ The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cove
 always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
 (<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
 
-**The branch name should match the bump.** A `patch` bump on `release/V0_3_5` publishes
-`0.3.5`; a `minor` bump would publish `0.4.0` under the `0.3.5` name, so rename the branch or use
+**The branch name should match the bump.** A `patch` bump on `release/V0_3_6` publishes
+`0.3.6`; a `minor` bump would publish `0.4.0` under the `0.3.6` name, so rename the branch or use
 the matching bump.
 
 ## After the release
@@ -131,12 +139,15 @@ Each release contains:
 
 | File | Contents |
 |---|---|
-| `EtchRay-<version>-windows-x86_64.zip` | `etchray.exe`, manual PDF, README, changelog, licence, notices, build info |
+| `EtchRay-<version>-windows-x86_64-setup.exe` | Windows installer (Inno Setup): install for the current user or all users (Program Files), shortcuts, optional `.etchray` association, uninstaller and modern EtchRay-branded wizard |
+| `EtchRay-<version>-windows-x86_64.zip` | `etchray.exe`, manual PDF, README, changelog, licence, notices, build info (portable) |
 | `EtchRay-<version>-linux-x86_64.tar.gz` | `etchray`, manual PDF, README, changelog, licence, notices, build info |
-| `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, desktop entry, icons and documentation |
+| `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, application-menu entry, desktop shortcut for the installing user, icons and documentation |
 | `EtchRay-<version>-linux-x86_64.AppImage` | Portable AppImage with desktop file, icons and documentation |
 | `EtchRayFarm-<version>-linux-x86_64.tar.gz` | EtchRay Farm server, built web console, Docker/Caddy files, setup docs, README, changelog, licence and notices |
 | `SHA256SUMS.txt` | checksums for the archives |
+
+The Windows installer is compiled in the release workflow with Inno Setup (`scripts/windows-installer.py` wrapping the Windows zip) and is listed in `SHA256SUMS.txt` with the other assets.
 
 Windows binaries are not code-signed, so Windows SmartScreen may ask for confirmation the first
 time. This is expected for an unsigned build. macOS is not attached to releases for now: build

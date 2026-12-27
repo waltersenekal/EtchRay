@@ -341,9 +341,22 @@ fn swatch(ui: &mut egui::Ui, index: usize, rgb: [u8; 3], size: f32) -> egui::Res
 /// The red used for outlines that won't close: the Layers panel's warning disc and its text.
 const PROBLEM: Color32 = Color32::from_rgb(214, 40, 32);
 
-/// A red disc with a white exclamation mark: this layer has outlines that won't close. Clicking it
-/// lists them and offers the repairs, so the problem is where the layer is, not only in the status
-/// bar.
+/// What the popup for a layer's outline warning asked to do.
+enum ProblemAct {
+    Fix,
+    Show,
+    Ignore,
+}
+
+/// A layer drag/drop or context-menu move request.
+enum LayerReorder {
+    Step { index: usize, delta: isize },
+    Drop { source: usize, target: usize },
+}
+
+/// A red disc with a white exclamation mark: this layer has outline warnings. Clicking it lists
+/// them and offers repairs, ignoring them or framing them, so the problem is where the layer is,
+/// not only in the status bar.
 fn problem_badge(ui: &mut egui::Ui, count: usize, popup: egui::Id) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(17.0, 17.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
@@ -355,7 +368,7 @@ fn problem_badge(ui: &mut egui::Ui, count: usize, popup: egui::Id) -> egui::Resp
         // The list is showing: no tooltip over it.
         return response;
     }
-    let hover = if count == 1 { "1 outline on this layer won't close: click to see it and fix it".to_string() } else { format!("{count} outlines on this layer won't close: click to see them and fix them") };
+    let hover = if count == 1 { "1 outline warning on this layer: click to see, fix or ignore it".to_string() } else { format!("{count} outline warnings on this layer: click to see, fix or ignore them") };
     response.on_hover_text(hover)
 }
 
@@ -437,7 +450,7 @@ fn envelope_editor(ui: &mut egui::Ui, before: &er_geom::BezPath, cols: u32, rows
         for i in 0..=cols {
             let k = (j * (cols + 1) + i) as usize;
             let c = at(i, j, moves);
-            let handle = ui.interact(egui::Rect::from_center_size(c, egui::vec2(12.0, 12.0)), ui.id().with(("envelope-handle", k)), egui::Sense::drag());
+            let handle = ui.interact(egui::Rect::from_center_size(c, egui::vec2(12.0, 12.0)), ui.scope_id().with(("envelope-handle", k)), egui::Sense::drag());
             if handle.dragged() {
                 let d = handle.drag_delta();
                 // Kept inside the box, so a handle can't be dragged out of reach.
@@ -524,8 +537,9 @@ impl EtchRayApp {
             let mut shown = self.doc.palette_layers();
             if self.current_layer < er_doc::CUT_LAYER_COUNT && !shown.contains(&self.current_layer) {
                 shown.push(self.current_layer);
-                shown.sort_unstable();
             }
+            let order = self.doc.layer_order();
+            shown.sort_by_key(|i| order.iter().position(|j| j == i).unwrap_or(usize::MAX));
             let used = self.doc.used_layers();
             for i in shown {
                 let r = swatch(ui, i, self.doc.layers[i].rgb(i), 20.0);
@@ -681,7 +695,7 @@ impl EtchRayApp {
         let count = self.doc.shapes.iter().filter(|s| s.layer == i).count();
         let others: Vec<usize> = self.doc.palette_layers().into_iter().filter(|&j| j != i).collect();
         let (mut open, mut done) = (true, None);
-        crate::dialogs::window(ctx, &format!("Remove layer {}", er_doc::layer_label(i))).id(egui::Id::new("remove-layer")).open(&mut open).show(ctx, |ui| {
+        crate::dialogs::window(ctx, &format!("Remove layer {}", er_doc::layer_label(i))).id(egui::Id::unique("remove-layer")).open(&mut open).show(ctx, |ui| {
             ui.label(format!("Layer {} has {count} shape(s) on it. What should happen to them?", er_doc::layer_label(i)));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -911,19 +925,25 @@ impl EtchRayApp {
     /// The layer table: one row per layer in use or added, plus quick settings for the current layer.
     pub(crate) fn layers_panel(&mut self, ui: &mut egui::Ui) {
         let speed = self.laser.speed(self.prefs.units);
-        let mut used = self.doc.used_layers();
-        used.extend((0..er_doc::CUT_LAYER_COUNT).filter(|&i| self.doc.layers[i].added));
-        used.sort_unstable();
-        used.dedup();
+        let used_set = self.doc.used_layers();
+        let order = self.doc.layer_order();
+        let mut used: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|&i| !er_doc::is_tool_layer(i) && (used_set.contains(&i) || self.doc.layers[i].added))
+            .collect();
+        used.extend(order.iter().copied().filter(|&i| er_doc::is_tool_layer(i) && used_set.contains(&i)));
         if used.is_empty() {
             ui.weak("No shapes yet. Draw or import something; click a colour above to set its layer, or + to add one.");
             return;
         }
+        let cut_layers: Vec<usize> = used.iter().copied().filter(|&i| !er_doc::is_tool_layer(i)).collect();
         let mut layers = self.doc.layers.clone();
         let revision = self.revision;
         let mut open_editor = None;
-        // An outline problem's list entry was clicked: (issue index, fix rather than show).
-        let mut act: Option<(usize, bool)> = None;
+        // An outline warning's list entry was clicked: (issue index, what to do).
+        let mut act: Option<(usize, ProblemAct)> = None;
+        let mut reorder: Option<LayerReorder> = None;
         egui::Grid::new("layers").num_columns(7).striped(true).spacing([6.0, 3.0]).show(ui, |ui| {
             let speed_power = if speed.depth { "Dpt/Pwr" } else { "Spd/Pwr" };
             for h in ["#", "Layer", "Mode", speed_power, "Output", "Show", "Air"] {
@@ -932,15 +952,36 @@ impl EtchRayApp {
             ui.end_row();
             for &i in &used {
                 let selected = i == self.current_layer;
-                ui.horizontal(|ui| {
+                let is_tool = er_doc::is_tool_layer(i);
+                let cell = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let name = ui.selectable_label(selected, &layers[i].name).on_hover_text("Right-click to remove this layer");
+                    if !is_tool {
+                        let handle = ui.dnd_drag_source(egui::Id::unique(("layer-drag", i)), i, |ui| {
+                            ui.add_sized([16.0, 18.0], egui::Label::new(egui::RichText::new("\u{2807}").weak()).sense(egui::Sense::drag()));
+                        });
+                        handle.response.on_hover_text("Drag onto another layer to reorder. Top of the list cuts first.");
+                    }
+                    let name = ui
+                        .selectable_label(selected, &layers[i].name)
+                        .on_hover_text(if is_tool { "Tool layer (never sent to the laser)" } else { "Right-click to reorder or remove this layer" });
                     if name.clicked() {
                         self.current_layer = i;
                     }
-                    if !er_doc::is_tool_layer(i) {
+                    if !is_tool {
                         let has_shapes = self.doc.shapes.iter().any(|s| s.layer == i);
-                        name.context_menu(|ui| self.remove_layer_button(ui, i, has_shapes));
+                        name.context_menu(|ui| {
+                            let pos = cut_layers.iter().position(|&j| j == i).unwrap_or(0);
+                            if ui.add_enabled(pos > 0, egui::Button::new("Move layer up")).clicked() {
+                                reorder = Some(LayerReorder::Step { index: i, delta: -1 });
+                                ui.close();
+                            }
+                            if ui.add_enabled(pos + 1 < cut_layers.len(), egui::Button::new("Move layer down")).clicked() {
+                                reorder = Some(LayerReorder::Step { index: i, delta: 1 });
+                                ui.close();
+                            }
+                            ui.separator();
+                            self.remove_layer_button(ui, i, has_shapes);
+                        });
                     }
                     if name.double_clicked() {
                         open_editor = Some(i);
@@ -949,7 +990,7 @@ impl EtchRayApp {
                     // to read them and repair them here.
                     let problems: Vec<usize> = self.issues.iter().enumerate().filter(|(_, issue)| issue.layer == i).map(|(k, _)| k).collect();
                     if !problems.is_empty() {
-                        let popup = egui::Id::new(("layer-problems", i));
+                        let popup = egui::Id::unique(("layer-problems", i));
                         let badge = problem_badge(ui, problems.len(), popup);
                         egui::Popup::menu(&badge)
                             .id(popup)
@@ -957,7 +998,7 @@ impl EtchRayApp {
                             .show(|ui| {
                                 ui.set_max_width(360.0);
                                 let count = problems.len();
-                                ui.label(egui::RichText::new(format!("{count} outline{} on layer {} won't close", if count == 1 { "" } else { "s" }, er_doc::layer_label(i))).strong());
+                                ui.label(egui::RichText::new(format!("{count} outline warning{} on layer {}", if count == 1 { "" } else { "s" }, er_doc::layer_label(i))).strong());
                                 for (n, &k) in problems.iter().enumerate() {
                                     let issue = &self.issues[k];
                                     if n > 0 {
@@ -968,16 +1009,34 @@ impl EtchRayApp {
                                         if let Some(label) = issue.fix_label()
                                             && ui.button(format!("Fix: {label}")).clicked()
                                         {
-                                            act = Some((k, true));
+                                            act = Some((k, ProblemAct::Fix));
                                         }
                                         if ui.button("Show").on_hover_text("Zoom in on it on the design").clicked() {
-                                            act = Some((k, false));
+                                            act = Some((k, ProblemAct::Show));
+                                        }
+                                        if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                                            act = Some((k, ProblemAct::Ignore));
                                         }
                                     });
                                 }
                             });
                     }
                 });
+                if !is_tool {
+                    let rect = cell.response.rect;
+                    let pointer = ui.input(|i| i.pointer.interact_pos());
+                    let over = pointer.is_some_and(|p| rect.contains(p));
+                    let dropping = egui::DragAndDrop::has_payload_of_type::<usize>(ui.ctx());
+                    if over && dropping {
+                        ui.painter().rect_stroke(rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
+                    }
+                    if over && ui.input(|i| i.pointer.any_released())
+                        && let Some(source) = egui::DragAndDrop::take_payload::<usize>(ui.ctx())
+                        && *source != i
+                    {
+                        reorder = Some(LayerReorder::Drop { source: *source, target: i });
+                    }
+                }
                 let mut sw = faded_swatch(ui, i, layers[i].rgb(i), 16.0, if layers[i].output { 1.0 } else { 0.3 });
                 if !layers[i].output {
                     sw = sw.on_hover_text("Output is off: this layer won't be sent to the laser");
@@ -1003,14 +1062,44 @@ impl EtchRayApp {
                 ui.end_row();
             }
         });
-        // Repair or frame the problem the disc listed, once the list is no longer being drawn.
-        if let Some((index, fix)) = act
+        // Repair, frame or ignore the warning the disc listed, once the list is no longer drawn.
+        if let Some((index, action)) = act
             && let Some(issue) = self.issues.get(index).cloned()
         {
-            if fix {
-                self.fix_issue(&issue);
-            } else {
-                self.show_issue(&issue);
+            match action {
+                ProblemAct::Fix => self.fix_issue(&issue),
+                ProblemAct::Show => self.show_issue(&issue),
+                ProblemAct::Ignore => self.ignore_issue(&issue),
+            }
+        }
+        // Apply a layer reorder once the grid is no longer being drawn.
+        if let Some(request) = reorder {
+            let mut ordered = cut_layers.clone();
+            match request {
+                LayerReorder::Step { index, delta } => {
+                    if let Some(pos) = ordered.iter().position(|&j| j == index) {
+                        let target = pos as isize + delta;
+                        if target >= 0 && (target as usize) < ordered.len() {
+                            ordered.swap(pos, target as usize);
+                        }
+                    }
+                }
+                LayerReorder::Drop { source, target } => {
+                    if let (Some(from), Some(to)) = (ordered.iter().position(|&j| j == source), ordered.iter().position(|&j| j == target))
+                        && from != to
+                    {
+                        let moved = ordered.remove(from);
+                        let target_pos = ordered.iter().position(|&j| j == target).unwrap_or(to.min(ordered.len()));
+                        let insert = if from < to { target_pos + 1 } else { target_pos };
+                        ordered.insert(insert.min(ordered.len()), moved);
+                    }
+                }
+            }
+            if ordered != cut_layers {
+                self.checkpoint_named("Reorder layers");
+                if self.doc.reorder_layers(&ordered) {
+                    self.status = "Reordered layers: top of the list cuts first".into();
+                }
             }
         }
         if self.revision != revision {
@@ -1104,7 +1193,7 @@ impl EtchRayApp {
         let mut changed = false;
         // A fixed id: the title shows the layer name, which changes as it's typed, and a window
         // whose id changes is rebuilt each time (taking the focus out of the name box).
-        crate::dialogs::centered(ctx, format!("Cut Settings Editor: {}", layer.name)).id(egui::Id::new("cut-settings-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, format!("Cut Settings Editor: {}", layer.name)).id(egui::Id::unique("cut-settings-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
             let mut choose = None;
             ui.horizontal(|ui| {
                 swatch(ui, index, layer.rgb(index), 18.0);
@@ -1539,7 +1628,7 @@ impl EtchRayApp {
             MaterialNameAction::Add => "New material",
             MaterialNameAction::Copy(_) => "Copy material",
         };
-        crate::dialogs::centered(ctx, title).id(egui::Id::new("material-name")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, title).id(egui::Id::unique("material-name")).open(&mut open).resizable(false).show(ctx, |ui| {
             ui.label("Name");
             ui.add(egui::TextEdit::singleline(&mut self.material_name_text).hint_text("e.g. MDF 3 mm").desired_width(240.0));
             ui.separator();
@@ -1587,7 +1676,7 @@ impl EtchRayApp {
         let mut ok = false;
         let mut cancel = false;
         let title = if is_default { "Default material".to_string() } else { format!("Material: {}", editor.material.name) };
-        crate::dialogs::centered(ctx, title).id(egui::Id::new("material-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, title).id(egui::Id::unique("material-editor")).open(&mut open).resizable(false).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Name");
                 if is_default {
@@ -1701,7 +1790,7 @@ impl EtchRayApp {
         let mut open = true;
         let mut delete = false;
         let mut cancel = false;
-        crate::dialogs::centered(ctx, "Delete material").id(egui::Id::new("material-delete")).open(&mut open).resizable(false).show(ctx, |ui| {
+        crate::dialogs::centered(ctx, "Delete material").id(egui::Id::unique("material-delete")).open(&mut open).resizable(false).show(ctx, |ui| {
             ui.label(format!("Delete the material \"{name}\"?"));
             ui.weak("Layers that already use its settings keep them.");
             ui.separator();

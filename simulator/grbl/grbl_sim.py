@@ -150,7 +150,6 @@ class GrblSimulator:
         self.bed = (self.setting_float(130, args.bed[0]), self.setting_float(131, args.bed[1]))
         if self.bed[0] <= 0 or self.bed[1] <= 0:
             self.bed = (args.bed[0], args.bed[1])
-        self.rapid_feed = max(1.0, min(self.setting_float(110, 5000.0), self.setting_float(111, 5000.0)))
         self.positions = [0.0, 0.0, 0.0]
         self.absolute = True
         self.metric = True
@@ -195,6 +194,34 @@ class GrblSimulator:
         except (TypeError, ValueError):
             return fallback
         return value if value > 0.0 else fallback
+
+    def axis_max_rate(self, index: int) -> float:
+        """X/Y/Z max rate in mm/min from $110/$111/$112 (read live, as GRBL does)."""
+        fallback = 5000.0 if index < 2 else 500.0
+        return self.setting_float(110 + index, fallback)
+
+    def limit_feed(self, start: tuple[float, float, float], target: tuple[float, float, float], feed: float) -> float:
+        """Caps a feed so no moving axis exceeds its $110/$111/$112 max rate."""
+        distance = math.dist(start, target)
+        if distance < 1e-9:
+            return feed
+        for index in range(3):
+            delta = abs(target[index] - start[index])
+            if delta > 1e-12:
+                feed = min(feed, self.axis_max_rate(index) * distance / delta)
+        return max(feed, 1.0)
+
+    def rapid_feed_rate(self, start: tuple[float, float, float], target: tuple[float, float, float]) -> float:
+        """G0 moves as fast as each axis's max rate allows, like GRBL's rapid planner."""
+        distance = math.dist(start, target)
+        if distance < 1e-9:
+            return 0.0
+        feed = math.inf
+        for index in range(3):
+            delta = abs(target[index] - start[index])
+            if delta > 1e-12:
+                feed = min(feed, self.axis_max_rate(index) * distance / delta)
+        return 0.0 if not math.isfinite(feed) else max(feed, 1.0)
 
     # -- output ----------------------------------------------------------
 
@@ -241,7 +268,12 @@ class GrblSimulator:
         now = time.monotonic()
         x, y, z = self.position_now(now)
         state = self.state()
-        feed = self.feed if isinstance(self.active, Motion) else 0.0
+        if isinstance(self.active, Motion):
+            feed = self.active.feed
+        elif isinstance(self.jog, Motion):
+            feed = self.jog.feed
+        else:
+            feed = 0.0
         self.write(f"<{state}|MPos:{x:.3f},{y:.3f},{z:.3f}|FS:{feed:.0f},{self.spindle:.0f}>\r\n")
         if time.monotonic() - self.last_status_log > 2.0 and state == "Run":
             self.last_status_log = time.monotonic()
@@ -468,12 +500,13 @@ class GrblSimulator:
         if "F" in words and words["F"] > 0:
             self.feed = words["F"]
         rapid = upper.startswith("G0")
-        feed = self.rapid_feed if rapid else max(self.feed, 1.0)
-        distance = math.dist(start, tuple(target))
-        duration = 0.0 if distance < 1e-9 else (distance / (feed / 60.0))
+        target_tuple = tuple(target)
+        feed = self.rapid_feed_rate(start, target_tuple) if rapid else self.limit_feed(start, target_tuple, max(self.feed, 1.0))
+        distance = math.dist(start, target_tuple)
+        duration = 0.0 if distance < 1e-9 or feed <= 0.0 else (distance / (feed / 60.0))
         # Keep an absurd feed from making a test look hung.
         duration = min(duration, 120.0)
-        motion = Motion(start, tuple(target), feed, self.laser_on and not rapid, False, now, duration)
+        motion = Motion(start, target_tuple, feed, self.laser_on and not rapid, False, now, duration)
         if duration <= 0.0:
             self.positions = list(target)
             self.ok()
@@ -487,10 +520,12 @@ class GrblSimulator:
         for index, axis in enumerate(("X", "Y", "Z")):
             if axis in words:
                 target[index] = self.positions[index] + words[axis] if relative else words[axis]
-        feed = words.get("F", self.feed)
-        distance = math.dist(self.positions, tuple(target))
+        start = tuple(self.positions)
+        target_tuple = tuple(target)
+        feed = self.limit_feed(start, target_tuple, max(words.get("F", self.feed), 1.0))
+        distance = math.dist(start, target_tuple)
         duration = 0.0 if distance < 1e-9 else distance / (max(feed, 1.0) / 60.0)
-        self.jog = Motion(tuple(self.positions), tuple(target), feed, False, True, now, min(duration, 120.0))
+        self.jog = Motion(start, target_tuple, feed, False, True, now, min(duration, 120.0))
         self.ok()
         if not self.args.quiet:
             self.log(f"jog to x={target[0]:.1f} y={target[1]:.1f} at {feed:.0f} mm/min")

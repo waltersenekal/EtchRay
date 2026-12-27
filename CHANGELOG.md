@@ -8,6 +8,53 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.6] — 2026-12-27
+
+### Added
+
+- **Model Context Protocol (MCP) servers (#17):** the desktop app has an optional local MCP server
+  at `http://127.0.0.1:8789/mcp` with a settings tab, token authentication, tool discovery,
+  per-tool toggles, an activity log and 32 document/machine tools. Design tools create, edit,
+  check and preview the workspace; machine tools require the explicit **Work directly with your
+  machines** risk agreement, and starting or resuming a laser job asks for approval in EtchRay.
+  The farm daemon has `POST /mcp` with the same token auth, `[mcp]` configuration, console
+  Settings toggles and audit trail (`mcp.<tool>`); machine/job tools stay hidden until an admin
+  enables the risk agreement and still obey each machine's start authority and service lock.
+- **Layer reordering:** drag a layer by its handle or use the right-click **Move layer up/down**
+  menu. The layer list order is the processing order (top cuts first) for jobs, Cut Order,
+  palettes, the Move to Layer menu and MCP `list_layers`. Custom order is saved in `.etchray`.
+- **Open-stroke outline handling:** open lines and curves on Line layers are no longer flagged as
+  broken outlines. Instead, EtchRay warns about outlines that look closed but have a small gap
+  (relative to path length, or separate lines whose ends stop within 2 mm). Warnings can be
+  **ignored**, saved with the project and undone; before starting a job with pending warnings,
+  the confirmation lists them and asks whether to continue.
+- **Tabbed Settings:** the Settings window is split into General, Appearance, Backup, Remote,
+  Farm and MCP tabs, anchored at a fixed top-left so switching tabs only grows/shrinks down and
+  right.
+- **Extend tool** in the left toolbar, and **Break Apart** / **Offset** in the canvas context
+  menu. **Double-click a compound path** to select one component.
+- **Self-install updates and Windows installer (#13):** update checks can install AppImage,
+  `.deb`, portable and Windows zip/installer builds the same way EtchRay was installed, and the
+  release now publishes the Inno Setup `EtchRay-<version>-windows-x86_64-setup.exe`.
+
+### Changed
+
+- Settings and MCP farm console settings are editable in the console; farm plans, queues, jobs
+  and tools remain protected by API tokens, roles, service locks and the audit trail.
+- Preview clips the job to the work area and simulates from the machine's start position.
+- Canvas allows zooming in much further.
+- Trim shows a hover preview of only the piece that will be removed.
+- Dependencies and the Rust toolchain were updated to current releases.
+- Release checks guard version-bearing screenshots against stale versions.
+
+### Fixed
+
+- Framing paths are aligned and speed limits are enforced on motion commands.
+- Trim recognizes near-touching and tangent outline contacts.
+- Selecting a thin line from the resize handles no longer resizes it unexpectedly.
+- SVG/DXF imports drop tiny corner spikes before drawing.
+- Overlapping open lines that form a closed outline can be repaired with **Join and close**.
+
 ## [0.3.5] — 2026-12-24
 
 ### Changed

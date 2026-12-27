@@ -37,8 +37,8 @@ fn home_jog_and_frame_move_the_head_with_the_laser_off() {
     assert_eq!(e.overruns, 0);
     let h = e.head_mm();
     assert!(
-        (h.0 - 20.0).abs() < 0.05 && (h.1 - 160.0).abs() < 0.05,
-        "{h:?}"
+        (h.0 - 110.0).abs() < 0.05 && (h.1 - 120.0).abs() < 0.05,
+        "framing should return to the starting position, got {h:?}"
     );
     drop(e);
     // Home de nuevo.

@@ -55,29 +55,29 @@
 
   <section id="new">
     <div class="section-head">
-      <h2>New in EtchRay 0.3.5</h2>
-      <p>Prebuilt macOS downloads are paused while GitHub-hosted macOS runner capacity is constrained; macOS users build locally for now.</p>
+      <h2>New in EtchRay 0.3.6</h2>
+      <p>MCP servers for AI assistants, reorderable layers, clearer outline warnings, tabbed Settings, self-install updates and the Windows installer.</p>
     </div>
     <div class="showcase-grid">
       <article class="showcase-card">
-        <img src="assets/devices-dialog.png" alt="The Devices window with Find My Laser, Create Manually and Import">
+        <img src="assets/settings-origin-fonts.png" alt="EtchRay Settings with tabs for General, Appearance, Backup, Remote, Farm and MCP">
         <div>
-          <h3>Moshiboard, Newly and M3 PWM</h3>
-          <p>Add a Moshiboard MS10105 or NewlyDraw / Newly controller over USB, or enable hardware PWM on an M3 Nano K40 board. The new drivers include homing, jogging, laser-off framing and streamed jobs; hardware validation is still needed.</p>
+          <h3>MCP servers for AI assistants</h3>
+          <p>Let a local AI client create and edit designs, render previews and—after the explicit risk agreement and per-action approval—control the laser. The farm daemon offers authenticated MCP tools with admin toggles and audit logging too.</p>
+        </div>
+      </article>
+      <article class="showcase-card">
+        <img src="assets/workspace-annotated.png" alt="EtchRay workspace with the reorderable layer list and the laser controls">
+        <div>
+          <h3>Reorder layers and clearer warnings</h3>
+          <p>Drag layers into the order you want cut, or use the right-click menu. Open cut lines are no longer flagged; near-closed gaps and unjoined outlines are, with Ignore and a pre-start warning check.</p>
         </div>
       </article>
       <article class="showcase-card">
         <img src="assets/about-dialog.png" alt="The About window showing the EtchRay version and build source">
         <div>
-          <h3>macOS: build locally for now</h3>
-          <p>Prebuilt macOS app/DMG downloads are temporarily paused because GitHub-hosted macOS runners kept timing out. Build <code>EtchRay.app</code> locally with the Xcode command-line tools and <code>sh scripts/macos-app.sh</code>; prebuilt macOS downloads will return when GitHub has enough capacity.</p>
-        </div>
-      </article>
-      <article class="showcase-card">
-        <img src="assets/find-my-laser-network.png" alt="Find My Laser on the network page with local subnet, controller type and TCP port options">
-        <div>
-          <h3>EZCad2 fix and 0.3.2 highlights</h3>
-          <p>Galvo EZCad2 boards connect reliably (#12 fix). Network discovery, live progress/ETC, update checks and the EtchRay Farm bundle from 0.3.2 are included.</p>
+          <h3>Self-install updates and Windows installer</h3>
+          <p>Update checks install AppImage, Debian, portable and Windows builds the same way EtchRay was installed. Windows releases now include an Inno Setup installer.</p>
         </div>
       </article>
     </div>
@@ -183,7 +183,7 @@
       <h2>Free software for everyone</h2>
       <p>EtchRay is GPL-3.0-or-later. It is free to use, study, modify and share. There are no accounts, paid tiers, advertising, sponsors or donation requests.</p>
     </div>
-    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.5 pauses prebuilt macOS downloads while GitHub-hosted macOS runner capacity is constrained, and updates CI actions for Node 24; Moshiboard, NewlyDraw and M3 hardware PWM remain included from 0.3.4.</p>
+    <p>Anyone can contribute: code, documentation, translations, bug reports, device reports or design feedback. Open a pull request against the current release branch, or start an issue on GitHub. EtchRay 0.3.6 adds MCP servers for the desktop and farm, reorderable layers, clearer outline warnings with Ignore and pre-start checks, tabbed Settings, and self-install updates including the Windows installer. Prebuilt macOS downloads remain paused while GitHub-hosted macOS runners are capacity-constrained; macOS users build locally.</p>
     <div class="actions">
       <a class="button" href="https://github.com/waltersenekal/EtchRay/blob/main/CONTRIBUTING.md">How to contribute</a>
       <a class="button" href="https://github.com/waltersenekal/EtchRay/issues">Issues &amp; ideas</a>

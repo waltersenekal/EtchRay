@@ -106,7 +106,7 @@ jobs:
 
             Automated release for EtchRay ${{ needs.prepare.outputs.version }}.
 
-            - **Windows:** `EtchRay-*-windows-x86_64.zip`
+            - **Windows:** `EtchRay-*-windows-x86_64-setup.exe` (installer) and `EtchRay-*-windows-x86_64.zip` (portable)
             - **Linux:** `EtchRay-*-linux-x86_64.tar.gz`, `EtchRay-*-linux-x86_64.deb` and `EtchRay-*-linux-x86_64.AppImage`
             - **EtchRay Farm (Linux server bundle):** `EtchRayFarm-*-linux-x86_64.tar.gz` (`etchrayd` server, web console and farm docs)
 
@@ -115,7 +115,7 @@ jobs:
 
             Full changelog: https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md
 
-            Linux packages are built on Ubuntu 22.04 (the `.deb` installs with `sudo apt install ./EtchRay-*-linux-x86_64.deb`; the AppImage runs without installation). The Windows executable is not code-signed;
+            Linux packages are built on Ubuntu 22.04 (the `.deb` installs with `sudo apt install ./EtchRay-*-linux-x86_64.deb`; the AppImage runs without installation). The Windows installer offers a per-user install under LocalAppData or an all-users install under Program Files, with Start menu/desktop shortcuts, optional `.etchray` file association and an uninstaller; the zip remains portable. The Windows installer and executable are not code-signed;
             Windows may ask for confirmation on first launch.
 
             **macOS:** prebuilt macOS downloads are temporarily paused while GitHub-hosted macOS

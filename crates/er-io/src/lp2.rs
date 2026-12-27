@@ -290,7 +290,8 @@ pub fn import(data: &[u8], fonts: &FontLibrary) -> Result<LbProject, String> {
         }
         let mut bytes = Vec::new();
         f.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        files.insert(f.name().to_string(), bytes);
+        let name = f.name().map_err(|e| e.to_string())?.into_owned();
+        files.insert(name, bytes);
     }
     let project = files.remove(".lpproject").ok_or("not a LaserPecker project (no .lpproject inside)")?;
     let project: Value = serde_json::from_slice(&project).map_err(|e| format!("the project couldn't be read: {e}"))?;

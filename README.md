@@ -60,47 +60,51 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 
 ## New in this release
 
-### Find My Laser on USB or on the network
+### MCP servers for AI assistants
 
-**Find My Laser** now asks whether the laser is connected by **USB** or over the **network**. USB
-scans serial ports as before. Network scans the whole local subnet (using the computer's real
-netmask) or an IP range you choose. Pick the controller type from **Other**, **GRBL / G-code** or
-**Ruida**: Ruida uses its fixed UDP port, while GRBL and Other accept a port list or an all-ports
-search with a longer-search warning. Only devices that answer as that controller are reported, and
-a network GRBL controller can be added with its host and TCP port.
+EtchRay 0.3.6 adds an optional **Model Context Protocol** server to both the desktop app and the
+EtchRay Farm daemon. In the desktop app, open **Settings → MCP**, enable the local server at
+`http://127.0.0.1:8789/mcp`, copy its token, and connect an AI client such as OpenCode or Claude
+with the token as `Authorization: Bearer <token>`. Design tools create and edit shapes, text,
+layers and plans, run Design Check and return rendered PNG previews. Machine tools stay hidden
+until you tick **Work directly with your machines**; starting or resuming a laser job still asks
+for approval in an EtchRay window, while laser-off moving, homing, framing and connecting do not.
+Each tool can be toggled, and recent activity is shown in the settings tab.
 
-![Find My Laser scanning the local network for controllers](assets/screenshots/find-my-laser-network.png)
+The farm daemon serves MCP at `POST /mcp` using its existing API tokens, roles and audit trail.
+Admins enable machine control and choose which tools are offered under **Settings** in the farm
+console; starting or resuming a job still obeys each machine's start authority and service lock.
 
-### Live progress, finish time and the nozzle on the design
+### Reorderable layers
 
-Running jobs show elapsed time, estimated total time and **ETC** as the local clock time, recalculated
-from the controller's progress. Controllers that do not report progress (Ruida and galvo) show
-elapsed running time; Ruida completion is detected when the controller stops moving after starting.
-The remote monitoring page recalculates remaining time in the same way. During a job the live nozzle
-marker shows the actual position on the design and follows the selected rotary axis (Y, Z or A).
+Drag a layer by its handle in the **Cuts/Layers** panel, or right-click and choose **Move layer
+up** / **Move layer down**. The list is the processing order: the top layer cuts first. Jobs, Cut
+Order, the palette, the Move to Layer menu and MCP layer listing all follow the same order, and
+the custom order is saved in the `.etchray` project.
+
+### Clearer outline warnings and tabbed Settings
+
+Open lines and curves on **Line** layers are valid cut or score strokes and are no longer reported
+as broken outlines. EtchRay still warns about outlines that look closed but stop short of meeting
+(the gap is small compared with the path, or separate lines stop within 2 mm), and about closed
+outlines that are not joined. Every warning now has **Ignore** (saved with the project and
+undoable), and **Start** lists pending warnings and asks whether to continue before firing.
+
+The Settings window is split into **General**, **Appearance**, **Backup**, **Remote**, **Farm**
+and **MCP** tabs, anchored at the top-left so switching tabs only grows or shrinks the window down
+and right. See [Settings tabs and origin](docs/manual/manual.html#origin).
 
 <p align="center">
-  <img src="assets/screenshots/rotary-workspace.png" alt="Rotary work area on the canvas with centre and quarter alignment guides and the rotary quick settings in the Laser panel" width="49%">
-  <img src="assets/screenshots/rotary-preview.png" alt="Rotary Preview showing the design on a turning cylinder" width="49%">
+  <img src="assets/screenshots/settings-origin-fonts.png" alt="Tabbed EtchRay Settings window showing the General tab with units, machine origin, embedded fonts and startup updates" width="60%">
 </p>
 
-### Update checks and Help menu
+### Self-install updates and Windows installer
 
-EtchRay checks GitHub for a newer release on startup; switch it off under **Settings → Updates →
-Check for updates on startup**. **Help → Check for updates** shows the result and links to the release,
-**Help → Help guide** opens the online manual, and **Help → About** sits at the end of the menu.
-
-<p align="center">
-  <img src="assets/screenshots/settings-origin-fonts.png" alt="EtchRay Settings showing machine origin, embedded fonts and Check for updates on startup" width="60%">
-</p>
-
-### EtchRay Farm release bundle
-
-The Linux release now includes **`EtchRayFarm-<version>-linux-x86_64.tar.gz`**: the farm server, the
-built web console, Dockerfile, Compose files (with Caddy for HTTP/HTTPS), setup guide and release
-documents. Farm jobs now honour each machine's origin corner, including queued work and plans saved
-by 0.3.1; new machines default to the usual origin for their controller. The console's machine
-import summary closes properly and the serial port picker stays open while typing or refreshing.
+Update checks can install the new version the same way EtchRay was installed: an AppImage is saved
+alongside the old one, a portable executable or Windows zip is replaced in place, a Debian package
+is installed with apt, and the Windows installer runs silently when EtchRay restarts. Downloads
+are verified against the release's `SHA256SUMS.txt` first. Releases now also publish the Inno Setup
+`EtchRay-<version>-windows-x86_64-setup.exe`.
 
 ---
 
@@ -115,12 +119,13 @@ import summary closes properly and the serial port picker stays open while typin
 - **Opens RDWorks files:** `.rld` projects saved by RDWorks V8 open with their layers (colour, mode, speed, power, output), lines and curves, text, pictures and groups.
 - **Opens LaserPecker Design Space files:** `.lp2` projects open with their shapes, text, pictures and groups on Fill, Picture, Line and Cut layers, with each layer's depth, power, passes and resolution.
 - **Accurate preview:** see every burn, overscan and travel move with a scrubber and a time estimate before you fire the laser, or play the job as a simulation. With rotary enabled, Preview shows the job on a turning cylinder instead of a flat bed.
-- **Check Design:** finds broken outlines, duplicates, shared edges, tiny leftovers and shapes off the bed before a job, with one-click fixes. Each broken outline is reported on its own — an open line, a gap, or lines that meet end to end but were never joined — with the exact spot to zoom to and a safe **Join** or **Close** repair. Double-click a problem (in the check window, or the warning in the status bar) to jump to it and again to step through the rest.
+- **Check Design:** finds near-closed outlines, duplicates, shared edges, tiny leftovers and shapes off the bed before a job, with one-click fixes and **Ignore** for intentional warnings. Open lines and curves on Line layers are valid strokes; a box or loop with a small gap, or lines that meet end to end without being joined, are reported with the exact spot to zoom to and a safe **Join**, **Close** or **Ignore** action. Double-click a problem (in the check window, or the warning in the status bar) to jump to it and again to step through the rest. Starting a job with pending warnings asks whether to continue.
 - **Variable text:** serial numbers, dates and CSV merge for batches of tags, labels and name plates.
 - **Camera overlay:** line up designs on the material using a webcam over the bed.
 - **Box generator:** finger-jointed boxes and living hinges, sized by inside or outside dimensions, with kerf compensation.
 - **External tools:** **External Tools → boxes.py** opens the public [boxes.py](https://boxes.hackerspace-bamberg.de/) box generator in your browser. EtchRay is not affiliated with boxes.py — we just love what they made and take no credit for their work.
 - **Rotary support:** engrave around tumblers, glasses and other cylinders with a roller or chuck. Set diameter/circumference, workpiece height, direction and orientation; see the work area on the canvas with centre/quarter guides and preview it on a turning cylinder; jobs are clipped to the rotary area.
+- **MCP server:** optional local Model Context Protocol server for AI assistants with document editing, preview images, machine tools gated by a risk agreement, per-tool toggles and approval before a laser job starts; the farm daemon serves MCP too. See the manual for setup.
 - **Remote monitoring:** watch progress, elapsed time, recalculated time left and the camera from your phone, and pause or stop the job.
 - **Share to Device:** save the project and scan a QR code to download it to a phone or tablet on the same network.
 - **Portable text:** text stores its outline, and fonts used by text can optionally be embedded in the project for editing on other computers.
@@ -335,19 +340,19 @@ You can also drag files onto the window to import them.
 - **[Online user manual](https://etchray.com/manual.html)** — browsable guide with every chapter and feature, including network discovery, rotary, origin, updates and the farm.
 - **[User manual (PDF)](docs/manual/EtchRay-User-Manual.pdf)** — the same illustrated guide for offline reading, included with the packaged builds.
 - **[Changelog](CHANGELOG.md)** — what changed in each version.
-- **Check for updates** — in the Help menu, or automatically on startup (can be turned off in Settings → Updates).
+- **Check for updates** — in the Help menu, or automatically on startup (can be turned off in Settings → Updates); offers to install the update the same way EtchRay was installed.
 - **[Contributing](CONTRIBUTING.md)** — branch workflow, coding expectations and how to send changes.
 - **[Issues](https://github.com/waltersenekal/EtchRay/issues)** — bug reports and feature requests.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Windows releases include an installer (`EtchRay-<version>-windows-x86_64-setup.exe`) and a portable zip. Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 **macOS downloads are temporarily paused.** GitHub-hosted macOS runners are capacity-constrained and release jobs kept timing out waiting for one, so prebuilt macOS app/DMG downloads are not attached to releases for now. macOS users can build locally from source with the Xcode command-line tools and `sh scripts/macos-app.sh` (see below); prebuilt macOS downloads will return when GitHub has enough macOS capacity.
 
 ### Requirements
 
-- **Rust** 1.88 or newer (latest stable recommended). Install it from [rustup.rs](https://rustup.rs).
+- **Rust** 1.96 or newer (latest stable recommended). Install it from [rustup.rs](https://rustup.rs).
 - **Windows:** the *Desktop development with C++* workload from the Visual Studio Build Tools. It includes the Windows SDK, which EtchRay uses to embed its icon.
 - **Linux (Ubuntu / Debian):** a C compiler, `pkg-config`, and the development files for udev (serial ports), clang (the camera bindings) and the keyboard / windowing libraries:
 
@@ -386,7 +391,16 @@ sh scripts/windows-zip.sh
 
 On Linux or macOS it cross-compiles with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which needs clang and downloads the Microsoft C runtime and Windows SDK on the first run; on Windows it uses a normal `cargo build`. The zip ends up in `dist/EtchRay-<version>-windows-x86_64.zip`, with `etchray.exe`, the README, licence and build information.
 
-The zip is unsigned, so Windows SmartScreen may warn on first run.
+To wrap that zip in the Windows installer wizard (Install for me only or Install for all users under Program Files, Start menu/desktop shortcuts, optional `.etchray` association and uninstaller), install [Inno Setup](https://jrsoftware.org/isinfo.php) 6 or newer, then run:
+
+```bash
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+python3 scripts/windows-installer.py --version "$VERSION" --zip "dist/EtchRay-$VERSION-windows-x86_64.zip"
+```
+
+It writes `dist/EtchRay-<version>-windows-x86_64-setup.exe`. The release workflow builds both the installer and the portable zip.
+
+The Windows installer and zip are unsigned, so Windows SmartScreen may warn on first run.
 
 **Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb` or AppImage:
 
@@ -396,7 +410,7 @@ sh scripts/linux-deb.sh
 sh scripts/linux-appimage.sh
 ```
 
-The `.deb` installs `etchray` with its desktop entry, icons and documentation; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
+The `.deb` installs `etchray` with its application-menu entry, icons, documentation and a desktop shortcut for the installing user; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
 
 EtchRay has no telemetry and does not contact an EtchRay server. It uses the network only for a laser controller you configure (for example Ruida over Ethernet or a network G-code bridge), to check GitHub for a newer release when update checks are enabled, and for the optional remote-monitoring page on the local network. See [PRIVACY.md](PRIVACY.md) for the details.
 
@@ -572,12 +586,12 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_5`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_6`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_5`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_6`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
 release-branch pull request beforehand, so no automation commits to `main`. Prebuilt macOS

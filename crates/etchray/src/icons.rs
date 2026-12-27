@@ -58,6 +58,7 @@ pub enum Icon {
     Barcode,
     Corner,
     Trim,
+    Extend,
     Knife,
     Dimension,
     Eraser,
@@ -496,6 +497,13 @@ pub fn paint(p: &egui::Painter, r: Rect, icon: Icon, ink: Color32, accent: Color
             line(&[(0.7, 0.5), (0.95, 0.5)], s);
             line(&[(0.4, 0.4), (0.6, 0.6)], a);
             line(&[(0.4, 0.6), (0.6, 0.4)], a);
+        }
+        Icon::Extend => {
+            // A short line growing (accent arrow) until it meets the next outline.
+            line(&[(0.7, 0.1), (0.7, 0.9)], s);
+            line(&[(0.05, 0.5), (0.28, 0.5)], s);
+            line(&[(0.28, 0.5), (0.68, 0.5)], a);
+            line(&[(0.56, 0.4), (0.68, 0.5), (0.56, 0.6)], a);
         }
         Icon::Knife => {
             // A blade (accent) on a handle, cutting a shape.

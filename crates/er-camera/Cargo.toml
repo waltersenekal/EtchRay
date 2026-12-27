@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 er-geom = { path = "../er-geom" }
 nokhwa = { version = "0.10.11", features = ["input-native", "output-threaded"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 
 # macOS: listing every video device (USB cameras included) through AVFoundation directly. The same
 # version nokhwa already uses.

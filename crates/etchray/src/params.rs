@@ -97,14 +97,14 @@ impl EtchRayApp {
                         ui.horizontal(|ui| match &mut c.kind {
                             ConstraintKind::Size { axis, anchor, .. } => {
                                 ui.weak("keep");
-                                anchor_combo(ui, egui::Id::new(("size-anchor", i)), anchor, *axis);
+                                anchor_combo(ui, egui::Id::unique(("size-anchor", i)), anchor, *axis);
                                 ui.weak("edge still");
                             }
                             ConstraintKind::Distance { axis, from_anchor, to_anchor, .. } => {
                                 ui.weak("from");
-                                anchor_combo(ui, egui::Id::new(("from-anchor", i)), from_anchor, *axis);
+                                anchor_combo(ui, egui::Id::unique(("from-anchor", i)), from_anchor, *axis);
                                 ui.weak("to");
-                                anchor_combo(ui, egui::Id::new(("to-anchor", i)), to_anchor, *axis);
+                                anchor_combo(ui, egui::Id::unique(("to-anchor", i)), to_anchor, *axis);
                             }
                         });
                     });

@@ -7,5 +7,5 @@ license.workspace = true
 [dependencies]
 base64 = "0.23.1"
 er-geom = { path = "../er-geom" }
-serde = { version = "1.0.229", features = ["derive", "rc"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1.0.157"

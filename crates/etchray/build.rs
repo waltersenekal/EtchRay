@@ -107,7 +107,7 @@ fn main() {
 
     let svg_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brand/etchray.svg");
     let svg = std::fs::read(&svg_path).unwrap_or_else(|e| panic!("cannot read {}: {e}", svg_path.display()));
-    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default())
+    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
         .unwrap_or_else(|e| panic!("cannot parse {}: {e}", svg_path.display()));
 
     // Render each size once: the .ico sizes and the desktop sizes overlap.
