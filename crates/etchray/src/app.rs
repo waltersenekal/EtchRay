@@ -646,8 +646,9 @@ impl EtchRayApp {
         let mut layers = self.doc.palette_layers();
         if self.current_layer < CUT_LAYER_COUNT && !layers.contains(&self.current_layer) {
             layers.push(self.current_layer);
-            layers.sort_unstable();
         }
+        let order = self.doc.layer_order();
+        layers.sort_by_key(|i| order.iter().position(|j| j == i).unwrap_or(usize::MAX));
         ui.menu_button("Move to Layer", |ui| {
             for &i in &layers {
                 let here = on == Some(i);

@@ -401,7 +401,8 @@ impl Job {
 /// cuts them, each starting where and running the way it will be cut: one pass of each layer.
 pub fn cut_order(doc: &Document) -> Vec<Vec<Point>> {
     let mut out = Vec::new();
-    for (index, settings) in doc.layers.iter().enumerate() {
+    for index in doc.layer_order() {
+        let settings = &doc.layers[index];
         if er_doc::is_tool_layer(index) || !settings.output || !matches!(settings.mode, LayerMode::Line | LayerMode::FillThenLine) {
             continue;
         }
@@ -423,7 +424,8 @@ fn open_vectors(shapes: &[&Shape]) -> usize {
 /// Builds the job. With `only` set, just those shapes are output ("cut selected").
 pub fn build(doc: &Document, only: Option<&BTreeSet<u64>>, options: BuildOptions) -> Job {
     let mut job = Job::default();
-    for (index, layer) in doc.layers.iter().enumerate() {
+    for index in doc.layer_order() {
+        let layer = &doc.layers[index];
         let mut settings = layer.clone();
         // The machine can set fill spacing from its spot size and overlap instead of the
         // layer's own interval.
@@ -502,6 +504,25 @@ pub fn build(doc: &Document, only: Option<&BTreeSet<u64>>, options: BuildOptions
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_job_follows_the_document_layer_order_top_to_bottom() {
+        use er_doc::ShapeKind;
+        use er_geom::Affine;
+
+        let mut doc = Document::default();
+        doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&[Point::new(0.0, 0.0), Point::new(10.0, 0.0)], true)), Affine::IDENTITY, 0);
+        doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&[Point::new(20.0, 0.0), Point::new(30.0, 0.0)], true)), Affine::IDENTITY, 1);
+        let before = build(&doc, None, BuildOptions::default());
+        assert_eq!(before.layers.iter().map(|l| l.index).collect::<Vec<_>>(), vec![0, 1]);
+        // Move layer 01 below layer 02: both the job and the on-canvas cut order follow.
+        assert!(doc.reorder_layers(&[1, 0]));
+        let after = build(&doc, None, BuildOptions::default());
+        assert_eq!(after.layers.iter().map(|l| l.index).collect::<Vec<_>>(), vec![1, 0]);
+        let order = cut_order(&doc);
+        assert_eq!(order.len(), 2);
+        assert_eq!(order[0][0], Point::new(20.0, 0.0), "layer 02 cuts first after moving it to the top");
+    }
 
     #[test]
     fn clipping_cuts_paths_at_the_workarea() {

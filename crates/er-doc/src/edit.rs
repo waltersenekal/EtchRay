@@ -1177,6 +1177,7 @@ mod tests {
     fn rotary_project_settings_survive_a_project_round_trip() {
         let mut doc = Document {
             ignored_issues: Vec::new(),
+            layer_order: Vec::new(),
             rotary: Some(crate::ProjectRotary {
                 enabled: true,
                 circumference: 230.5,

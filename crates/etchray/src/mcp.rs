@@ -1008,21 +1008,21 @@ impl EtchRayApp {
 
     fn mcp_list_layers(&self, args: &Value) -> Result<Value, String> {
         let all = opt_bool(args, "all")?.unwrap_or(false);
+        let order = self.doc.layer_order();
         let indices: Vec<usize> = if all {
-            (0..LAYER_COUNT).collect()
+            order
         } else {
-            let mut used = self.doc.used_layers();
-            used.push(self.current_layer);
-            used.sort_unstable();
-            used.dedup();
-            used
+            let used = self.doc.used_layers();
+            order.into_iter().filter(|i| used.contains(i) || *i == self.current_layer).collect()
         };
         let layers: Vec<Value> = indices
             .into_iter()
             .filter(|i| *i < LAYER_COUNT)
-            .map(|i| {
+            .enumerate()
+            .map(|(position, i)| {
                 let l = &self.doc.layers[i];
                 json!({
+                    "order": position + 1,
                     "index": i,
                     "label": er_doc::layer_label(i),
                     "name": l.name,

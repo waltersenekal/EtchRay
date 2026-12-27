@@ -802,6 +802,10 @@ pub struct Document {
     pub shapes: Vec<Shape>,
     #[serde(with = "layer_list")]
     pub layers: Vec<Layer>,
+    /// Processing/display order of layer indices, top (cut first) to bottom. Empty means the
+    /// natural order 0..LAYER_COUNT.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer_order: Vec<usize>,
     /// Work area size in mm (width, height).
     pub bed_size: (f64, f64),
     /// Serial number and CSV data for variable text.
@@ -831,6 +835,7 @@ impl Default for Document {
             format_version: FORMAT_VERSION,
             shapes: Vec::new(),
             layers: (0..LAYER_COUNT).map(Layer::new).collect(),
+            layer_order: Vec::new(),
             bed_size: (600.0, 400.0),
             variables: vars::VariableText::default(),
             guides: Vec::new(),
@@ -956,20 +961,91 @@ impl Document {
             .map(|s| s.id)
     }
 
-    /// Layer indices that have at least one shape, in ascending order.
+    /// The layer indices in processing/display order, top (cut first) to bottom.
+    pub fn layer_order(&self) -> Vec<usize> {
+        let mut order = Vec::with_capacity(LAYER_COUNT);
+        let mut seen = [false; LAYER_COUNT];
+        for &index in &self.layer_order {
+            if index < LAYER_COUNT && !seen[index] {
+                seen[index] = true;
+                order.push(index);
+            }
+        }
+        for index in 0..LAYER_COUNT {
+            if !seen[index] {
+                order.push(index);
+            }
+        }
+        order
+    }
+
+    /// Replaces the layer order, normalizing invalid/duplicate indices away. Identity order is
+    /// stored as empty so existing files stay unchanged until the user reorders something.
+    pub fn set_layer_order(&mut self, order: Vec<usize>) {
+        let mut full = Vec::with_capacity(LAYER_COUNT);
+        let mut seen = [false; LAYER_COUNT];
+        for index in order {
+            if index < LAYER_COUNT && !seen[index] {
+                seen[index] = true;
+                full.push(index);
+            }
+        }
+        for index in 0..LAYER_COUNT {
+            if !seen[index] {
+                full.push(index);
+            }
+        }
+        self.layer_order = if full.iter().copied().eq(0..LAYER_COUNT) { Vec::new() } else { full };
+    }
+
+    /// Moves the given layers among the positions they already occupy, keeping every other layer
+    /// in place. Used by the Layers panel to reorder the visible rows. Returns whether it changed.
+    pub fn reorder_layers(&mut self, ordered: &[usize]) -> bool {
+        let mut chosen = [false; LAYER_COUNT];
+        for &index in ordered {
+            if index >= LAYER_COUNT || chosen[index] {
+                return false;
+            }
+            chosen[index] = true;
+        }
+        if ordered.is_empty() {
+            return false;
+        }
+        let before = self.layer_order();
+        let mut next = ordered.iter().copied();
+        let mut full = before.clone();
+        for slot in &mut full {
+            if chosen[*slot] {
+                if let Some(index) = next.next() {
+                    *slot = index;
+                }
+            }
+        }
+        if full == before {
+            return false;
+        }
+        self.set_layer_order(full);
+        true
+    }
+
+    /// Layer indices that have at least one shape, in processing/display order.
     pub fn used_layers(&self) -> Vec<usize> {
         let mut used = [false; LAYER_COUNT];
         for s in &self.shapes {
             used[s.layer] = true;
         }
-        (0..LAYER_COUNT).filter(|&i| used[i]).collect()
+        self.layer_order().into_iter().filter(|&i| used[i]).collect()
     }
 
     /// The layers shown in the palette: any the user added and any with shapes on them (colour
-    /// layers only, in order), or just the first layer when there are none.
+    /// layers only, in processing order), or just the first layer when there are none.
     pub fn palette_layers(&self) -> Vec<usize> {
         let used = self.used_layers();
-        let shown: Vec<usize> = (0..CUT_LAYER_COUNT).filter(|&i| self.layers[i].added || used.contains(&i)).collect();
+        let shown: Vec<usize> = self
+            .layer_order()
+            .into_iter()
+            .filter(|&i| i < CUT_LAYER_COUNT && (self.layers[i].added || used.contains(&i)))
+            .collect();
         if shown.is_empty() { vec![0] } else { shown }
     }
 
@@ -1072,6 +1148,8 @@ impl Document {
         }
         doc.tool_layers_off();
         doc.renumber_default_names();
+        let order = doc.layer_order();
+        doc.set_layer_order(order);
         let max_id = doc.shapes.iter().map(|s| s.id).max().unwrap_or(0);
         doc.next_id = doc.next_id.max(max_id + 1);
         Ok(doc)
@@ -1182,5 +1260,50 @@ impl History {
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
+    }
+}
+
+#[cfg(test)]
+mod layer_order_tests {
+    use super::*;
+    use er_geom::{Affine, Point};
+
+    #[test]
+    fn reordered_layers_keep_their_identity_and_follow_the_saved_order() {
+        let mut doc = Document::default();
+        let p = |x: f64| vec![Point::new(x, 0.0), Point::new(x + 5.0, 5.0)];
+        let a = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&p(0.0), false)), Affine::IDENTITY, 0);
+        let b = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&p(20.0), false)), Affine::IDENTITY, 1);
+        assert_eq!(doc.used_layers(), vec![0, 1]);
+        assert!(doc.reorder_layers(&[1, 0]));
+        assert_eq!(doc.layer_order()[..2], [1, 0]);
+        assert_eq!(doc.used_layers(), vec![1, 0]);
+        assert_eq!(doc.palette_layers(), vec![1, 0]);
+        // Shapes and layer settings stay attached to their layer identity.
+        assert_eq!(doc.shape(a).unwrap().layer, 0);
+        assert_eq!(doc.shape(b).unwrap().layer, 1);
+
+        // Saved projects keep the custom order, while identity order stays implicit (small files).
+        let saved = doc.to_json().unwrap();
+        let loaded = Document::from_json(&saved).unwrap();
+        assert_eq!(loaded.layer_order()[..2], [1, 0]);
+        let mut identity = Document::default();
+        assert!(!identity.to_json().unwrap().contains("layer_order"));
+        identity.reorder_layers(&[1, 0]);
+        identity.reorder_layers(&[0, 1]);
+        assert!(!identity.to_json().unwrap().contains("layer_order"), "returning to natural order stores nothing");
+    }
+
+    #[test]
+    fn reorder_layers_moves_only_the_given_layers_among_their_slots() {
+        let mut doc = Document::default();
+        // Layer 5 and 10 are in use, with unused layers before/between them.
+        assert!(doc.reorder_layers(&[10, 5]));
+        let order = doc.layer_order();
+        assert_eq!(order[5], 10);
+        assert_eq!(order[10], 5);
+        assert_eq!(order[6], 6, "unrelated layers stay in their slots");
+        assert!(!doc.reorder_layers(&[1, 1]), "duplicates are refused");
+        assert!(!doc.reorder_layers(&[LAYER_COUNT]));
     }
 }
