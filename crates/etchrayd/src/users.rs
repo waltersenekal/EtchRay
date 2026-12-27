@@ -373,12 +373,9 @@ fn check_password(password: &str) -> Result<(), String> {
 }
 
 fn hash_password(password: &str) -> Result<String, String> {
-    use argon2::password_hash::SaltString;
     use argon2::{Argon2, PasswordHasher};
-    // A UUIDv4 is 122 random bits, plenty for a salt, and avoids another random-number dependency.
-    let salt = SaltString::encode_b64(uuid::Uuid::new_v4().as_bytes()).map_err(|e| format!("cannot make a salt: {e}"))?;
     Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map(|hash| hash.to_string())
         .map_err(|e| format!("cannot hash the password: {e}"))
 }

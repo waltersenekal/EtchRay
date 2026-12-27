@@ -5,8 +5,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-geo = "0.33.1"
+geo = "0.34.0"
 rayon = "1.12.0"
-kurbo = { version = "0.13.1", features = ["serde"] }
-serde = { version = "1.0.229", features = ["derive"] }
+kurbo = { version = "0.13.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
 linesweeper = "0.5"

@@ -10,6 +10,7 @@ mod auth;
 mod config;
 mod farm;
 mod import;
+mod mcp;
 mod plans;
 mod real;
 mod store;

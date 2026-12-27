@@ -139,12 +139,12 @@ pub fn render(job: &Job, area: Rect, px_per_mm: f64, material: Material, upto: &
 /// their layer colour (fainter for lower grayscale power), laser-off runs and travel moves faint
 /// when `show_travel`. Drawing into a picture keeps huge jobs (photos are millions of short runs)
 /// as cheap to show as small ones.
-pub fn render_lines(job: &Job, area: Rect, px_per_mm: f64, upto: &Moment, show_travel: bool) -> Picture {
+pub fn render_lines(job: &Job, area: Rect, px_per_mm: f64, upto: &Moment, show_travel: bool, start: Point) -> Picture {
     let width = ((area.width() * px_per_mm).ceil() as usize).max(1);
     let height = ((area.height() * px_per_mm).ceil() as usize).max(1);
     let mut rgb = vec![250u8; width * height * 3];
     let to_px = |p: Point| ((p.x - area.x0) * px_per_mm, (p.y - area.y0) * px_per_mm);
-    let mut pos = Point::ORIGIN;
+    let mut pos = start;
     let mut drawn = 0;
     'layers: for layer in &job.layers {
         let [r, g, b] = layer.settings.rgb(layer.index);

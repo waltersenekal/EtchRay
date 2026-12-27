@@ -119,10 +119,14 @@ impl<T: Transport> LhySession<T> {
             Point::new(min.x, min.y),
         ];
         // Se valida todo el recorrido antes de mover nada.
-        let targets: Vec<(i64, i64)> = corners
+        let start = self.pos;
+        let mut targets: Vec<(i64, i64)> = corners
             .iter()
             .map(|&c| self.machine_mil(c))
             .collect::<Result<_, _>>()?;
+        if let Some(start) = start {
+            targets.push(start);
+        }
         for t in targets {
             self.rapid_to_mil(t)?;
         }

@@ -165,11 +165,16 @@ impl Controller {
     /// Traces the rectangle (machine mm) with the laser off at `speed` mm/s, ending at the start
     /// corner. Each corner is reached before the next move is sent; `abort` stops it.
     pub fn frame(&self, min: (f64, f64), max: (f64, f64), speed: f64, abort: &dyn Fn() -> bool, mut report: impl FnMut(MachineState)) -> Result<()> {
-        let mut at = self.state().map(|s| (s.x, s.y)).unwrap_or(min);
+        let origin = self.state().ok().map(|s| (s.x, s.y));
+        let mut at = origin.unwrap_or(min);
         for (x, y) in [min, (max.0, min.1), max, (min.0, max.1), min] {
             self.move_to(x, y, speed)?;
             self.wait_until_at(x, y, move_time_limit(at, (x, y), speed), abort, &mut report)?;
             at = (x, y);
+        }
+        if let Some((x, y)) = origin {
+            self.move_to(x, y, speed)?;
+            self.wait_until_at(x, y, move_time_limit(at, (x, y), speed), abort, &mut report)?;
         }
         Ok(())
     }

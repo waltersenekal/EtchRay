@@ -224,7 +224,7 @@ pub fn spin(ui: &mut egui::Ui, value: &mut f64, range: std::ops::RangeInclusive<
         let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, h), egui::Sense::hover());
         let enabled = ui.is_enabled();
         for (up, half) in [(true, rect.split_top_bottom_at_fraction(0.5).0), (false, rect.split_top_bottom_at_fraction(0.5).1)] {
-            let id = ui.id().with((rect.min.x as i32, rect.min.y as i32, up));
+            let id = ui.scope_id().with((rect.min.x as i32, rect.min.y as i32, up));
             let r = ui.interact(half, id, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
             let visuals = ui.style().interact(&r);
             ui.painter().rect_filled(half.shrink(0.5), 2.0, if r.hovered() && enabled { visuals.bg_fill } else { ui.visuals().widgets.inactive.weak_bg_fill });

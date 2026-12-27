@@ -8,6 +8,9 @@ use crate::{flatten, polyline_path, BezPath, Point, Vec2};
 use geo::BooleanOps;
 
 const TOLERANCE: f64 = 0.02;
+/// Two outlines this close (mm) are touching for trimming: snapped/drawn lines often end a hair
+/// short of an outline or meet it tangentially, which has no exact segment crossing.
+const CONTACT_TOL: f64 = 0.02;
 
 /// Splits a path into its subpaths (each starting with a move-to).
 fn split_subpaths(path: &BezPath) -> Vec<BezPath> {
@@ -75,6 +78,29 @@ impl Poly {
         out
     }
 
+    /// The part of a closed loop from distance `a` to `b` along increasing distance, wrapping past
+    /// the start when needed. Distances may lie outside `0..total`.
+    fn arc(&self, a: f64, b: f64) -> Vec<Point> {
+        let total = self.total();
+        if !self.closed || total <= 0.0 {
+            return Vec::new();
+        }
+        let start = a.rem_euclid(total);
+        let span = (b - a).clamp(0.0, total);
+        let end = start + span;
+        if end <= total {
+            self.piece(start, end)
+        } else {
+            let mut pts = self.piece(start, total);
+            let mut tail = self.piece(0.0, end - total);
+            if !tail.is_empty() {
+                tail.remove(0);
+            }
+            pts.extend(tail);
+            pts
+        }
+    }
+
     /// Nearest distance along the polyline to `p`, and how far `p` is from it.
     fn project(&self, p: Point) -> (f64, f64) {
         let mut best = (0.0, f64::MAX);
@@ -89,8 +115,10 @@ impl Poly {
         best
     }
 
-    /// Distances along this polyline where it crosses `other` (excluding touching neighbours of itself).
-    fn crossings_with(&self, other: &Poly, same: bool) -> Vec<f64> {
+    /// Distances along this polyline where it crosses `other`, or where `other`'s endpoints come
+    /// within `contact_tol` of it (tangent touches and tiny gaps), excluding touching neighbours of
+    /// itself when `same`.
+    fn crossings_with(&self, other: &Poly, same: bool, contact_tol: f64) -> Vec<f64> {
         let mut out = Vec::new();
         for (i, a) in self.pts.windows(2).enumerate() {
             for (j, b) in other.pts.windows(2).enumerate() {
@@ -105,6 +133,18 @@ impl Poly {
                 if let Some(t) = crossing(a[0], a[1], b[0], b[1]) {
                     out.push(self.len[i] + t * (self.len[i + 1] - self.len[i]));
                 }
+                if contact_tol > 0.0 {
+                    let d = a[1] - a[0];
+                    let len2 = d.hypot2();
+                    if len2 > 1e-18 {
+                        for p in [b[0], b[1]] {
+                            let u = ((p - a[0]).dot(d) / len2).clamp(0.0, 1.0);
+                            if p.distance(a[0] + d * u) <= contact_tol {
+                                out.push(self.len[i] + u * (self.len[i + 1] - self.len[i]));
+                            }
+                        }
+                    }
+                }
             }
         }
         out
@@ -115,11 +155,9 @@ fn polys(path: &BezPath) -> Vec<Poly> {
     flatten(path, TOLERANCE).into_iter().filter(|l| l.points.len() >= 2).map(|l| Poly::new(l.points, l.closed)).collect()
 }
 
-/// Removes the piece of `target`'s outline under `at` (within `tol`), between its nearest crossings
-/// with `cutters` (and with itself) on either side. Open outlines are trimmed back to their ends if
-/// there's no crossing that way. Returns the new outline (possibly empty), or `None` if nothing was
-/// under `at` or a closed outline has no crossings to trim between.
-pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+/// Works out what trimming `target` at `at` does: the new outline and the piece that is removed.
+/// `None` when nothing is under `at` or a closed outline has no crossings to trim between.
+fn trim_parts(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<(BezPath, Vec<Point>)> {
     let subs = split_subpaths(target);
     // Which subpath is under the click.
     let (hit, poly, s_click) = subs
@@ -135,12 +173,12 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
     let mut cuts: Vec<f64> = Vec::new();
     for (i, sp) in subs.iter().enumerate() {
         for other in polys(sp) {
-            cuts.extend(poly.crossings_with(&other, i == hit));
+            cuts.extend(poly.crossings_with(&other, i == hit, CONTACT_TOL));
         }
     }
     for c in cutters {
         for other in polys(c) {
-            cuts.extend(poly.crossings_with(&other, false));
+            cuts.extend(poly.crossings_with(&other, false, CONTACT_TOL));
         }
     }
     let total = poly.total();
@@ -151,6 +189,7 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
     let below = cuts.iter().copied().rev().find(|&s| s < s_click - eps);
     let above = cuts.iter().copied().find(|&s| s > s_click + eps);
     let mut kept: Vec<(Vec<Point>, bool)> = Vec::new();
+    let removed;
     if poly.closed {
         // Keep the rest of the loop: from the crossing after the click, round to the one before it.
         let (lo, hi) = match (below, above) {
@@ -160,6 +199,7 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
             (Some(lo), None) if cuts.len() >= 2 => (lo, cuts[0] + total),
             _ => return None,
         };
+        removed = poly.arc(lo, hi);
         let mut pts = if hi <= total { poly.piece(hi, total) } else { Vec::new() };
         let wrap_end = if lo < 0.0 { lo + total } else { lo };
         let start = if hi > total { hi - total } else { 0.0 };
@@ -172,6 +212,7 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
     } else {
         let lo = below.unwrap_or(0.0);
         let hi = above.unwrap_or(total);
+        removed = poly.piece(lo, hi);
         if lo > eps {
             kept.push((poly.piece(0.0, lo), false));
         }
@@ -191,6 +232,103 @@ pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Optio
             out.extend(sp.iter());
         }
     }
+    Some((out, removed))
+}
+
+/// Removes the piece of `target`'s outline under `at` (within `tol`), between its nearest crossings
+/// with `cutters` (and with itself) on either side. Open outlines are trimmed back to their ends if
+/// there's no crossing that way. Returns the new outline (possibly empty), or `None` if nothing was
+/// under `at` or a closed outline has no crossings to trim between.
+pub fn trim(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+    trim_parts(target, cutters, at, tol).map(|(trimmed, _)| trimmed)
+}
+
+/// The piece of `target`'s outline that [`trim`] would remove at `at`, as an open path (for a
+/// hover preview). `None` when [`trim`] would do nothing.
+pub fn trim_removed(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+    let (_, removed) = trim_parts(target, cutters, at, tol)?;
+    (removed.len() >= 2).then(|| polyline_path(&removed, false))
+}
+
+/// Where the ray from `origin` along `dir` meets segment `a`→`b`, as the positive distance from
+/// `origin`, or `None` when parallel or behind the ray.
+fn ray_hit(origin: Point, dir: Vec2, a: Point, b: Point) -> Option<f64> {
+    let s = b - a;
+    let denom = dir.cross(s);
+    if denom.abs() < 1e-12 {
+        return None;
+    }
+    let q = a - origin;
+    let t = q.cross(s) / denom;
+    let u = q.cross(dir) / denom;
+    (t > 1e-6 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(t)
+}
+
+/// Extends the open end of `target` nearest `at` (within `tol`) along its last segment until it
+/// meets `cutters` (or another subpath of the same path). Returns the new outline, or `None` if
+/// nothing is under `at`, the end is closed, or there is no outline ahead of it.
+pub fn extend(target: &BezPath, cutters: &[BezPath], at: Point, tol: f64) -> Option<BezPath> {
+    let subs = split_subpaths(target);
+    let (hit, poly, s_click) = subs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, sp)| {
+            let p = polys(sp).into_iter().next()?;
+            let (s, d) = p.project(at);
+            (d <= tol).then_some((i, p, s, d))
+        })
+        .min_by(|a, b| a.3.total_cmp(&b.3))
+        .map(|(i, p, s, _)| (i, p, s))?;
+    if poly.closed || poly.pts.len() < 2 {
+        return None;
+    }
+    let total = poly.total();
+    if total <= 1e-9 {
+        return None;
+    }
+    let extend_start = s_click <= total * 0.5;
+    let last = poly.pts.len() - 1;
+    let (origin, prev) = if extend_start { (poly.pts[0], poly.pts[1]) } else { (poly.pts[last], poly.pts[last - 1]) };
+    let d = origin - prev;
+    if d.hypot() <= 1e-9 {
+        return None;
+    }
+    let dir = d.normalize();
+    let mut best: Option<f64> = None;
+    let mut consider = |sp: &BezPath| {
+        for other in polys(sp) {
+            for w in other.pts.windows(2) {
+                if let Some(t) = ray_hit(origin, dir, w[0], w[1])
+                    && best.is_none_or(|b| t < b)
+                {
+                    best = Some(t);
+                }
+            }
+        }
+    };
+    for (i, sp) in subs.iter().enumerate() {
+        if i != hit {
+            consider(sp);
+        }
+    }
+    for c in cutters {
+        consider(c);
+    }
+    let tip = origin + dir * best?;
+    let mut pts = poly.pts.clone();
+    if extend_start {
+        pts[0] = tip;
+    } else {
+        *pts.last_mut().expect("checked above") = tip;
+    }
+    let mut out = BezPath::new();
+    for (i, sp) in subs.iter().enumerate() {
+        if i == hit {
+            out.extend(polyline_path(&pts, false));
+        } else {
+            out.extend(sp.iter());
+        }
+    }
     Some(out)
 }
 
@@ -204,7 +342,7 @@ pub fn knife(path: &BezPath, a: Point, b: Point) -> Option<Vec<BezPath>> {
     }
     let knife_line = Poly::new(vec![a, b], false);
     let lines = polys(path);
-    let crosses: usize = lines.iter().map(|l| knife_line.crossings_with(l, false).len()).sum();
+    let crosses: usize = lines.iter().map(|l| knife_line.crossings_with(l, false, 0.0).len()).sum();
     if crosses == 0 {
         return None;
     }
@@ -228,7 +366,7 @@ pub fn knife(path: &BezPath, a: Point, b: Point) -> Option<Vec<BezPath>> {
     // Open lines: cut at each crossing.
     let mut out = Vec::new();
     for l in &lines {
-        let mut cuts = l.crossings_with(&knife_line, false);
+        let mut cuts = l.crossings_with(&knife_line, false, 0.0);
         cuts.sort_by(|x, y| x.total_cmp(y));
         let mut start = 0.0;
         for c in cuts.into_iter().chain([l.total()]) {

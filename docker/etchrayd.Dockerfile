@@ -9,7 +9,7 @@ COPY web/ ./
 RUN npm run build
 
 # The server. Only etchrayd's dependencies are compiled; the desktop app is not built here.
-FROM rust:1.98-bookworm AS build
+FROM rust:1.101-bookworm AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends pkg-config libudev-dev \
     && rm -rf /var/lib/apt/lists/*

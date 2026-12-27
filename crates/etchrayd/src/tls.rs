@@ -40,7 +40,7 @@ impl Tls {
             std::fs::create_dir_all(&self.dir).map_err(|e| format!("cannot create {}: {e}", self.dir.display()))?;
             let certified = rcgen::generate_simple_self_signed(sans.clone()).map_err(|e| format!("cannot create the certificate: {e}"))?;
             std::fs::write(&cert, certified.cert.pem()).map_err(|e| format!("cannot write {}: {e}", cert.display()))?;
-            crate::config::write_private(&key, &certified.key_pair.serialize_pem()).map_err(|e| format!("cannot write {}: {e}", key.display()))?;
+            crate::config::write_private(&key, &certified.signing_key.serialize_pem()).map_err(|e| format!("cannot write {}: {e}", key.display()))?;
             std::fs::write(&marker, &wanted).map_err(|e| format!("cannot write {}: {e}", marker.display()))?;
         }
         Ok(CertInfo { subject: "EtchRay Farm (self-signed)".into(), sans, not_after: "365 days".into() })

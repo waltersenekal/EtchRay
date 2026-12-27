@@ -38,7 +38,7 @@ impl View {
         let margin = 40.0;
         let zx = (size.x - 2.0 * margin) / area.width().max(1.0) as f32;
         let zy = (size.y - 2.0 * margin) / area.height().max(1.0) as f32;
-        self.zoom = zx.min(zy).clamp(0.05, 200.0);
+        self.zoom = zx.min(zy).clamp(MIN_ZOOM, MAX_ZOOM);
         let centre = egui::vec2(area.center().x as f32, area.center().y as f32) * self.zoom;
         self.offset = size / 2.0 - centre;
     }
@@ -60,6 +60,8 @@ pub enum Tool {
     Corner,
     /// Click a piece of outline to delete it back to where other lines cross it.
     Trim,
+    /// Click near an open line's end to grow it to the next outline ahead.
+    Extend,
     /// Drag a line to split the shapes it cuts through.
     Knife,
     /// Drag between two points to add a dimension (on a tool layer, never cut).
@@ -90,6 +92,7 @@ impl Tool {
             Tool::Measure => Icon::Measure,
             Tool::Corner => Icon::Corner,
             Tool::Trim => Icon::Trim,
+            Tool::Extend => Icon::Extend,
             Tool::Knife => Icon::Knife,
             Tool::Eraser => Icon::Eraser,
             Tool::Dimension => Icon::Dimension,
@@ -112,6 +115,7 @@ impl Tool {
             Tool::Measure => "Measure",
             Tool::Corner => "Round corner",
             Tool::Trim => "Trim",
+            Tool::Extend => "Extend",
             Tool::Knife => "Knife",
             Tool::Eraser => "Image eraser",
             Tool::Dimension => "Dimension",
@@ -131,7 +135,7 @@ impl Tool {
             Tool::Polygon => Some(Key::P),
             Tool::Star => Some(Key::S),
             Tool::Text => Some(Key::T),
-            Tool::PositionLaser | Tool::Corner | Tool::Trim | Tool::Knife | Tool::Dimension | Tool::Eraser | Tool::CutStart => None,
+            Tool::PositionLaser | Tool::Corner | Tool::Trim | Tool::Extend | Tool::Knife | Tool::Dimension | Tool::Eraser | Tool::CutStart => None,
             Tool::ShapeBuilder => Some(Key::B),
             Tool::Measure => Some(Key::M),
         }
@@ -172,6 +176,7 @@ impl Tool {
             ],
             Tool::Measure => &["Drag between two points to see the distance and angle. Nothing is added to the design."],
             Tool::Trim => &["Click a piece of outline to delete it back to the nearest lines crossing it.", "Press Esc when you're done."],
+            Tool::Extend => &["Click near the end of an open line to grow it along its direction to the next outline ahead.", "Press Esc when you're done."],
             Tool::Knife => &["Drag a line right across shapes to split each of them in two.", "Press Esc when you're done."],
             Tool::Eraser => &["Brush: drag over a picture to rub parts of it out; they won't burn. Set the brush size under the tools.", "Colour: click an area of a picture (a white background, say) to clear it, and everything touching it of that colour. Tick All to clear that colour all over the picture.", "Press Esc when you're done."],
             Tool::Dimension => &["Drag between two points to add a labelled dimension.", "Dimensions are shown but never cut."],
@@ -421,6 +426,8 @@ pub enum CanvasAction {
     /// A double-click on a shape: take the whole run of shapes joined end to end with it.
     /// `count` is how many shapes the run has, before groups widen the selection.
     SelectConnected { ids: BTreeSet<u64>, count: usize, add: bool },
+    /// A double-click on a compound path: break it apart and select the component at `at`.
+    SelectComponent { id: u64, at: Point, add: bool },
     /// Text tool clicked at this point.
     TextAt(Point),
     /// Double-clicked a text shape or barcode.
@@ -436,6 +443,8 @@ pub enum CanvasAction {
     SetGuides(Vec<er_doc::GuideLine>),
     /// Trim tool clicked here (with this pick tolerance, mm).
     Trim(Point, f64),
+    /// Extend tool clicked here (with this pick tolerance, mm).
+    Extend(Point, f64),
     /// Cut Start tool: start the cut of the outline near a point there (within a tolerance in mm),
     /// or with `true`, reverse which way it runs.
     CutStart(Point, f64, bool),
@@ -528,6 +537,13 @@ const DISABLED_OPACITY: f32 = 0.3;
 const ROTATE_HANDLE_GAP: f32 = 24.0;
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 18.0;
+/// View zoom limits in pixels per millimetre. The upper limit is small enough to inspect sub-micron
+/// detail (0.0005 mm per pixel) without losing screen precision to f32 coordinates.
+const MIN_ZOOM: f32 = 0.05;
+const MAX_ZOOM: f32 = 2000.0;
+/// A backtrack smaller than this (in mm) is import noise, not a feature: SVG/DXF outlines often
+/// carry tiny spikes at corners. Egui's miter joins turn those into visible needles, so drop them.
+const SPIKE_MM: f32 = 0.02;
 
 impl Canvas {
     pub fn request_fit(&mut self) {
@@ -684,7 +700,7 @@ impl Canvas {
         if let Some(f) = self.pending_zoom_factor.take() {
             let centre = rect.center();
             let anchor = self.view.to_doc(origin, centre);
-            self.view.zoom = (self.view.zoom * f).clamp(0.05, 200.0);
+            self.view.zoom = (self.view.zoom * f).clamp(MIN_ZOOM, MAX_ZOOM);
             self.view.offset += centre - self.view.to_screen(origin, anchor);
         }
         self.rebuild_snap_points(doc, selection);
@@ -698,7 +714,7 @@ impl Canvas {
             if scroll != 0.0 {
                 let factor = (scroll * 0.0015).exp();
                 let anchor = self.view.to_doc(origin, hover);
-                self.view.zoom = (self.view.zoom * factor).clamp(0.05, 200.0);
+                self.view.zoom = (self.view.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
                 let new_screen = self.view.to_screen(origin, anchor);
                 self.view.offset += hover - new_screen;
             }
@@ -753,6 +769,13 @@ impl Canvas {
                     && let Some(p) = pointer
                 {
                     actions.push(CanvasAction::Trim(p, 6.0 / self.view.zoom as f64));
+                }
+            }
+            Tool::Extend => {
+                if response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(p) = pointer
+                {
+                    actions.push(CanvasAction::Extend(p, 6.0 / self.view.zoom as f64));
                 }
             }
             Tool::CutStart => {
@@ -910,7 +933,8 @@ impl Canvas {
                 if line.closed && pts.len() > 2 && pts[0].distance(*pts.last().unwrap()) <= 0.02 {
                     pts.pop();
                 }
-                let pts = straighten(pts, line.closed);
+                let spike_tol = (SPIKE_MM * self.view.zoom).max(0.1);
+                let pts = straighten(pts, line.closed, spike_tol);
                 let minimum = if line.closed { 3 } else { 2 };
                 if pts.len() < minimum {
                     continue;
@@ -933,8 +957,13 @@ impl Canvas {
         if let Some(lines) = &self.highlight {
             // Yellow on a dark edge, readable over any picture and either design-area colour.
             let (edge, ink) = (Stroke::new(4.0, Color32::from_black_alpha(160)), Stroke::new(2.0, Color32::from_rgb(255, 214, 0)));
+            let spike_tol = (SPIKE_MM * self.view.zoom).max(0.1);
             for line in er_geom::flatten(lines, 0.25 / self.view.zoom as f64) {
                 let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
+                let pts = straighten(pts, line.closed, spike_tol);
+                if pts.len() < if line.closed { 3 } else { 2 } {
+                    continue;
+                }
                 for s in [edge, ink] {
                     painter.add(if line.closed { egui::Shape::closed_line(pts.clone(), s) } else { egui::Shape::line(pts.clone(), s) });
                 }
@@ -985,14 +1014,24 @@ impl Canvas {
                 self.draw_nodes(&painter, origin, shape, accent);
             }
         self.draw_gesture_preview(&painter, origin, hover_doc, accent, ui.input(|i| i.modifiers.shift));
-        // Trim tool: show the outline a click would trim. Knife: the cut line being dragged.
+        // Trim tool: show the piece a click would delete in red. Extend: show where the line would
+        // grow. Knife: the cut line being dragged.
+        let pick_tol = 6.0 / self.view.zoom as f64;
         if self.tool == Tool::Trim
-            && let Some(id) = hover_doc.and_then(|p| er_doc::edit::outline_near(doc, p, 6.0 / self.view.zoom as f64))
-            && let Some(s) = doc.shape(id)
+            && let Some(removed) = hover_doc.and_then(|p| er_doc::edit::trim_preview(doc, p, pick_tol))
         {
-            for line in er_geom::flatten(&s.world_path(), 0.25 / self.view.zoom as f64) {
+            for line in er_geom::flatten(&removed, 0.25 / self.view.zoom as f64) {
                 let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
                 let stroke = Stroke::new(2.5, Color32::from_rgb(230, 60, 60));
+                painter.add(if line.closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });
+            }
+        }
+        if self.tool == Tool::Extend
+            && let Some((_id, extended)) = hover_doc.and_then(|p| er_doc::edit::extend_preview(doc, p, pick_tol))
+        {
+            for line in er_geom::flatten(&extended, 0.25 / self.view.zoom as f64) {
+                let pts: Vec<Pos2> = line.points.iter().map(|p| self.view.to_screen(origin, *p)).collect();
+                let stroke = Stroke::new(2.5, Color32::from_rgb(60, 190, 90));
                 painter.add(if line.closed { egui::Shape::closed_line(pts, stroke) } else { egui::Shape::line(pts, stroke) });
             }
         }
@@ -1352,6 +1391,7 @@ impl Canvas {
             Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Line | Tool::Measure | Tool::PositionLaser => Some(C::Crosshair),
             Tool::Corner => Some(if self.corner_at(doc, doc_point).is_some() { C::PointingHand } else { C::Crosshair }),
             Tool::Trim | Tool::CutStart => Some(if er_doc::edit::outline_near(doc, doc_point, 6.0 / self.view.zoom as f64).is_some() { C::PointingHand } else { C::Crosshair }),
+            Tool::Extend => Some(if er_doc::edit::extend_preview(doc, doc_point, 6.0 / self.view.zoom as f64).is_some() { C::PointingHand } else { C::Crosshair }),
             Tool::Knife | Tool::Dimension => Some(C::Crosshair),
             Tool::Eraser | Tool::ShapeBuilder => Some(C::Crosshair),
         }
@@ -1372,6 +1412,10 @@ impl Canvas {
         {
             if matches!(doc.shape(id).map(|s| &s.kind), Some(ShapeKind::Text { .. } | ShapeKind::Barcode { .. })) {
                 actions.push(CanvasAction::EditText(id));
+                return;
+            }
+            if doc.shape(id).is_some_and(er_doc::edit::is_compound_path) {
+                actions.push(CanvasAction::SelectComponent { id, at: p, add: shift });
                 return;
             }
             let run = er_doc::outline::connected(doc, id, er_doc::outline::JOIN_TOL);
@@ -2260,22 +2304,39 @@ fn marquee_pick(doc: &Document, start: Point, end: Point) -> Vec<u64> {
         .collect()
 }
 
-/// Drops points that don't change direction, including exact reversals. Egui's miter joins divide
-/// by the cross product of adjacent edges; a collinear point (common in SVG/DXF outlines, and in
-/// mirrored copies of the same outline) makes that zero, and whole edges can disappear.
-fn straighten(mut points: Vec<Pos2>, closed: bool) -> Vec<Pos2> {
+/// Drops points that don't change direction, including exact reversals, and tiny out-and-back
+/// spurs (closer than `spike_tol` screen pixels). Egui's miter joins divide by the cross product of
+/// adjacent edges: a collinear point (common in SVG/DXF outlines, and in mirrored copies of the
+/// same outline) makes that zero, and whole edges can disappear; a near-reversal turns into a
+/// visible needle.
+fn straighten(mut points: Vec<Pos2>, closed: bool, spike_tol: f32) -> Vec<Pos2> {
     let collinear = |a: Pos2, b: Pos2, c: Pos2| {
         let (ab, bc) = (b - a, c - b);
         let cross = ab.x * bc.y - ab.y * bc.x;
         let scale = ab.length() * bc.length();
         scale > 0.0 && cross.abs() < 0.001 * scale
     };
+    let spike = |a: Pos2, b: Pos2, c: Pos2| (b - a).dot(c - b) < 0.0 && a.distance(c) <= spike_tol;
     if closed {
         while points.len() > 3 {
             let n = points.len();
             let mut removed = false;
             for i in 0..n {
-                if collinear(points[(i + n - 1) % n], points[i], points[(i + 1) % n]) {
+                let (a, b, c) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+                if spike(a, b, c) {
+                    // Drop the tip and the return point; the path resumes from `a`.
+                    let j = (i + 1) % n;
+                    if j == 0 {
+                        points.remove(i);
+                        points.remove(0);
+                    } else {
+                        points.remove(j);
+                        points.remove(i);
+                    }
+                    removed = true;
+                    break;
+                }
+                if collinear(a, b, c) {
                     points.remove(i);
                     removed = true;
                     break;
@@ -2291,7 +2352,11 @@ fn straighten(mut points: Vec<Pos2>, closed: bool) -> Vec<Pos2> {
             out.push(p);
             while out.len() >= 3 {
                 let n = out.len();
-                if collinear(out[n - 3], out[n - 2], out[n - 1]) {
+                let (a, b, c) = (out[n - 3], out[n - 2], out[n - 1]);
+                if spike(a, b, c) {
+                    out.pop();
+                    out.pop();
+                } else if collinear(a, b, c) {
                     out.remove(n - 2);
                 } else {
                     break;
@@ -2301,4 +2366,26 @@ fn straighten(mut points: Vec<Pos2>, closed: bool) -> Vec<Pos2> {
         points = out;
     }
     points
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::pos2;
+
+    #[test]
+    fn straighten_drops_tiny_spikes_and_collinear_points() {
+        // A straight edge with a 0.01 mm back-and-forth spur at x = 10 (the shape DXF/SVG outlines
+        // often arrive with), in screen pixels at 100 px/mm.
+        let pts = vec![pos2(0.0, 0.0), pos2(1000.0, 0.0), pos2(1001.0, 1.0), pos2(1000.1, 0.0), pos2(2000.0, 0.0)];
+        let out = straighten(pts, false, 2.0);
+        assert_eq!(out, vec![pos2(0.0, 0.0), pos2(2000.0, 0.0)]);
+    }
+
+    #[test]
+    fn straighten_drops_a_spike_on_a_closed_outline() {
+        let pts = vec![pos2(0.0, 0.0), pos2(100.0, 0.0), pos2(100.0, 100.0), pos2(101.0, 101.0), pos2(100.1, 100.0), pos2(0.0, 100.0)];
+        let out = straighten(pts, true, 3.0);
+        assert_eq!(out, vec![pos2(0.0, 0.0), pos2(100.0, 0.0), pos2(100.0, 100.0), pos2(0.0, 100.0)]);
+    }
 }

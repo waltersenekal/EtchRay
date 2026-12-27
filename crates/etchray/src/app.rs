@@ -25,6 +25,7 @@ const LASER_KEY: &str = "laser_settings";
 const DEVICES_KEY: &str = "devices";
 const REMOTE_KEY: &str = "remote";
 const FARM_SETTINGS_KEY: &str = FARM_KEY;
+const MCP_KEY: &str = "mcp_server";
 /// Pre-material-library saved presets (a flat list), read once to migrate.
 const LIBRARY_KEY: &str = "cut_library";
 /// The first material-library format (one material with a list of operations), migrated once.
@@ -179,9 +180,57 @@ impl Default for ViewPrefs {
 #[derive(Clone)]
 enum UpdateDialog {
     Available(crate::update::LatestRelease),
+    Installing { release: crate::update::LatestRelease, stage: String },
+    Installed { version: String, staged: bool },
+    AppImageReady {
+        version: String,
+        old_path: PathBuf,
+        new_path: PathBuf,
+        links: Vec<crate::update::AppImageLink>,
+        remove_old: bool,
+        update_links: bool,
+        error: Option<String>,
+    },
+    InstallFailed { version: String, page: String, error: String },
     UpToDate,
     Ahead { latest: String },
     Failed(String),
+}
+
+/// An update already installed or staged and waiting for EtchRay to restart.
+#[derive(Clone)]
+struct PendingUpdate {
+    version: String,
+    /// Where to launch the new version from on restart. `None` means the Windows update helper,
+    /// which is already waiting for this process to exit, will start it.
+    restart: Option<PathBuf>,
+}
+
+/// Tabs in the Settings window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum SettingsTab {
+    #[default]
+    General,
+    Appearance,
+    Backup,
+    Remote,
+    Farm,
+    Mcp,
+}
+
+impl SettingsTab {
+    const ALL: [Self; 6] = [Self::General, Self::Appearance, Self::Backup, Self::Remote, Self::Farm, Self::Mcp];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Appearance => "Appearance",
+            Self::Backup => "Backup",
+            Self::Remote => "Remote",
+            Self::Farm => "Farm",
+            Self::Mcp => "MCP",
+        }
+    }
 }
 
 /// The one tool window open at a time (the preview has its own slot).
@@ -217,7 +266,7 @@ pub struct EtchRayApp {
     pub(crate) canvas: Canvas,
     /// Layer new shapes are drawn on.
     pub(crate) current_layer: usize,
-    file: Option<PathBuf>,
+    pub(crate) file: Option<PathBuf>,
     /// Bumped on every edit; compared with `saved_revision` for the unsaved-changes marker.
     pub(crate) revision: u64,
     /// The design revision the shown cut order was worked out for.
@@ -229,7 +278,7 @@ pub struct EtchRayApp {
     /// The problem the last warning showed, so the canvas keeps marking it and the next
     /// double-click moves on to the one after it.
     issue_focus: Option<er_doc::outline::Issue>,
-    saved_revision: u64,
+    pub(crate) saved_revision: u64,
     pub(crate) status: String,
     pub(crate) cursor: Option<Point>,
     pub(crate) laser: Laser,
@@ -252,6 +301,8 @@ pub struct EtchRayApp {
     pub(crate) cuts_tab: CutsTab,
     pub(crate) laser_tab: LaserTab,
     pub(crate) show_settings: bool,
+    /// Which tab is open in the Settings window.
+    settings_tab: SettingsTab,
     /// Result of the last settings export/import, shown in the Settings dialog.
     pub(crate) settings_message: Option<String>,
     /// The About EtchRay window is open.
@@ -269,6 +320,13 @@ pub struct EtchRayApp {
     /// Set once the user has agreed to close, so the next close request goes through.
     closing: bool,
     remote_settings: crate::remote::RemoteSettings,
+    /// Model Context Protocol server (AI assistant access), its settings and pending approvals.
+    pub(crate) mcp_settings: crate::mcp::McpSettings,
+    pub(crate) mcp: Option<crate::mcp::McpServer>,
+    pub(crate) mcp_error: Option<String>,
+    pub(crate) mcp_queue: std::collections::VecDeque<crate::mcp::McpRequest>,
+    pub(crate) mcp_confirm: Option<crate::mcp::PendingConfirmation>,
+    pub(crate) mcp_log: Vec<crate::mcp::Activity>,
     /// Send to Farm: the window, its settings and the worker that talks to the server.
     pub(crate) farm: FarmDialog,
     remote: Option<crate::remote::RemoteServer>,
@@ -313,6 +371,14 @@ pub struct EtchRayApp {
     pedal_mark_running: bool,
     /// `jobs_completed` when the last pedal mark was sent.
     pedal_jobs_baseline: u64,
+    /// Background download and installation of an update.
+    install_rx: Option<std::sync::mpsc::Receiver<crate::update::InstallEvent>>,
+    /// How this copy was installed, worked out the first time an update is offered.
+    install_method: Option<crate::update::InstallMethod>,
+    /// An update already installed or staged, waiting for a restart.
+    pending_update: Option<PendingUpdate>,
+    /// Set when the user chose "Restart now" in the update dialog.
+    restart_after_update: bool,
     /// Production queue (Laser menu).
     pub(crate) queue: crate::queue::ProductionQueue,
     /// PixScan window (Tools menu).
@@ -357,7 +423,7 @@ fn dark_palette(ctx: &egui::Context, bg: Color32, panel: Color32, accent: Color3
         v.window_fill = panel;
         v.extreme_bg_color = shade(bg, 0.75);
         v.faint_bg_color = shade(panel, 1.15);
-        v.code_bg_color = shade(bg, 0.8);
+        v.code.bg_color = shade(bg, 0.8);
         v.hyperlink_color = accent;
         v.selection.bg_fill = alpha(accent, 80);
         v.selection.stroke.color = accent;
@@ -375,7 +441,7 @@ fn light_palette(ctx: &egui::Context, bg: Color32, panel: Color32, accent: Color
         v.window_fill = panel;
         v.extreme_bg_color = Color32::WHITE;
         v.faint_bg_color = shade(bg, 0.96);
-        v.code_bg_color = shade(bg, 0.98);
+        v.code.bg_color = shade(bg, 0.98);
         v.hyperlink_color = shade(accent, 0.62);
         v.selection.bg_fill = alpha(accent, 90);
         v.selection.stroke.color = Color32::from_rgb(0x04, 0x10, 0x1f);
@@ -505,6 +571,7 @@ impl EtchRayApp {
             cuts_tab: CutsTab::Layers,
             laser_tab: LaserTab::Laser,
             show_settings: false,
+            settings_tab: SettingsTab::default(),
             settings_message: None,
             show_about: false,
             // A first run has no machine yet: open Devices so the user can add theirs.
@@ -517,6 +584,12 @@ impl EtchRayApp {
             recovery_checked: false,
             closing: false,
             remote_settings: cc.storage.and_then(|s| eframe::get_value(s, REMOTE_KEY)).unwrap_or_default(),
+            mcp_settings: cc.storage.and_then(|s| eframe::get_value(s, MCP_KEY)).unwrap_or_default(),
+            mcp: None,
+            mcp_error: None,
+            mcp_queue: Default::default(),
+            mcp_confirm: None,
+            mcp_log: Vec::new(),
             farm: FarmDialog::new(cc.storage.and_then(|s| eframe::get_value(s, FARM_SETTINGS_KEY)).unwrap_or_default()),
             remote: None,
             device_share: None,
@@ -554,6 +627,10 @@ impl EtchRayApp {
             pedal_waiting_start: false,
             pedal_mark_running: false,
             pedal_jobs_baseline: 0,
+            install_rx: None,
+            install_method: None,
+            pending_update: None,
+            restart_after_update: false,
             queue: Default::default(),
             pixscan: Default::default(),
             uploads: Vec::new(),
@@ -611,8 +688,9 @@ impl EtchRayApp {
         let mut layers = self.doc.palette_layers();
         if self.current_layer < CUT_LAYER_COUNT && !layers.contains(&self.current_layer) {
             layers.push(self.current_layer);
-            layers.sort_unstable();
         }
+        let order = self.doc.layer_order();
+        layers.sort_by_key(|i| order.iter().position(|j| j == i).unwrap_or(usize::MAX));
         ui.menu_button("Move to Layer", |ui| {
             for &i in &layers {
                 let here = on == Some(i);
@@ -846,6 +924,23 @@ impl EtchRayApp {
                 p
             }
         };
+        match self.save_to_path(&path) {
+            Ok((embedded, warnings)) => {
+                self.status = format!("Saved {}", path.display());
+                if embedded > 0 {
+                    self.status += &format!(" ({} font file{} embedded)", embedded, if embedded == 1 { "" } else { "s" });
+                }
+                if !warnings.is_empty() {
+                    self.status += &format!(" ({})", warnings.join("; "));
+                }
+            }
+            Err(e) => self.error(e),
+        }
+    }
+
+    /// Saves the document to `path` without a file dialog. Returns the number of embedded fonts
+    /// and any font warnings. Used by Save and by the MCP server.
+    pub(crate) fn save_to_path(&mut self, path: &Path) -> Result<(usize, Vec<String>), String> {
         let (mut embedded, mut warnings) = (0usize, Vec::new());
         if self.prefs.embed_fonts {
             let (fonts, problems) = self.fonts_to_embed();
@@ -854,21 +949,11 @@ impl EtchRayApp {
             self.doc.embedded_fonts = fonts;
         }
         self.doc.rotary = Some(self.laser.project_rotary());
-        match self.doc.save(&path) {
-            Ok(()) => {
-                self.saved_revision = self.revision;
-                self.status = format!("Saved {}", path.display());
-                if embedded > 0 {
-                    self.status += &format!(" ({} font file{} embedded)", embedded, if embedded == 1 { "" } else { "s" });
-                }
-                if !warnings.is_empty() {
-                    self.status += &format!(" ({})", warnings.join("; "));
-                }
-                crate::recovery::remember(&mut self.prefs.recent, &path);
-                self.file = Some(path);
-            }
-            Err(e) => self.error(format!("Could not save {}: {e}", path.display())),
-        }
+        self.doc.save(path).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+        self.saved_revision = self.revision;
+        crate::recovery::remember(&mut self.prefs.recent, path);
+        self.file = Some(path.to_path_buf());
+        Ok((embedded, warnings))
     }
 
     /// Saves the project (asking where, the first time), then offers the saved file to a phone or tablet on
@@ -1068,7 +1153,7 @@ impl EtchRayApp {
         Ok(result)
     }
 
-    fn place_on_bed(&mut self, ids: &BTreeSet<u64>) {
+    pub(crate) fn place_on_bed(&mut self, ids: &BTreeSet<u64>) {
         let Some(b) = self.doc.bounds_of(ids.iter().copied()) else { return };
         let (w, h) = self.doc.bed_size;
         if b.x0 < 0.0 || b.y0 < 0.0 || b.x1 > w || b.y1 > h {
@@ -1207,6 +1292,41 @@ impl EtchRayApp {
         self.selection = ids;
         self.status = format!("Dimension {label} (on tool layer Tool1, never cut)");
     }
+    /// Closes EtchRay so a staged update helper can finish installing it; false if the user
+    /// cancelled the unsaved-changes prompt.
+    fn close_for_update_restart(&mut self, ctx: &egui::Context) -> bool {
+        if !self.confirm_close() {
+            return false;
+        }
+        self.restart_after_update = true;
+        self.closing = true;
+        self.autosaver.clear();
+        self.update_dialog = None;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        true
+    }
+
+    /// Asks about unsaved work before closing or restarting; true when it is safe to go.
+    fn confirm_close(&mut self) -> bool {
+        if !self.is_dirty() {
+            return true;
+        }
+        let name = self.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
+        let answer = rfd::MessageDialog::new()
+            .set_title("EtchRay")
+            .set_description(format!("Save changes to {name} before closing?"))
+            .set_buttons(rfd::MessageButtons::YesNoCancel)
+            .show();
+        match answer {
+            rfd::MessageDialogResult::Yes => {
+                self.save(false);
+                !self.is_dirty()
+            }
+            rfd::MessageDialogResult::No => true,
+            _ => false,
+        }
+    }
+
     /// Offers to restore a backup left by a crash (once, at startup), backs up unsaved changes
     /// every minute, and asks about unsaved changes when the window is closed.
     fn crash_safety(&mut self, ctx: &egui::Context) {
@@ -1246,21 +1366,7 @@ impl EtchRayApp {
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
             if self.is_dirty() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                let name = self.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
-                let answer = rfd::MessageDialog::new()
-                    .set_title("EtchRay")
-                    .set_description(format!("Save changes to {name} before closing?"))
-                    .set_buttons(rfd::MessageButtons::YesNoCancel)
-                    .show();
-                let close = match answer {
-                    rfd::MessageDialogResult::Yes => {
-                        self.save(false);
-                        !self.is_dirty()
-                    }
-                    rfd::MessageDialogResult::No => true,
-                    _ => false,
-                };
-                if close {
+                if self.confirm_close() {
                     self.closing = true;
                     self.autosaver.clear();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1460,16 +1566,17 @@ impl EtchRayApp {
 
     // --- Jobs.
 
-    fn design_job(&self) -> Result<er_job::Job, String> {
+    pub(crate) fn design_job(&self) -> Result<er_job::Job, String> {
         let only = self.laser.settings.cut_selected.then_some(&self.selection);
         if only.is_some_and(|s| s.is_empty()) {
             return Err("\"Cut selected only\" is on, but nothing is selected.".into());
         }
         let mut job = er_job::build(&self.evaluated_doc()?, only, self.laser.build_options());
         self.cap_job_speed(&mut job);
-        if let Some((w, h)) = self.laser.rotary_workarea() {
-            job = job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h));
-        }
+        // Anything outside the work area (including overscan) is ignored: clip the paths to the
+        // area so only what actually lands on the machine is simulated and sent.
+        let (w, h) = self.laser.rotary_workarea().unwrap_or_else(|| self.laser.machine(self.doc.bed_size).bed);
+        job = job.clipped_to(er_geom::Rect::new(0.0, 0.0, w, h));
         Ok(job)
     }
 
@@ -1602,7 +1709,15 @@ impl EtchRayApp {
             QueueAction::Run(i) | QueueAction::Frame(i) => {
                 let bed = self.doc.bed_size;
                 let item = &self.queue.items[i];
-                let title = format!("Burn {} (copy {} of {})?\n\nLoad the material first.", item.name, item.done + 1, item.copies);
+                let base_title = format!("Burn {} (copy {} of {})?\n\nLoad the material first.", item.name, item.done + 1, item.copies);
+                let title = if let QueueAction::Run(_) = &action {
+                    match Self::outline_warning_summary(&er_doc::outline::issues(&item.doc)) {
+                        Some(warnings) => format!("{warnings}\n\nDo you want to continue?\n\n{base_title}"),
+                        None => base_title,
+                    }
+                } else {
+                    base_title
+                };
                 let job = match self.evaluate(&item.doc) {
                     Ok(doc) => {
                         let mut job = er_job::build(&doc, None, self.laser.build_options());
@@ -1690,7 +1805,7 @@ impl EtchRayApp {
     }
 
     /// After a job is sent: move variable text on to the next serial number / CSV row.
-    fn after_job_sent(&mut self) {
+    pub(crate) fn after_job_sent(&mut self) {
         let uses_vars = self.doc.shapes.iter().any(|s| match &s.kind {
             ShapeKind::Text { text, .. } => er_doc::vars::has_fields(text),
             ShapeKind::Barcode { content, .. } => er_doc::vars::has_fields(content),
@@ -1738,9 +1853,17 @@ impl EtchRayApp {
             return;
         }
         let bed = self.doc.bed_size;
+        let start_title = if matches!(action, LaserAction::Start) {
+            self.start_title_with_outline_warnings("Start this job on the laser?")
+        } else {
+            String::new()
+        };
         let result = self.design_job().and_then(|job| match action {
             LaserAction::Preview => {
-                let mut preview = Preview::new(job, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                let shown = self.laser.preview_job(&job, bed);
+                let start = self.laser.preview_start(bed);
+                let mut preview = Preview::new(shown, "design".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                preview.set_start(start);
                 preview.set_rotary(self.laser.rotary_preview());
                 self.preview = Some(preview);
                 Ok(())
@@ -1761,7 +1884,7 @@ impl EtchRayApp {
             }
             LaserAction::FrameOutline => self.laser.frame_with_laser(&job, bed).map(|_| ()),
             LaserAction::SendToFarm => Ok(()),
-            LaserAction::Start => self.laser.start(&job, bed, "Start this job on the laser?").map(|sent| {
+            LaserAction::Start => self.laser.start(&job, bed, &start_title).map(|sent| {
                 if sent {
                     self.laser.lp2_frame_until.set(None);
                     self.status = "Sending job…".into();
@@ -2092,6 +2215,9 @@ impl EtchRayApp {
         ui.separator();
         // The one repair that matters for a line that won't fill or cut as an outline.
         self.command_item(ui, CloseShape);
+        for c in [BreakApart, Offset] {
+            self.command_item(ui, c);
+        }
         ui.separator();
         for c in [Group, Ungroup, Lock, Unlock] {
             self.command_item(ui, c);
@@ -2123,7 +2249,11 @@ impl EtchRayApp {
 
     /// Starts a manual update check from the About window.
     fn check_for_updates(&mut self, ctx: &egui::Context) {
-        if self.manual_update_rx.is_some() {
+        if let Some(pending) = &self.pending_update {
+            self.update_dialog = Some(UpdateDialog::Installed { version: pending.version.clone(), staged: pending.restart.is_none() });
+            return;
+        }
+        if self.manual_update_rx.is_some() || self.install_rx.is_some() {
             return;
         }
         self.update_dialog = None;
@@ -2190,15 +2320,59 @@ impl EtchRayApp {
         self.show_about = open;
     }
 
-    /// Shows the result of the startup or manual update check in a popup. When a newer release
-    /// exists, the button opens its GitHub release page.
+    fn fail_install(&mut self, version: String, page: String, error: String) {
+        self.status = format!("Couldn't install the update: {error}");
+        self.update_dialog = Some(UpdateDialog::InstallFailed { version, page, error });
+    }
+
+    /// Starts downloading and installing `release` in the background.
+    fn start_install(&mut self, ctx: &egui::Context, release: crate::update::LatestRelease, method: crate::update::InstallMethod) {
+        if self.install_rx.is_some() {
+            return;
+        }
+        self.update_dialog = Some(UpdateDialog::Installing { release: release.clone(), stage: "Fetching checksums…".into() });
+        self.status = format!("Downloading EtchRay {}…", release.version);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
+        let progress_tx = tx.clone();
+        let progress_repaint = ctx.clone();
+        let thread_release = release.clone();
+        let spawned = std::thread::Builder::new().name("update-install".into()).spawn(move || {
+            let progress = |stage: &str| {
+                let _ = progress_tx.send(crate::update::InstallEvent::Progress(stage.to_string()));
+                progress_repaint.request_repaint();
+            };
+            let result = crate::update::install(&thread_release, &method, &progress);
+            let _ = tx.send(crate::update::InstallEvent::Finished(result));
+            repaint.request_repaint();
+        });
+        match spawned {
+            Ok(_) => self.install_rx = Some(rx),
+            Err(e) => self.fail_install(release.version, release.page, format!("Couldn't start the update download: {e}")),
+        }
+    }
+
+    /// Shows the result of the startup or manual update check in a popup. A newer release can be
+    /// installed the same way this copy was installed, or opened on its GitHub release page.
     fn update_window(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.update_dialog.clone() else { return };
         let mut open = true;
         let mut go = false;
         let mut dismiss = false;
+        let mut restart = false;
+        let mut request_install: Option<(crate::update::LatestRelease, crate::update::InstallMethod)> = None;
         match &dialog {
             UpdateDialog::Available(latest) => {
+                let method = self.install_method.get_or_insert_with(crate::update::detect_install_method).clone();
+                let asset_present = method.asset_name(&latest.version).is_some_and(|name| latest.assets.iter().any(|asset| asset.name == name));
+                let can_install = method.auto_update_supported() && asset_present;
+                let reason = if !method.auto_update_supported() {
+                    method.unsupported_reason()
+                } else if !asset_present {
+                    format!("Release {} doesn't include a package for this installation.", latest.version)
+                } else {
+                    String::new()
+                };
                 crate::dialogs::centered(ctx, "Update available")
                     .open(&mut open)
                     .resizable(false)
@@ -2206,12 +2380,192 @@ impl EtchRayApp {
                     .show(ctx, |ui| {
                         ui.heading("A newer version of EtchRay is available");
                         ui.label(format!("You are running {}. The latest release is {}.", crate::build_info::VERSION, latest.version));
+                        ui.add_space(4.0);
+                        ui.label(format!("Installed as: {}", method.label()));
+                        ui.add_space(4.0);
+                        if can_install {
+                            let tip = match &method {
+                                crate::update::InstallMethod::LinuxDeb { .. } => {
+                                    "Download the new Debian package and install it with apt. Your administrator password may be requested."
+                                }
+                                crate::update::InstallMethod::LinuxAppImage { .. } => {
+                                    "Download the new versioned AppImage into the same folder, then choose whether to update links and remove the old file."
+                                }
+                                crate::update::InstallMethod::LinuxPortable { .. } => "Download the new portable archive and replace this executable.",
+                                crate::update::InstallMethod::WindowsPortable { .. } => {
+                                    "Download the new Windows zip, verify it, close EtchRay, replace its files and restart."
+                                }
+                                crate::update::InstallMethod::WindowsInstaller { .. } => {
+                                    "Download the new Windows setup program, verify it, close EtchRay and run the installer silently."
+                                }
+                                _ => "",
+                            };
+                            if ui.button(egui::RichText::new("Download and install").strong()).on_hover_text(tip).clicked() {
+                                request_install = Some((latest.clone(), method.clone()));
+                            }
+                        } else {
+                            ui.label(reason);
+                        }
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             if ui.button("Cancel").clicked() {
                                 dismiss = true;
                             }
-                            if ui.button(egui::RichText::new("Go to update").strong()).clicked() {
+                            if can_install {
+                                if ui.button("Release page").clicked() {
+                                    go = true;
+                                }
+                            } else if ui.button(egui::RichText::new("Go to update").strong()).clicked() {
+                                go = true;
+                            }
+                        });
+                    });
+            }
+            UpdateDialog::Installing { release, stage } => {
+                crate::dialogs::centered(ctx, "Installing update")
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading(format!("Updating EtchRay to {}", release.version));
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(stage);
+                        });
+                        ui.add_space(4.0);
+                        ui.weak("The download is checked against the release's SHA-256 checksums before it is installed.");
+                    });
+            }
+            UpdateDialog::Installed { version, staged } => {
+                crate::dialogs::centered(ctx, "Update ready")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        if *staged {
+                            ui.heading(format!("EtchRay {version} is ready to install"));
+                            ui.label("EtchRay will close, replace the old files with the new version and restart.");
+                        } else {
+                            ui.heading(format!("EtchRay {version} has been installed"));
+                            ui.label("Restart EtchRay to start using the new version.");
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Later").clicked() {
+                                dismiss = true;
+                            }
+                            if ui.button(egui::RichText::new("Restart now").strong()).clicked() {
+                                restart = true;
+                            }
+                        });
+                    });
+            }
+            UpdateDialog::AppImageReady { version, old_path, new_path, links, remove_old, update_links, error } => {
+                let mut remove_old_choice = *remove_old;
+                let mut update_links_choice = *update_links;
+                let mut apply = false;
+                let mut later = false;
+                let old_name = old_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                let new_name = new_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::dialogs::centered(ctx, "Update downloaded")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading(format!("EtchRay {version} is ready"));
+                        ui.label(format!("The new AppImage was saved as {new_name} in the same folder."));
+                        ui.weak(new_path.display().to_string());
+                        ui.add_space(6.0);
+                        if old_path != new_path {
+                            if !links.is_empty() {
+                                ui.checkbox(&mut update_links_choice, format!("Update {} link(s) to the new filename", links.len()));
+                                for link in links.iter().take(5) {
+                                    ui.weak(format!("  {}", link.path.display()));
+                                }
+                                if links.len() > 5 {
+                                    ui.weak(format!("  …and {} more", links.len() - 5));
+                                }
+                            }
+                            ui.checkbox(&mut remove_old_choice, format!("Remove old AppImage ({old_name})"));
+                            if remove_old_choice && !links.is_empty() && !update_links_choice {
+                                ui.colored_label(ui.visuals().warn_fg_color, "Links will stop working if the old AppImage is removed.");
+                            }
+                        }
+                        if let Some(error) = error {
+                            ui.add_space(4.0);
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Later").clicked() {
+                                later = true;
+                            }
+                            if ui.button(egui::RichText::new("Apply and restart").strong()).clicked() {
+                                apply = true;
+                            }
+                        });
+                    });
+                if apply {
+                    match crate::update::apply_appimage_changes(old_path, new_path, links, update_links_choice, remove_old_choice) {
+                        Ok(()) => {
+                            self.status = format!("EtchRay {version} installed at {}.", new_path.display());
+                            self.pending_update = Some(PendingUpdate { version: version.clone(), restart: Some(new_path.clone()) });
+                            self.update_dialog = Some(UpdateDialog::Installed { version: version.clone(), staged: false });
+                            self.close_for_update_restart(ctx);
+                        }
+                        Err(e) => {
+                            self.update_dialog = Some(UpdateDialog::AppImageReady {
+                                version: version.clone(),
+                                old_path: old_path.clone(),
+                                new_path: new_path.clone(),
+                                links: links.clone(),
+                                remove_old: remove_old_choice,
+                                update_links: update_links_choice,
+                                error: Some(e),
+                            });
+                        }
+                    }
+                    return;
+                }
+                if later {
+                    self.status = format!("EtchRay {version} downloaded to {}.", new_path.display());
+                    self.pending_update = Some(PendingUpdate { version: version.clone(), restart: Some(new_path.clone()) });
+                    self.update_dialog = None;
+                    return;
+                }
+                if remove_old_choice != *remove_old || update_links_choice != *update_links {
+                    self.update_dialog = Some(UpdateDialog::AppImageReady {
+                        version: version.clone(),
+                        old_path: old_path.clone(),
+                        new_path: new_path.clone(),
+                        links: links.clone(),
+                        remove_old: remove_old_choice,
+                        update_links: update_links_choice,
+                        error: error.clone(),
+                    });
+                }
+            }
+            UpdateDialog::InstallFailed { version, error, .. } => {
+                crate::dialogs::centered(ctx, "Update failed")
+                    .open(&mut open)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.heading("Couldn't install the update");
+                        ui.label(format!("EtchRay {} is still installed.", crate::build_info::VERSION));
+                        if !version.is_empty() {
+                            ui.label(format!("The update to {} wasn't installed.", version));
+                        }
+                        if !error.is_empty() {
+                            ui.add_space(4.0);
+                            ui.weak(error);
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Close").clicked() {
+                                dismiss = true;
+                            }
+                            if ui.button(egui::RichText::new("Release page").strong()).clicked() {
                                 go = true;
                             }
                         });
@@ -2268,10 +2622,20 @@ impl EtchRayApp {
                     });
             }
         }
-        if go
-            && let UpdateDialog::Available(latest) = &dialog
-        {
-            crate::external::open_url(&latest.page);
+        if let Some((release, method)) = request_install {
+            self.start_install(ctx, release, method);
+            return;
+        }
+        if restart {
+            self.close_for_update_restart(ctx);
+            return;
+        }
+        if go {
+            match &dialog {
+                UpdateDialog::Available(latest) => crate::external::open_url(&latest.page),
+                UpdateDialog::InstallFailed { page, .. } => crate::external::open_url(page),
+                _ => {}
+            }
         }
         if go || dismiss || !open {
             self.update_dialog = None;
@@ -2282,10 +2646,32 @@ impl EtchRayApp {
     fn settings_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_settings;
         let before = (self.prefs.scheme, self.prefs.custom_bg, self.prefs.custom_panel, self.prefs.custom_accent);
+        let mcp_before = self.mcp_settings.clone();
         let mut do_export = false;
         let mut do_import = false;
-        crate::dialogs::centered(ctx, "Settings").open(&mut open).resizable(false).show(ctx, |ui| {
-            egui::Grid::new("settings-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+        let screen = ctx.content_rect();
+        let default_pos = egui::pos2(
+            (screen.center().x - 280.0).max(screen.left() + 20.0),
+            (screen.center().y - 180.0).max(screen.top() + 20.0),
+        );
+        egui::Window::new("Settings")
+            .id(egui::Id::unique("settings-window"))
+            .pivot(egui::Align2::LEFT_TOP)
+            .default_pos(default_pos)
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+            ui.set_min_width(520.0);
+            ui.horizontal(|ui| {
+                for tab in SettingsTab::ALL {
+                    if ui.selectable_label(self.settings_tab == tab, tab.label()).clicked() {
+                        self.settings_tab = tab;
+                    }
+                }
+            });
+            ui.separator();
+            if self.settings_tab == SettingsTab::General {
+            egui::Grid::new("settings-general").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 ui.label("Units");
                 ui.horizontal(|ui| {
                     for u in [Units::Millimetres, Units::Inches] {
@@ -2320,8 +2706,12 @@ impl EtchRayApp {
                 ui.end_row();
                 ui.label("Updates");
                 ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
-                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice opens with a link to its release page.");
+                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
                 ui.end_row();
+            });
+            }
+            if self.settings_tab == SettingsTab::Appearance {
+            egui::Grid::new("settings-appearance").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 ui.label("Colour scheme");
                 egui::ComboBox::from_id_salt("color-scheme")
                     .selected_text(self.prefs.scheme.label())
@@ -2357,19 +2747,23 @@ impl EtchRayApp {
                 });
                 ui.end_row();
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button("Export settings…").clicked() {
-                    do_export = true;
-                }
-                if ui.button("Import settings…").clicked() {
-                    do_import = true;
-                }
-            });
-            if let Some(message) = &self.settings_message {
-                ui.weak(message);
             }
-            ui.separator();
+            if self.settings_tab == SettingsTab::Backup {
+                ui.label("Export or import EtchRay's editor and view preferences (units, snapping, fonts, colour scheme, updates).");
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Export settings…").clicked() {
+                        do_export = true;
+                    }
+                    if ui.button("Import settings…").clicked() {
+                        do_import = true;
+                    }
+                });
+                if let Some(message) = &self.settings_message {
+                    ui.weak(message);
+                }
+            }
+            if self.settings_tab == SettingsTab::Remote {
             ui.strong("Remote monitoring");
             let r = &mut self.remote_settings;
             let before = (r.enabled, r.port, r.pin.clone(), r.pin_to_view);
@@ -2404,7 +2798,8 @@ impl EtchRayApp {
                 }
                 ui.weak("Anyone on your network with the PIN can pause or stop the laser. Windows may ask you to allow EtchRay through the firewall: allow it on private networks only.");
             }
-            ui.separator();
+            }
+            if self.settings_tab == SettingsTab::Farm {
             ui.strong("Farm server");
             ui.horizontal(|ui| {
                 ui.label("Address");
@@ -2415,8 +2810,15 @@ impl EtchRayApp {
             });
             ui.checkbox(&mut self.farm.settings.allow_invalid_cert, "Accept the farm's self-signed certificate");
             ui.weak("Create a token under Account in the farm console. Send to Farm appears next to Start once both are set.");
+            }
+            if self.settings_tab == SettingsTab::Mcp {
+                self.mcp_settings_section(ui);
+            }
         });
         self.show_settings = open;
+        if self.mcp_settings != mcp_before {
+            self.mcp_error = None;
+        }
         let after = (self.prefs.scheme, self.prefs.custom_bg, self.prefs.custom_panel, self.prefs.custom_accent);
         if after != before {
             apply_color_scheme(ctx, &self.prefs);
@@ -2618,12 +3020,14 @@ impl EtchRayApp {
                     self.status = format!("Selected {} shape(s)", self.selection.len());
                 }
                 Some(crate::dialogs::CheckAction::Fix(problem, ids)) => self.fix_problem(problem, &ids),
+                Some(crate::dialogs::CheckAction::IgnoreFinding(problem, ids)) => self.ignore_finding(problem, &ids),
                 Some(crate::dialogs::CheckAction::ShowOutline(issue)) => {
                     self.show_issue(&issue);
                     // The window would sit over the spot it just framed.
                     keep = false;
                 }
                 Some(crate::dialogs::CheckAction::FixOutline(issue)) => self.fix_issue(&issue),
+                Some(crate::dialogs::CheckAction::IgnoreOutline(issue)) => self.ignore_issue(&issue),
                 Some(crate::dialogs::CheckAction::Close) => keep = false,
                 None => {}
             },
@@ -2745,7 +3149,11 @@ impl EtchRayApp {
                 t.max_speed = self.laser.max_speed();
                 t.fill_interval = self.laser.settings.fill_interval();
                 match t.ui(ctx, self.laser.device.connected) {
-                    Some(TestAction::Preview) => self.preview = Some(Preview::new(t.job(&self.fonts), "material test".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel)),
+                    Some(TestAction::Preview) => {
+                        let mut preview = Preview::new(t.job(&self.fonts), "material test".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                        preview.set_start(self.laser.preview_start(bed));
+                        self.preview = Some(preview);
+                    }
                     Some(TestAction::Frame) => {
                         if let Err(e) = self.laser.frame(&t.job(&self.fonts), bed) {
                             self.error(e);
@@ -2764,20 +3172,27 @@ impl EtchRayApp {
                 use crate::dialogs::SectionAction;
                 let bed = self.doc.bed_size;
                 match d.ui(ctx, bed, self.laser.device.connected) {
-                    Some(SectionAction::Preview(k)) => self.preview = Some(Preview::new(d.section(k), format!("section {}", k + 1), self.laser.settings.rapid_speed, self.prefs.preview_show_travel)),
+                    Some(SectionAction::Preview(k)) => {
+                        let mut preview = Preview::new(d.section(k), format!("section {}", k + 1), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                        preview.set_start(self.laser.preview_start(bed));
+                        self.preview = Some(preview);
+                    }
                     Some(SectionAction::Frame(k)) => {
                         if let Err(e) = self.laser.absolute(|l| l.frame(&d.section(k), bed)) {
                             self.error(e);
                         }
                     }
-                    Some(SectionAction::Start(k)) => match self.laser.absolute(|l| l.start(&d.section(k), bed, &format!("Start section {}?", k + 1))) {
-                        Ok(true) => {
-                            d.done.insert(k);
-                            self.status = format!("Sending section {}…", k + 1);
+                    Some(SectionAction::Start(k)) => {
+                        let title = self.start_title_with_outline_warnings(&format!("Start section {}?", k + 1));
+                        match self.laser.absolute(|l| l.start(&d.section(k), bed, &title)) {
+                            Ok(true) => {
+                                d.done.insert(k);
+                                self.status = format!("Sending section {}…", k + 1);
+                            }
+                            Ok(false) => {}
+                            Err(e) => self.error(e),
                         }
-                        Ok(false) => {}
-                        Err(e) => self.error(e),
-                    },
+                    }
                     Some(SectionAction::Close) => keep = false,
                     None => {}
                 }
@@ -2926,11 +3341,11 @@ impl EtchRayApp {
         self.issue_focus = key.and_then(|key| self.issues.iter().find(|i| i.key == key).cloned());
     }
 
-    /// Whether the status bar should point out outlines that won't close: ones on Fill layers
-    /// (there is nothing to fill) and lines that meet end to end but aren't joined. A stray open
-    /// line may be a deliberate score line, so it waits in Check Design instead.
+    /// Whether the status bar should point out outline warnings. Open strokes are not warnings
+    /// any more, so every remaining issue (near-closed gaps, unjoined outlines and fills that
+    /// cannot fill) is worth showing where the eye already is.
     fn outlines_need_attention(&self) -> bool {
-        self.issues.iter().any(|i| i.fills || i.kind == er_doc::outline::IssueKind::NotClosed)
+        !self.issues.is_empty()
     }
 
     /// Selects an outline and frames the exact spot that stops it closing.
@@ -2962,6 +3377,76 @@ impl EtchRayApp {
         self.show_issue(&issue);
     }
 
+    /// Hides an outline warning for this design (saved with the project and undoable).
+    pub(crate) fn ignore_issue(&mut self, issue: &er_doc::outline::Issue) {
+        if self.doc.is_issue_ignored(&issue.key) {
+            return;
+        }
+        self.checkpoint_named("Ignore outline warning");
+        self.doc.ignore_issue(&issue.key);
+        if self.issue_focus.as_ref().is_some_and(|focused| focused.key == issue.key) {
+            self.issue_focus = None;
+        }
+        self.refresh_issues();
+        let left = self.issues.len();
+        self.status = if left == 0 {
+            format!("Ignored: {} (saved with the design)", issue.hint)
+        } else {
+            format!("Ignored: {}. {left} outline warning(s) left; Check Design shows them", issue.hint)
+        };
+    }
+
+    /// Hides a Design Check finding (duplicates, overlaps, tiny or outside shapes) for this design.
+    pub(crate) fn ignore_finding(&mut self, problem: er_doc::check::Problem, ids: &BTreeSet<u64>) {
+        let key = er_doc::check::finding_key(problem, ids);
+        if self.doc.is_issue_ignored(&key) {
+            return;
+        }
+        self.checkpoint_named("Ignore design check warning");
+        self.doc.ignore_issue(&key);
+        self.status = format!("Ignored design check warning: {}", problem.describe());
+    }
+
+    /// Non-ignored outline warnings for the open design. With Cut Selected Graphics on, only
+    /// warnings touching the selection matter for the job about to run.
+    pub(crate) fn current_outline_warnings(&mut self) -> Vec<er_doc::outline::Issue> {
+        self.refresh_issues();
+        if self.laser.settings.cut_selected {
+            self.issues
+                .iter()
+                .filter(|issue| issue.shapes.iter().any(|id| self.selection.contains(id)))
+                .cloned()
+                .collect()
+        } else {
+            self.issues.clone()
+        }
+    }
+
+    /// A short bulleted list of outline warnings for the confirmation dialogs, or None.
+    pub(crate) fn outline_warning_summary(issues: &[er_doc::outline::Issue]) -> Option<String> {
+        if issues.is_empty() {
+            return None;
+        }
+        let count = issues.len();
+        let mut text = format!("This design has {count} outline warning{}:\n", if count == 1 { "" } else { "s" });
+        for issue in issues.iter().take(6) {
+            text.push_str(&format!("\u{2022} Layer {}: {}\n", er_doc::layer_label(issue.layer), issue.hint));
+        }
+        if count > 6 {
+            text.push_str(&format!("\u{2022} \u{2026} and {} more\n", count - 6));
+        }
+        text.push_str("You can review, fix or ignore them in Check Design (Laser menu).");
+        Some(text)
+    }
+
+    /// A start confirmation title with pending outline warnings before the question.
+    fn start_title_with_outline_warnings(&mut self, title: &str) -> String {
+        match Self::outline_warning_summary(&self.current_outline_warnings()) {
+            Some(warnings) => format!("{warnings}\n\nDo you want to continue?\n\n{title}"),
+            None => title.to_string(),
+        }
+    }
+
     /// Applies the repair offered for a problem, then says what is left.
     pub(crate) fn fix_issue(&mut self, issue: &er_doc::outline::Issue) {
         let Some(fix) = issue.fix else {
@@ -2981,6 +3466,12 @@ impl EtchRayApp {
             er_doc::outline::Fix::Join { .. } => {
                 self.checkpoint_named("Join outline");
                 self.selection = edit::auto_join(&mut self.doc, &ids, er_doc::outline::JOIN_TOL);
+            }
+            er_doc::outline::Fix::JoinClose => {
+                self.checkpoint_named("Join and close outline");
+                let (sel, _merged, n) = edit::close_shape(&mut self.doc, &ids, 1.0);
+                self.selection = sel;
+                closed = n;
             }
             er_doc::outline::Fix::Close => {
                 self.checkpoint_named("Close outline");
@@ -3146,18 +3637,34 @@ impl EtchRayApp {
 
     fn preview_window(&mut self, ctx: &egui::Context) {
         let speed = self.laser.speed(self.prefs.units);
-        let Some(preview) = &mut self.preview else { return };
         let bed = self.doc.bed_size;
-        match preview.ui(ctx, bed, self.laser.device.connected, speed) {
+        let preview_bed = self.laser.machine(bed).bed;
+        let connected = self.laser.device.connected;
+        let action = match &mut self.preview {
+            Some(preview) => preview.ui(ctx, preview_bed, connected, speed),
+            None => return,
+        };
+        match action {
             Some(PreviewAction::Close) => self.preview = None,
             Some(PreviewAction::Frame) => {
-                let r = self.laser.frame(&preview.job, bed);
+                let r = match &self.preview {
+                    Some(preview) => self.laser.frame(&preview.job, bed),
+                    None => Ok(()),
+                };
                 if let Err(e) = r {
                     self.error(e);
                 }
             }
             Some(PreviewAction::Start) => {
-                let r = self.laser.start(&preview.job, bed, &format!("Start the {}?", preview.title));
+                let title = match &self.preview {
+                    Some(preview) => format!("Start the {}?", preview.title),
+                    None => return,
+                };
+                let title = self.start_title_with_outline_warnings(&title);
+                let r = match &self.preview {
+                    Some(preview) => self.laser.start(&preview.job, bed, &title),
+                    None => Ok(false),
+                };
                 if let Err(e) = r {
                     self.error(e);
                 }
@@ -3208,6 +3715,15 @@ impl EtchRayApp {
                         format!("{count} connected shapes selected - press {key} to group them, or Tools > Auto-Join to make them one outline")
                     };
                 }
+                CanvasAction::SelectComponent { id, at, add } => {
+                    self.checkpoint_named("Break Apart");
+                    if let Some(picked) = edit::break_apart_component(&mut self.doc, id, at) {
+                        let mut sel = if add { self.selection.clone() } else { BTreeSet::new() };
+                        sel.extend(picked);
+                        self.set_selection(sel);
+                        self.status = "Component selected - the other parts of the compound path are now separate shapes (Undo restores it)".into();
+                    }
+                }
                 CanvasAction::TextAt(p) => self.open_text_dialog(None, p),
                 CanvasAction::EditText(id) => self.open_text_dialog(Some(id), Point::ORIGIN),
                 CanvasAction::SetPath(id, path) => {
@@ -3257,6 +3773,17 @@ impl EtchRayApp {
                         None => self.status = "Nothing to trim there: click a piece of outline between lines that cross it".into(),
                     }
                 }
+                CanvasAction::Extend(p, tolerance) => {
+                    let mut changed = self.doc.clone();
+                    match edit::extend_at(&mut changed, p, tolerance) {
+                        Some(_) => {
+                            self.checkpoint_named("Extend");
+                            self.doc = changed;
+                            self.status = "Extended".into();
+                        }
+                        None => self.status = "Nothing to extend there: click near the end of an open line with another outline ahead of it".into(),
+                    }
+                }
                 CanvasAction::ShapeBuild { points, delete } => self.shape_build(&points, delete),
                 CanvasAction::Knife(a, b) => {
                     let mut changed = self.doc.clone();
@@ -3304,23 +3831,32 @@ impl EtchRayApp {
             // never pushes the warning out of sight.
             if self.outlines_need_attention() {
                 let n = self.issues.len();
-                let text = egui::RichText::new(format!("\u{26a0} {n} outline problem{}", if n == 1 { "" } else { "s" })).color(Color32::from_rgb(250, 200, 70));
+                let text = egui::RichText::new(format!("\u{26a0} {n} outline warning{}", if n == 1 { "" } else { "s" })).color(Color32::from_rgb(250, 200, 70));
                 let mut hover: Vec<String> = self.issues.iter().take(8).map(|i| format!("\u{2022} Layer {}: {}", er_doc::layer_label(i.layer), i.hint)).collect();
                 if n > hover.len() {
                     hover.push(format!("\u{2026} and {} more", n - hover.len()));
                 }
                 hover.push(String::new());
-                hover.push("Double-click to zoom in on the first problem; double-click again for the next.".into());
-                hover.push("Check Design (Laser menu) lists them all.".into());
+                hover.push("Double-click to zoom in on the first warning; double-click again for the next.".into());
+                hover.push("Check Design (Laser menu) lists them all, with Fix and Ignore.".into());
                 let warning = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).on_hover_text(hover.join("\n"));
                 if warning.double_clicked() {
                     self.show_next_issue();
                 }
             }
-            if let Some((issue, label)) = self.issue_focus.clone().and_then(|i| i.fix_label().map(|l| (i, l)))
-                && ui.add(egui::Button::new(format!("Fix: {label}")).small()).on_hover_text("Repair the highlighted outline").clicked()
-            {
-                self.fix_issue(&issue);
+            if let Some(issue) = self.issue_focus.clone() {
+                if let Some(label) = issue.fix_label()
+                    && ui.add(egui::Button::new(format!("Fix: {label}")).small()).on_hover_text("Repair the highlighted outline").clicked()
+                {
+                    self.fix_issue(&issue);
+                }
+                if ui
+                    .add(egui::Button::new("Ignore").small())
+                    .on_hover_text("Hide this outline warning for this design (saved with the project; Undo brings it back)")
+                    .clicked()
+                {
+                    self.ignore_issue(&issue);
+                }
             }
             if self.outlines_need_attention() || self.issue_focus.is_some() {
                 ui.separator();
@@ -3332,7 +3868,7 @@ impl EtchRayApp {
             } else {
                 let status = ui
                     .add(egui::Label::new(&self.status).selectable(false).sense(egui::Sense::click()))
-                    .on_hover_text("Double-click to step through the outlines that won't close");
+                    .on_hover_text("Double-click to step through the outline warnings");
                 if status.double_clicked() {
                     self.show_next_issue();
                 }
@@ -3373,22 +3909,26 @@ impl eframe::App for EtchRayApp {
             match rx.try_recv() {
                 Ok(result) => {
                     self.manual_update_rx = None;
-                    match result {
-                        Ok(crate::update::UpdateCheck::Newer(latest)) => {
-                            self.status = format!("Update available: EtchRay {}.", latest.version);
-                            self.update_dialog = Some(UpdateDialog::Available(latest));
-                        }
-                        Ok(crate::update::UpdateCheck::UpToDate { .. }) => {
-                            self.status = format!("EtchRay {} is up to date.", crate::build_info::VERSION);
-                            self.update_dialog = Some(UpdateDialog::UpToDate);
-                        }
-                        Ok(crate::update::UpdateCheck::Ahead { latest }) => {
-                            self.status = format!("EtchRay {} is newer than the latest release ({}).", crate::build_info::VERSION, latest);
-                            self.update_dialog = Some(UpdateDialog::Ahead { latest });
-                        }
-                        Err(e) => {
-                            self.status = format!("Couldn't check for updates: {e}");
-                            self.update_dialog = Some(UpdateDialog::Failed(e));
+                    if self.pending_update.is_some() {
+                        // The user chose Later; don't offer the same update again.
+                    } else {
+                        match result {
+                            Ok(crate::update::UpdateCheck::Newer(latest)) => {
+                                self.status = format!("Update available: EtchRay {}.", latest.version);
+                                self.update_dialog = Some(UpdateDialog::Available(latest));
+                            }
+                            Ok(crate::update::UpdateCheck::UpToDate { .. }) => {
+                                self.status = format!("EtchRay {} is up to date.", crate::build_info::VERSION);
+                                self.update_dialog = Some(UpdateDialog::UpToDate);
+                            }
+                            Ok(crate::update::UpdateCheck::Ahead { latest }) => {
+                                self.status = format!("EtchRay {} is newer than the latest release ({}).", crate::build_info::VERSION, latest);
+                                self.update_dialog = Some(UpdateDialog::Ahead { latest });
+                            }
+                            Err(e) => {
+                                self.status = format!("Couldn't check for updates: {e}");
+                                self.update_dialog = Some(UpdateDialog::Failed(e));
+                            }
                         }
                     }
                 }
@@ -3400,6 +3940,63 @@ impl eframe::App for EtchRayApp {
                     self.update_dialog = Some(UpdateDialog::Failed(message));
                 }
             }
+        }
+        let install_event = self.install_rx.as_ref().map(|rx| rx.try_recv());
+        match install_event {
+            Some(Ok(crate::update::InstallEvent::Progress(stage))) => {
+                if let Some(UpdateDialog::Installing { stage: current, .. }) = &mut self.update_dialog {
+                    *current = stage;
+                }
+            }
+            Some(Ok(crate::update::InstallEvent::Finished(result))) => {
+                self.install_rx = None;
+                match result {
+                    Ok(crate::update::InstallOutcome::Installed { version, restart }) => {
+                        self.status = format!("EtchRay {version} installed. Restart EtchRay to use it.");
+                        self.pending_update = Some(PendingUpdate { version: version.clone(), restart: Some(restart) });
+                        self.update_dialog = Some(UpdateDialog::Installed { version, staged: false });
+                    }
+                    Ok(crate::update::InstallOutcome::AppImage { version, old_path, new_path, links }) => {
+                        self.status = format!("EtchRay {version} downloaded to {}.", new_path.display());
+                        let update_links = !links.is_empty();
+                        self.update_dialog = Some(UpdateDialog::AppImageReady {
+                            version,
+                            old_path,
+                            new_path,
+                            links,
+                            remove_old: true,
+                            update_links,
+                            error: None,
+                        });
+                    }
+                    Ok(crate::update::InstallOutcome::Staged { version }) => {
+                        self.status = format!("EtchRay {version} is ready to install. Closing EtchRay to finish.");
+                        self.pending_update = Some(PendingUpdate { version: version.clone(), restart: None });
+                        self.update_dialog = Some(UpdateDialog::Installed { version: version.clone(), staged: true });
+                        // The Windows helper is already waiting for this process to exit. Close now
+                        // (asking about unsaved work first) so it replaces the old files and restarts.
+                        if !self.close_for_update_restart(&ctx) {
+                            self.status = format!("EtchRay {version} is ready to install. Restart EtchRay to finish.");
+                        }
+                    }
+                    Err(error) => {
+                        let (version, page) = match &self.update_dialog {
+                            Some(UpdateDialog::Installing { release, .. }) => (release.version.clone(), release.page.clone()),
+                            _ => (String::new(), crate::update::RELEASES_URL.to_string()),
+                        };
+                        self.fail_install(version, page, error);
+                    }
+                }
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.install_rx = None;
+                let (version, page) = match &self.update_dialog {
+                    Some(UpdateDialog::Installing { release, .. }) => (release.version.clone(), release.page.clone()),
+                    _ => (String::new(), crate::update::RELEASES_URL.to_string()),
+                };
+                self.fail_install(version, page, "The update download stopped unexpectedly.".into());
+            }
+            _ => {}
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
             self.show_settings = true;
@@ -3468,6 +4065,7 @@ impl eframe::App for EtchRayApp {
         }
         self.shortcuts(&ctx);
         self.remote_tick(&ctx);
+        self.mcp_tick(&ctx);
         self.crash_safety(&ctx);
         // Only when it changes: every window command makes egui draw another frame, so sending it
         // each frame kept the window redrawing non-stop (high processor use while idle).
@@ -3532,7 +4130,7 @@ impl eframe::App for EtchRayApp {
         // The panel's remembered width is keyed by that column count, so it snaps narrower or wider
         // when the window height changes how many columns are needed; manual widening sticks until then.
         let min_width = Self::left_toolbar_min_width(ui.available_height());
-        let panel_id = egui::Id::new(("tools", min_width as u32));
+        let panel_id = egui::Id::unique(("tools", min_width as u32));
         egui::Panel::left(panel_id).resizable(true).default_size(min_width).size_range(min_width..=240.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.left_toolbar(ui));
         });
@@ -3570,6 +4168,7 @@ impl eframe::App for EtchRayApp {
         self.material_delete_window(&ctx);
         self.remove_layer_window(&ctx);
         self.settings_window(&ctx);
+        self.mcp_confirm_window(&ctx);
         self.share_window(&ctx);
         self.about_window(&ctx);
         self.update_window(&ctx);
@@ -3623,9 +4222,22 @@ impl eframe::App for EtchRayApp {
         self.frame_watch.frame(&ctx);
     }
 
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.restart_after_update
+            && let Some(path) = self.pending_update.as_ref().and_then(|update| update.restart.as_ref())
+        {
+            let _ = std::process::Command::new(path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, DEVICES_KEY, &self.laser.store());
         eframe::set_value(storage, REMOTE_KEY, &self.remote_settings);
+        eframe::set_value(storage, MCP_KEY, &self.mcp_settings);
         eframe::set_value(storage, FARM_SETTINGS_KEY, &self.farm.settings);
         eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);

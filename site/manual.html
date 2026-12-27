@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EtchRay 0.3.5 User Manual</title>
+<title>EtchRay 0.3.6 User Manual</title>
 <meta name="description" content="The complete EtchRay user manual: install, add your laser, design, layers, rotary, preview, origin, fonts, files and safety.">
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="manual.css">
@@ -28,7 +28,7 @@
   <aside class="sidebar" aria-label="Manual contents">
     <div class="sidebar-head">
       <strong>User manual</strong>
-      <span>EtchRay 0.3.5</span>
+      <span>EtchRay 0.3.6</span>
       <a class="pdf-link" href="EtchRay-User-Manual.pdf">Download PDF</a>
     </div>
     <nav class="toc">
@@ -41,18 +41,18 @@
 <div class="toc-chapter"><a class="chapter" href="#layers">7. Layers and cut settings</a><a class="sub" href="#the-layer-list">The layer list</a><a class="sub" href="#modes">Modes</a><a class="sub" href="#working-with-layers">Working with layers</a><a class="sub" href="#hidden-tool-layers">Hidden tool layers</a><a class="sub" href="#cut-settings-editor">Cut Settings editor</a><a class="sub" href="#material-library-and-test-patterns">Material Library and test patterns</a><a class="sub" href="#fixing-fill-warnings">Fixing fill warnings</a><a class="sub" href="#adding-a-material-and-its-recipes">Adding a material and its recipes</a><a class="sub" href="#getting-useful-test-results">Getting useful test results</a></div>
 <div class="toc-chapter"><a class="chapter" href="#preview">8. Preview before you burn</a><a class="sub" href="#rotary-preview">Rotary preview</a><a class="sub" href="#what-the-preview-shows">What the preview shows</a><a class="sub" href="#controls">Controls</a><a class="sub" href="#check-design">Check Design</a><a class="sub" href="#reading-the-numbers">Reading the numbers</a><a class="sub" href="#when-the-preview-looks-wrong">When the preview looks wrong</a></div>
 <div class="toc-chapter"><a class="chapter" href="#run">9. Run a job</a><a class="sub" href="#rotary">Rotary work area and alignment guides</a><a class="sub" href="#while-a-job-runs">While a job runs</a><a class="sub" href="#before-you-press-start">Before you press Start</a><a class="sub" href="#frame-and-start">Frame and start</a><a class="sub" href="#send-the-design-to-a-farm-instead">Send the design to a farm instead</a><a class="sub" href="#useful-running-options">Useful running options</a></div>
-<div class="toc-chapter"><a class="chapter" href="#tools">10. Tools and extras</a><a class="sub" href="#makers-and-boxes">Makers and boxes</a><a class="sub" href="#art-and-text">Art and text</a><a class="sub" href="#images-and-tracing">Images and tracing</a><a class="sub" href="#shop-tools">Shop tools</a><a class="sub" href="#camera-and-placement">Camera and placement</a><a class="sub" href="#remote-monitoring">Remote monitoring</a><a class="sub" href="#share-to-device">Share to Device</a><a class="sub" href="#farm-server">Farm server</a><a class="sub" href="#macros-and-custom-commands">Macros and custom commands</a><a class="sub" href="#symmetry">Symmetry</a><a class="sub" href="#three-quick-recipes">Three quick recipes</a></div>
+<div class="toc-chapter"><a class="chapter" href="#tools">10. Tools and extras</a><a class="sub" href="#makers-and-boxes">Makers and boxes</a><a class="sub" href="#art-and-text">Art and text</a><a class="sub" href="#images-and-tracing">Images and tracing</a><a class="sub" href="#shop-tools">Shop tools</a><a class="sub" href="#camera-and-placement">Camera and placement</a><a class="sub" href="#remote-monitoring">Remote monitoring</a><a class="sub" href="#mcp-server-ai-assistants">MCP server (AI assistants)</a><a class="sub" href="#share-to-device">Share to Device</a><a class="sub" href="#farm-server">Farm server</a><a class="sub" href="#macros-and-custom-commands">Macros and custom commands</a><a class="sub" href="#symmetry">Symmetry</a><a class="sub" href="#three-quick-recipes">Three quick recipes</a></div>
 <div class="toc-chapter"><a class="chapter" href="#files">11. Files, formats and shortcuts</a><a class="sub" href="#saving-and-exporting">Saving and exporting</a><a class="sub" href="#keyboard-shortcuts">Keyboard shortcuts</a></div>
 <div class="toc-chapter"><a class="chapter" href="#troubleshooting">12. Troubleshooting</a><a class="sub" href="#the-program-does-not-start">The program does not start</a><a class="sub" href="#the-machine-is-not-found">The machine is not found</a><a class="sub" href="#the-farm-console">The farm console</a><a class="sub" href="#the-laser-does-not-fire">The laser does not fire</a><a class="sub" href="#fills-are-missing-or-wrong">Fills are missing or wrong</a><a class="sub" href="#the-job-runs-slower-than-the-settings">The job runs slower than the settings</a><a class="sub" href="#the-preview-and-the-result-differ">The preview and the result differ</a><a class="sub" href="#recovering-a-project">Recovering a project</a><a class="sub" href="#reporting-problems">Reporting problems</a><a class="sub" href="#more-quick-checks">More quick checks</a></div>
 <div class="toc-chapter"><a class="chapter" href="#safety">13. Safety</a><a class="sub" href="#before-every-job">Before every job</a><a class="sub" href="#materials">Materials</a><a class="sub" href="#electrical-and-mechanical">Electrical and mechanical</a><a class="sub" href="#if-a-fire-starts">If a fire starts</a></div>
 <div class="toc-chapter"><a class="chapter" href="#license">14. Licence, credits and source</a><a class="sub" href="#etchray">EtchRay</a><a class="sub" href="#this-build">This build</a><a class="sub" href="#boxes-py">boxes.py</a><a class="sub" href="#development-assistance">Development assistance</a><a class="sub" href="#third-party-software">Third-party software</a></div>
 <div class="toc-chapter"><a class="chapter" href="#farm">Appendix A. EtchRay Farm server</a><a class="sub" href="#what-it-is-for">What it is for</a><a class="sub" href="#setting-it-up">Setting it up</a><a class="sub" href="#using-it-from-the-desktop">Using it from the desktop</a><a class="sub" href="#the-console">The console</a></div>
-<div class="toc-chapter"><a class="chapter" href="#changes">Appendix: recent changes</a><a class="sub" href="#changed">Changed</a><a class="sub" href="#still-included-from-0-3-4">Still included from 0.3.4</a></div>
+<div class="toc-chapter"><a class="chapter" href="#changes">Appendix: recent changes</a><a class="sub" href="#added">Added</a><a class="sub" href="#changed">Changed</a><a class="sub" href="#fixed">Fixed</a><a class="sub" href="#still-included-from-0-3-5">Still included from 0.3.5</a></div>
     </nav>
   </aside>
   <main class="docs-content">
     <div class="manual-banner">
-      <span>EtchRay 0.3.5 · User manual</span>
+      <span>EtchRay 0.3.6 · User manual</span>
       <a href="EtchRay-User-Manual.pdf">PDF version</a>
     </div>
     <h1 id="welcome">1. Welcome to EtchRay</h1>
@@ -98,15 +98,14 @@
 <!-- ============================== 2. Install ============================== -->
 <h1 id="install">2. Install and first launch</h1>
 
-<p class="lead">EtchRay is a native application. On Windows it is a single executable; on Linux you can use a packaged build; on macOS you currently build it from source.</p>
+<p class="lead">EtchRay is a native application. On Windows you can use the installer or the portable zip; on Linux you can use a packaged build; on macOS you currently build it from source.</p>
 
 <h2 id="windows">Windows</h2>
 <ol>
-  <li>Download the Windows zip for your build. If you received it with a PDF manual, keep the PDF with the program for reference.</li>
-  <li>Extract the zip to a folder such as <span class="code">C:\Users\you\EtchRay</span>.</li>
-  <li>Run <span class="code">etchray.exe</span>. There is no installer, no Rust runtime and no Visual C++ Redistributable to install.</li>
+  <li>Download <span class="code">EtchRay-&lt;version&gt;-windows-x86_64-setup.exe</span> and run it. On the install-mode screen choose <b>Install for me only</b> (<span class="code">LocalAppData\Programs\EtchRay</span>, no administrator permission) or <b>Install for all users</b> (<span class="code">Program Files\EtchRay</span>, requires administrator permission). The wizard also offers Start menu and optional desktop shortcuts, optional <span class="code">.etchray</span> file association, and an uninstaller. No Rust runtime or Visual C++ Redistributable is needed.</li>
+  <li>Alternatively, download the portable <span class="code">EtchRay-&lt;version&gt;-windows-x86_64.zip</span>, extract it to a folder such as <span class="code">C:\Users\you\EtchRay</span>, and run <span class="code">etchray.exe</span>.</li>
 </ol>
-<p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The zip contains <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
+<p>EtchRay builds are unsigned: no commercial code-signing certificate is used. Windows SmartScreen may show “Windows protected your PC”; choose <b>More info</b> and <b>Run anyway</b> only if you got the file from a source you trust. The installed folder and portable zip contain <span class="code">BUILD-INFO.txt</span>, which records the source branch and commit.</p>
 
 <h2 id="macos">macOS</h2>
 <p>Prebuilt macOS downloads are temporarily paused while GitHub-hosted macOS runners are capacity-constrained. Build EtchRay locally instead: install the Xcode command-line tools and Rust, then run <span class="code">sh scripts/macos-app.sh</span>; it creates <span class="code">target/release/EtchRay.app</span>. Drag it to Applications. The app is signed locally (“ad-hoc”), not notarised with an Apple Developer certificate, so Gatekeeper may ask for confirmation the first time it is opened (right-click → Open, or System Settings → Privacy &amp; Security → Open Anyway). Prebuilt macOS app and DMG downloads will return when GitHub capacity allows.</p>
@@ -114,9 +113,9 @@
 <h2 id="linux">Linux</h2>
 <p>Choose the package that suits your distribution, or build from source:</p>
 <ul>
-  <li><b>Debian / Ubuntu (.deb):</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.deb</span> and install it with <span class="code">sudo apt install ./EtchRay-&lt;version&gt;-linux-x86_64.deb</span> (or <span class="code">sudo dpkg -i</span> followed by <span class="code">sudo apt -f install</span>). It adds the menu entry and system icons.</li>
-  <li><b>AppImage:</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.AppImage</span>, make it executable (<span class="code">chmod +x</span>) and run it. No installation is needed; the app carries its desktop entry and icons.</li>
-  <li><b>Portable archive:</b> the <span class="code">tar.gz</span> contains the executable; run it directly or use the desktop installer below.</li>
+  <li><b>Debian / Ubuntu (.deb):</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.deb</span> and install it with <span class="code">sudo apt install ./EtchRay-&lt;version&gt;-linux-x86_64.deb</span> (or <span class="code">sudo dpkg -i</span> followed by <span class="code">sudo apt -f install</span>). It adds the menu entry, system icons and a desktop shortcut for the installing user, and later updates install the new <span class="code">.deb</span> with apt after asking for administrator permission.</li>
+  <li><b>AppImage:</b> download <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.AppImage</span>, make it executable (<span class="code">chmod +x</span>) and run it. No installation is needed; the app carries its desktop entry and icons, and updates save the new versioned AppImage next to the old one, asking whether to update links and remove the old file.</li>
+  <li><b>Portable archive:</b> the <span class="code">tar.gz</span> contains the executable; run it directly or use the desktop installer below. Automatic updates replace that executable in place.</li>
 </ul>
 <p>To build from source with the packages listed in the README, then run:</p>
 <pre>cargo run -p etchray --release</pre>
@@ -182,11 +181,11 @@
 <p><b>Machine origin</b> follows the Origin corner set in <b>Devices</b> for the selected machine. Use Bottom left or Top left when you want the on-screen numbers to stay fixed regardless of the machine profile. Grid snapping, rulers and the origin marker follow the same choice.</p>
 
 <figure class="figure-wide">
-  <img src="assets/settings-origin-fonts.png" alt="Settings window with Count X and Y from set to Machine origin, Embed fonts used in saved projects and Check for updates on startup enabled">
-  <figcaption><b>Settings.</b> Positions can count from the machine origin (the machine's own corner), Bottom left or Top left. The same window carries the font embedding option and the startup update check.</figcaption>
+  <img src="assets/settings-origin-fonts.png" alt="Tabbed Settings window showing the General tab with units, Count X and Y from set to Machine origin, Embed fonts used in saved projects and Check for updates on startup enabled">
+  <figcaption><b>Settings.</b> Settings are grouped into <b>General</b>, <b>Appearance</b>, <b>Backup</b>, <b>Remote</b>, <b>Farm</b> and <b>MCP</b> tabs. Positions can count from the machine origin (the machine's own corner), Bottom left or Top left; the General tab also carries snapping, rulers, font embedding and the startup update check. The window stays anchored at its top-left when switching tabs, growing or shrinking down and right.</figcaption>
 </figure>
 
-<p><b>Updates and Help.</b> Under <b>Settings → Updates</b>, <b>Check for updates on startup</b> is on by default; turn it off to stop the startup GitHub release check. In the <b>Help</b> menu, <b>Help guide</b> opens the online manual, <b>Check for updates</b> checks GitHub now and shows a popup with a link when a newer release exists, and <b>About</b> (at the end of the menu) shows the version, branch and commit.</p>
+<p><b>Updates and Help.</b> Under <b>Settings → Updates</b>, <b>Check for updates on startup</b> is on by default; turn it off to stop the startup GitHub release check. In the <b>Help</b> menu, <b>Help guide</b> opens the online manual, <b>Check for updates</b> checks GitHub now, and <b>About</b> (at the end of the menu) shows the version, branch and commit. When a newer release exists, the update popup shows how this copy was installed and offers to install it the same way: a Linux AppImage is saved beside the old one with the new versioned filename and asks whether to update links to it and remove the old file, a portable executable is replaced in place, a Debian package is installed with apt after asking for administrator permission, when EtchRay closes and restarts a Windows installer runs silently (asking for administrator permission for an all-users install), and a portable Windows zip closes EtchRay, replaces its files and restarts. The download is checked against the release's <span class="code">SHA256SUMS.txt</span> first. Builds from source are not overwritten automatically and open the release page instead.</p>
 
 <!-- ============================== 4. Machines ============================== -->
 <h1 id="machines">4. Add and connect your laser</h1>
@@ -391,7 +390,7 @@
 
 <h2 id="repair-outlines">Repair outlines</h2>
 <p>Imported cut lines are often separate segments. <b>Close Shape</b> joins the lines that touch end to end and bridges a gap with a straight line. Double-click a line to select the whole run that touches it, then right-click and choose <b>Close Shape</b>, or use <b>Tools → Close Shape</b>.</p>
-<p>The status bar and the <b>Check Design</b> window report open outlines, duplicates, shared edges and tiny leftovers. Fill layers cannot fill a shape that is not closed; use the fix offered there before blaming the fill settings.</p>
+<p>Open lines and curves on a Line layer are valid cut or score strokes and are not treated as errors. The status bar and <b>Check Design</b> warn about outlines that look closed but stop short of meeting (a gap that is small compared with the path, or separate lines whose ends stop within 2 mm), closed outlines whose lines are not joined, duplicates, shared edges, tiny leftovers and shapes outside the bed. Fill layers cannot fill a shape that is not closed; use the fix offered there before blaming the fill settings. Every warning can be <b>ignored</b>: the ignore is saved with the project and can be undone. Ignored warnings stay hidden from the layer badge, status bar, Check Design and the pre-start warning check.</p>
 
 <h2 id="node-editing-and-path-tools">Node editing and path tools</h2>
 <ul>
@@ -440,7 +439,7 @@
 <p class="lead">Every shape belongs to a colour layer. The layer decides how the machine treats that shape: cut along the outline, fill the inside, do both, or engrave a picture.</p>
 
 <h2 id="the-layer-list">The layer list</h2>
-<p>The top-right <b>Cuts / Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer and drag the rows to change their order. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
+<p>The top-right <b>Cuts / Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer. Reorder layers by dragging the handle <b>⠿</b> onto another layer, or right-click a layer and choose <b>Move layer up</b> or <b>Move layer down</b>: the list order is the processing order, top to bottom, so the top layer cuts first. The palette, Move to Layer menu and Cut Order follow the same order, and the order is saved in the project. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
 
 <h2 id="modes">Modes</h2>
 <table class="compact">
@@ -509,7 +508,7 @@
 </figure>
 
 <h2 id="fixing-fill-warnings">Fixing fill warnings</h2>
-<p>A red <b>!</b> next to a layer means some outlines cannot be filled or cut cleanly. Click it to read the problem and use <b>Show</b> to zoom to the exact spot. The usual fix is <b>Join</b> for lines that meet end to end, or <b>Close</b> to bridge a gap. A Fill layer with open shapes is not a software failure; the shape has no inside.</p>
+<p>A red <b>!</b> next to a layer means an outline warning needs attention. Click it to read the warning and use <b>Show</b> to zoom to the exact spot, <b>Fix</b> to repair it when a safe repair exists (<b>Join</b> for lines that meet end to end, <b>Close</b> to bridge a gap), or <b>Ignore</b> to hide a warning that is intentional. A Fill layer with open shapes is not a software failure; the shape has no inside. Open strokes on a Line layer are fine as they are.</p>
 
 <h2 id="adding-a-material-and-its-recipes">Adding a material and its recipes</h2>
 <ol>
@@ -573,7 +572,7 @@
 </div>
 
 <h2 id="check-design">Check Design</h2>
-<p><b>Laser → Check Design</b> looks for broken outlines, duplicates, shared edges, tiny leftovers and shapes outside the bed. Each problem can be selected and zoomed to. Double-click a problem in the list or the status-bar warning to jump to it, then step through the rest.</p>
+<p><b>Laser → Check Design</b> looks for near-closed outlines and unjoined outlines, duplicates, shared edges, tiny leftovers and shapes outside the bed. Open strokes on Line layers are not reported. Each problem can be selected, zoomed to, fixed or <b>ignored</b>; ignored warnings are saved with the project and can be undone. Double-click a problem in the list or the status-bar warning to jump to it, then step through the rest.</p>
 
 <h2 id="reading-the-numbers">Reading the numbers</h2>
 <table class="compact">
@@ -629,7 +628,7 @@
 <ol>
   <li>Click <b>Frame</b> in the Laser panel. The head traces the job outline with the laser off (or at low power on supported machines).</li>
   <li>Adjust the material or origin if the frame is wrong. Frame again.</li>
-  <li>Click <b>Start</b>. Confirm the job when asked.</li>
+  <li>Click <b>Start</b>. Confirm the job when asked. If there are pending outline warnings, EtchRay lists them and asks whether to continue first; review, fix or ignore them in <b>Check Design</b> if needed.</li>
   <li>Watch the machine. Use <b>Pause</b> for a short interruption and <b>Stop</b> to cancel. Know where the physical emergency stop is.</li>
 </ol>
 
@@ -698,6 +697,10 @@
 
 <h2 id="remote-monitoring">Remote monitoring</h2>
 <p>Enable <b>Settings → Remote monitoring</b> to watch the job from a phone or another computer on the same network. The page shows the machine, progress, elapsed time and remaining time recalculated from progress, position and the live camera. It is PIN-protected and off by default. Pause, Resume and Stop are available there; the page beeps and vibrates when a job finishes.</p>
+
+<h2 id="mcp-server-ai-assistants">MCP server (AI assistants)</h2>
+<p>Open <b>Settings → MCP</b> to run an optional local Model Context Protocol server at <span class="code">http://127.0.0.1:8789/mcp</span> for an AI client on this computer. Copy the URL and token into the client using <span class="code">Authorization: Bearer &lt;token&gt;</span>. The server is off by default and listens only on 127.0.0.1. Design tools let an assistant inspect the workspace, create and edit shapes, layers and plans, run Check Design and render a PNG preview. Machine tools stay hidden until you tick <b>Work directly with your machines</b>; starting or resuming a laser job asks for approval in an EtchRay window, while laser-off moving, homing, framing and connecting do not. Every tool can be toggled individually, and recent MCP activity is listed in the tab.</p>
+<p>The farm daemon serves MCP at <span class="code">POST /mcp</span> using the same user API tokens, roles and audit trail as its REST API. An admin enables machine control and toggles tools under <b>Settings</b> in the farm console. Starting or resuming a job still obeys the machine's <span class="code">start_authority</span> and service lock; every MCP call is recorded in the audit trail.</p>
 
 <h2 id="share-to-device">Share to Device</h2>
 <p><b>File → Share to Device…</b> saves the project and opens a QR code for a phone or tablet on the same network. Scanning it downloads the saved project over the local network. Sharing uses a random address, stops after 15 minutes or when the window is closed, and never uploads the file to the internet. If the phone cannot connect, allow EtchRay through the computer's firewall on private networks.</p>
@@ -777,7 +780,7 @@
 
 <h2 id="the-program-does-not-start">The program does not start</h2>
 <ul>
-  <li>On Windows, check that the zip was fully extracted and that <span class="code">etchray.exe</span> is not still inside the compressed folder.</li>
+  <li>On Windows, portable-zip users should check that the zip was fully extracted and that <span class="code">etchray.exe</span> is not still inside the compressed folder. Installer users can reinstall from the setup program.</li>
   <li>If the window never appears, read <span class="code">crash.log</span> in the app data folder. The path is shown in the error dialog.</li>
   <li>If the graphics driver cannot start, EtchRay tries OpenGL automatically. To force it, set the environment variable <span class="code">ETCHRAY_RENDERER=gl</span> before launching.</li>
   <li>Update the graphics driver. EtchRay needs DirectX 12, Vulkan or OpenGL 2 or newer.</li>
@@ -814,7 +817,7 @@
 
 <h2 id="fills-are-missing-or-wrong">Fills are missing or wrong</h2>
 <ul>
-  <li>A Fill layer with open shapes cannot fill. Look for the red <b>!</b> and use <b>Close Shape</b> or <b>Join</b>.</li>
+  <li>A Fill layer with open shapes cannot fill. Look for the red <b>!</b> and use <b>Close Shape</b>, <b>Join</b>, or <b>Ignore</b> if the open stroke is intentional.</li>
   <li>Check that the layer is set to Fill or Fill + Line, not Line.</li>
   <li>Check the interval and fill spacing. A very small interval takes much longer; a huge interval looks striped.</li>
   <li>Check the laser spot setting; fill previews use it to draw the real burn width.</li>
@@ -896,7 +899,7 @@
 <p>EtchRay is free software: you can redistribute it and/or modify it under the terms of the <b>GNU General Public License, version 3 or later</b>. It comes with no warranty, including without the implied warranty of merchantability or fitness for a particular purpose. See <span class="code">LICENSE</span> in the source tree.</p>
 
 <h2 id="this-build">This build</h2>
-<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About</b> and in <span class="code">BUILD-INFO.txt</span> in the Windows zip.</p>
+<p>This build comes from the <b>EtchRay repository</b> at <a href="https://github.com/waltersenekal/EtchRay">github.com/waltersenekal/EtchRay</a>. EtchRay is an independent fork of BurnCraft, whose original project and source are at <a href="https://github.com/DnG-Crafts/BurnCraft">github.com/DnG-Crafts/BurnCraft</a>. The exact branch and commit used for the binary are shown in <b>Help → About</b> and in <span class="code">BUILD-INFO.txt</span> in the installed folder or Windows zip.</p>
 <p>No warranty is offered. If you distribute a modified build, keep the GPL notices, make the corresponding source available, and do not imply that it is the original project.</p>
 
 <figure class="figure-small">
@@ -934,7 +937,7 @@
     <pre>tar xzf EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz
 cd EtchRayFarm-&lt;version&gt;-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
-    From a source checkout of <span class="code">release/V0_3_5</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
+    From a source checkout of <span class="code">release/V0_3_6</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
   </li>
   <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
   <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, a K40/Lihuiyu M2 Nano (USB), and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
@@ -944,7 +947,7 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <h2 id="using-it-from-the-desktop">Using it from the desktop</h2>
 <ol>
-  <li><b>Settings → Farm server</b>: enter the farm address and an API token; allow the self-signed certificate if needed.</li>
+  <li><b>Settings → Farm</b>: enter the farm address and an API token; allow the self-signed certificate if needed.</li>
   <li>In the Laser panel, click <b>Send to Farm…</b> next to <b>Start</b> (or <b>Farm → Send to Farm…</b>).</li>
   <li>Tick the machines, set the job name, press <b>Plan</b> and review fit, estimate, warnings and the preview.</li>
   <li>Press <b>Queue</b>. In the console the job waits for someone to load the material and press Start.</li>
@@ -961,30 +964,42 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <div class="callout note">
   <span class="label">Farm status</span>
-  <p>The farm is included in EtchRay 0.3.5 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+  <p>The farm is included in EtchRay 0.3.6 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
 </div>
 
 <h1 id="changes">Appendix: recent changes</h1>
 
-<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay 0.3.5 include:</p>
+<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay 0.3.6 include:</p>
+
+<h2 id="added">Added</h2>
+<ul>
+  <li><b>MCP servers:</b> an optional local Model Context Protocol server in the desktop app (Settings → MCP) with token authentication, tool discovery, per-tool toggles, design tools, PNG previews and machine tools gated by the risk agreement and per-action approval for starting or resuming a laser job. The farm daemon serves MCP at <span class="code">POST /mcp</span> with console settings, tool toggles, role checks and audit logging.</li>
+  <li><b>Layer reordering:</b> drag layers by the <b>⠿</b> handle or use <b>Move layer up/down</b> in the right-click menu. The list order is the cut order from top to bottom, and the custom order is saved in projects.</li>
+  <li><b>Outline warnings and Ignore:</b> open cut lines and curves are no longer errors; near-closed gaps and unjoined outlines are reported with Fix, Show and Ignore. Ignored warnings are saved with the project and undoable; Start warns about pending warnings and asks whether to continue.</li>
+  <li><b>Tabbed Settings:</b> General, Appearance, Backup, Remote, Farm and MCP tabs in a window anchored at its top-left so tabs grow or shrink it down and right.</li>
+  <li><b>Extend tool</b> and <b>Break Apart</b> / <b>Offset</b> in the canvas context menu; double-click a compound path to pick one component.</li>
+  <li><b>Self-install updates and Windows installer:</b> update checks can install the same package format EtchRay was installed from, including the Windows installer.</li>
+</ul>
 
 <h2 id="changed">Changed</h2>
 <ul>
-  <li><b>Prebuilt macOS downloads are temporarily paused:</b> GitHub-hosted macOS runners have been capacity-constrained and release jobs timed out waiting for them. Releases now publish Windows and Linux builds; macOS users build locally with the Xcode command-line tools and <span class="code">sh scripts/macos-app.sh</span>. Prebuilt macOS app/DMG downloads will return when GitHub capacity allows.</li>
-  <li>CI actions were updated to Node 24 versions to remove GitHub Actions Node.js 20 deprecation warnings.</li>
-  <li>README, manual and release documentation cover the macOS local-build instructions and the current release branch.</li>
+  <li>Preview clips jobs to the work area and simulates from the machine's start position; canvas zoom goes further in; Trim previews only the piece it will remove.</li>
+  <li>Dependencies and the Rust toolchain were updated; release checks guard version-bearing screenshots against stale versions.</li>
+  <li>README, manual, release notes and website updated for 0.3.6, including the new MCP setup, layer ordering, outline warnings and settings tabs.</li>
 </ul>
 
-<h2 id="still-included-from-0-3-4">Still included from 0.3.4</h2>
+<h2 id="fixed">Fixed</h2>
 <ul>
-  <li><b>Moshiboard MS10105 support:</b> add an older CO₂ controller over its CH341 USB board, home, jog, frame with the laser off and stream jobs. Power is set on the machine's knob; layer power is ignored. Pause/resume is not supported yet. Hardware validation is needed.</li>
-  <li><b>NewlyDraw / Newly support:</b> connect a <span class="code">0471:0999</span> controller and set max power, optional PWM, currents, travel speed and orientation; home, jog, frame and stream vector/fill jobs. Raster scanline output and live position/job status are not implemented yet. Hardware validation is needed.</li>
-  <li><b>K40 M3 Nano hardware PWM:</b> select the M3 Nano board and optionally enable hardware PWM with a maximum power limit (default 30 %). The M3 <span class="code">AT1 m n</span> command is sent before each layer. Requires compatible firmware (2024.01.18g or newer); leave PWM off for older M3 revisions.</li>
-  <li><b>Still included from 0.3.3 and earlier:</b> K40/Lihuiyu and BSL/DBK2JP galvo support, the EZCad2 connection fix, network discovery, update checks, rotary project settings and the EtchRay Farm release bundle.</li>
+  <li>Framing paths are aligned and motion commands enforce speed limits.</li>
+  <li>Trim recognizes near-touching and tangent contacts; SVG/DXF imports drop tiny corner spikes; thin-line selection no longer resizes unexpectedly.</li>
+  <li>Overlapping open lines that form a closed outline can be repaired with <b>Join and close</b>.</li>
 </ul>
 
-
-
+<h2 id="still-included-from-0-3-5">Still included from 0.3.5</h2>
+<ul>
+  <li>Local macOS build instructions remain current while prebuilt macOS downloads are paused; Windows and Linux releases include the EtchRay Farm bundle and the Windows installer.</li>
+  <li>Moshiboard MS10105, NewlyDraw / Newly and K40 / Lihuiyu M3 Nano hardware-PWM support from 0.3.4 remain included; these drivers still need real-hardware validation.</li>
+</ul>
 
     <footer class="docs-footer">
       <p><strong>EtchRay</strong> is free software under the <a href="https://github.com/waltersenekal/EtchRay/blob/main/LICENSE">GNU GPL v3.0 or later</a>, with no warranty. Anyone can use it and contribute; there are no accounts, paid tiers, sponsors or donations.</p>

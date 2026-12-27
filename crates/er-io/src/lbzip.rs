@@ -15,7 +15,7 @@ pub fn device_files(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut out = Vec::new();
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(|e| format!("damaged bundle: {e}"))?;
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|e| format!("damaged bundle: {e}"))?.into_owned();
         if !entry.is_file() || !name.to_ascii_lowercase().ends_with(&format!(".{}", crate::lbdev::EXTENSION)) {
             continue;
         }

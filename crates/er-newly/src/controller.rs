@@ -141,10 +141,14 @@ impl Controller {
     }
 
     pub fn frame(&mut self, min: (f64, f64), max: (f64, f64)) -> Result<(), String> {
-        let from = self.at.unwrap_or((0.0, 0.0));
+        let origin = self.at;
+        let from = origin.unwrap_or((0.0, 0.0));
         let bytes = protocol::build_frame(&self.settings, self.bed, from, min, max)?;
         self.send_bytes(&bytes)?;
-        self.at = Some((min.0, max.1));
+        self.at = Some(min);
+        if let Some((x, y)) = origin {
+            self.goto(x, y)?;
+        }
         Ok(())
     }
 

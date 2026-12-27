@@ -139,6 +139,57 @@ fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
 fi
+
+# Put a launcher on the installing user's desktop too, using their XDG desktop folder.
+install_desktop_shortcut() {
+    user=""
+    if [ -n "${PKEXEC_UID:-}" ]; then
+        user=$(id -nu "$PKEXEC_UID" 2>/dev/null || true)
+    fi
+    if [ -z "$user" ] && [ -n "${SUDO_USER:-}" ]; then
+        user="$SUDO_USER"
+    fi
+    if [ -z "$user" ] && [ -n "${DOAS_USER:-}" ]; then
+        user="$DOAS_USER"
+    fi
+    if [ -z "$user" ] || [ "$user" = "root" ]; then
+        return 0
+    fi
+    home=$(getent passwd "$user" | cut -d: -f6)
+    if [ -z "$home" ] || [ ! -d "$home" ]; then
+        return 0
+    fi
+    desktop=""
+    if [ -f "$home/.config/user-dirs.dirs" ]; then
+        desktop=$(sed -n 's/^XDG_DESKTOP_DIR="\(.*\)"$/\1/p' "$home/.config/user-dirs.dirs" | head -n 1)
+        desktop=$(printf '%s' "$desktop" | sed "s|\$HOME|$home|g")
+        case "$desktop" in
+            /*) ;;
+            *) desktop="" ;;
+        esac
+    fi
+    if [ -z "$desktop" ]; then
+        desktop="$home/Desktop"
+    fi
+    if [ ! -d "$desktop" ]; then
+        return 0
+    fi
+    dest="$desktop/EtchRay.desktop"
+    cp /usr/share/applications/org.etchray.EtchRay.desktop "$dest"
+    group=$(id -gn "$user" 2>/dev/null || true)
+    if [ -n "$group" ]; then
+        chown "$user:$group" "$dest" 2>/dev/null || true
+    fi
+    chmod 755 "$dest" 2>/dev/null || true
+    if command -v gio >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
+        runuser -u "$user" -- gio set "$dest" metadata::trusted true >/dev/null 2>&1 || true
+    fi
+}
+# Only create the desktop shortcut on a fresh install, not on upgrades: if the user removed it,
+# an update must not silently put it back.
+if [ -z "${2:-}" ]; then
+    install_desktop_shortcut || true
+fi
 exit 0
 EOF
 cat > "$STAGE/DEBIAN/postrm" <<'EOF'
@@ -150,6 +201,44 @@ fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
 fi
+
+remove_desktop_shortcut() {
+    user=""
+    if [ -n "${PKEXEC_UID:-}" ]; then
+        user=$(id -nu "$PKEXEC_UID" 2>/dev/null || true)
+    fi
+    if [ -z "$user" ] && [ -n "${SUDO_USER:-}" ]; then
+        user="$SUDO_USER"
+    fi
+    if [ -z "$user" ] && [ -n "${DOAS_USER:-}" ]; then
+        user="$DOAS_USER"
+    fi
+    if [ -z "$user" ] || [ "$user" = "root" ]; then
+        return 0
+    fi
+    home=$(getent passwd "$user" | cut -d: -f6)
+    if [ -z "$home" ] || [ ! -d "$home" ]; then
+        return 0
+    fi
+    desktop=""
+    if [ -f "$home/.config/user-dirs.dirs" ]; then
+        desktop=$(sed -n 's/^XDG_DESKTOP_DIR="\(.*\)"$/\1/p' "$home/.config/user-dirs.dirs" | head -n 1)
+        desktop=$(printf '%s' "$desktop" | sed "s|\$HOME|$home|g")
+        case "$desktop" in
+            /*) ;;
+            *) desktop="" ;;
+        esac
+    fi
+    if [ -z "$desktop" ]; then
+        desktop="$home/Desktop"
+    fi
+    rm -f "$desktop/EtchRay.desktop"
+}
+case "${1:-}" in
+    remove|purge)
+        remove_desktop_shortcut || true
+        ;;
+esac
 exit 0
 EOF
 chmod 755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
