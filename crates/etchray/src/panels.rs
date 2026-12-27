@@ -348,6 +348,12 @@ enum ProblemAct {
     Ignore,
 }
 
+/// A layer drag/drop or context-menu move request.
+enum LayerReorder {
+    Step { index: usize, delta: isize },
+    Drop { source: usize, target: usize },
+}
+
 /// A red disc with a white exclamation mark: this layer has outline warnings. Clicking it lists
 /// them and offers repairs, ignoring them or framing them, so the problem is where the layer is,
 /// not only in the status bar.
@@ -531,8 +537,9 @@ impl EtchRayApp {
             let mut shown = self.doc.palette_layers();
             if self.current_layer < er_doc::CUT_LAYER_COUNT && !shown.contains(&self.current_layer) {
                 shown.push(self.current_layer);
-                shown.sort_unstable();
             }
+            let order = self.doc.layer_order();
+            shown.sort_by_key(|i| order.iter().position(|j| j == i).unwrap_or(usize::MAX));
             let used = self.doc.used_layers();
             for i in shown {
                 let r = swatch(ui, i, self.doc.layers[i].rgb(i), 20.0);
@@ -918,19 +925,25 @@ impl EtchRayApp {
     /// The layer table: one row per layer in use or added, plus quick settings for the current layer.
     pub(crate) fn layers_panel(&mut self, ui: &mut egui::Ui) {
         let speed = self.laser.speed(self.prefs.units);
-        let mut used = self.doc.used_layers();
-        used.extend((0..er_doc::CUT_LAYER_COUNT).filter(|&i| self.doc.layers[i].added));
-        used.sort_unstable();
-        used.dedup();
+        let used_set = self.doc.used_layers();
+        let order = self.doc.layer_order();
+        let mut used: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|&i| !er_doc::is_tool_layer(i) && (used_set.contains(&i) || self.doc.layers[i].added))
+            .collect();
+        used.extend(order.iter().copied().filter(|&i| er_doc::is_tool_layer(i) && used_set.contains(&i)));
         if used.is_empty() {
             ui.weak("No shapes yet. Draw or import something; click a colour above to set its layer, or + to add one.");
             return;
         }
+        let cut_layers: Vec<usize> = used.iter().copied().filter(|&i| !er_doc::is_tool_layer(i)).collect();
         let mut layers = self.doc.layers.clone();
         let revision = self.revision;
         let mut open_editor = None;
         // An outline warning's list entry was clicked: (issue index, what to do).
         let mut act: Option<(usize, ProblemAct)> = None;
+        let mut reorder: Option<LayerReorder> = None;
         egui::Grid::new("layers").num_columns(7).striped(true).spacing([6.0, 3.0]).show(ui, |ui| {
             let speed_power = if speed.depth { "Dpt/Pwr" } else { "Spd/Pwr" };
             for h in ["#", "Layer", "Mode", speed_power, "Output", "Show", "Air"] {
@@ -939,15 +952,36 @@ impl EtchRayApp {
             ui.end_row();
             for &i in &used {
                 let selected = i == self.current_layer;
-                ui.horizontal(|ui| {
+                let is_tool = er_doc::is_tool_layer(i);
+                let cell = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let name = ui.selectable_label(selected, &layers[i].name).on_hover_text("Right-click to remove this layer");
+                    if !is_tool {
+                        let handle = ui.dnd_drag_source(egui::Id::unique(("layer-drag", i)), i, |ui| {
+                            ui.add_sized([16.0, 18.0], egui::Label::new(egui::RichText::new("\u{2807}").weak()).sense(egui::Sense::drag()));
+                        });
+                        handle.response.on_hover_text("Drag onto another layer to reorder. Top of the list cuts first.");
+                    }
+                    let name = ui
+                        .selectable_label(selected, &layers[i].name)
+                        .on_hover_text(if is_tool { "Tool layer (never sent to the laser)" } else { "Right-click to reorder or remove this layer" });
                     if name.clicked() {
                         self.current_layer = i;
                     }
-                    if !er_doc::is_tool_layer(i) {
+                    if !is_tool {
                         let has_shapes = self.doc.shapes.iter().any(|s| s.layer == i);
-                        name.context_menu(|ui| self.remove_layer_button(ui, i, has_shapes));
+                        name.context_menu(|ui| {
+                            let pos = cut_layers.iter().position(|&j| j == i).unwrap_or(0);
+                            if ui.add_enabled(pos > 0, egui::Button::new("Move layer up")).clicked() {
+                                reorder = Some(LayerReorder::Step { index: i, delta: -1 });
+                                ui.close();
+                            }
+                            if ui.add_enabled(pos + 1 < cut_layers.len(), egui::Button::new("Move layer down")).clicked() {
+                                reorder = Some(LayerReorder::Step { index: i, delta: 1 });
+                                ui.close();
+                            }
+                            ui.separator();
+                            self.remove_layer_button(ui, i, has_shapes);
+                        });
                     }
                     if name.double_clicked() {
                         open_editor = Some(i);
@@ -988,6 +1022,21 @@ impl EtchRayApp {
                             });
                     }
                 });
+                if !is_tool {
+                    let rect = cell.response.rect;
+                    let pointer = ui.input(|i| i.pointer.interact_pos());
+                    let over = pointer.is_some_and(|p| rect.contains(p));
+                    let dropping = egui::DragAndDrop::has_payload_of_type::<usize>(ui.ctx());
+                    if over && dropping {
+                        ui.painter().rect_stroke(rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
+                    }
+                    if over && ui.input(|i| i.pointer.any_released())
+                        && let Some(source) = egui::DragAndDrop::take_payload::<usize>(ui.ctx())
+                        && *source != i
+                    {
+                        reorder = Some(LayerReorder::Drop { source: *source, target: i });
+                    }
+                }
                 let mut sw = faded_swatch(ui, i, layers[i].rgb(i), 16.0, if layers[i].output { 1.0 } else { 0.3 });
                 if !layers[i].output {
                     sw = sw.on_hover_text("Output is off: this layer won't be sent to the laser");
@@ -1021,6 +1070,36 @@ impl EtchRayApp {
                 ProblemAct::Fix => self.fix_issue(&issue),
                 ProblemAct::Show => self.show_issue(&issue),
                 ProblemAct::Ignore => self.ignore_issue(&issue),
+            }
+        }
+        // Apply a layer reorder once the grid is no longer being drawn.
+        if let Some(request) = reorder {
+            let mut ordered = cut_layers.clone();
+            match request {
+                LayerReorder::Step { index, delta } => {
+                    if let Some(pos) = ordered.iter().position(|&j| j == index) {
+                        let target = pos as isize + delta;
+                        if target >= 0 && (target as usize) < ordered.len() {
+                            ordered.swap(pos, target as usize);
+                        }
+                    }
+                }
+                LayerReorder::Drop { source, target } => {
+                    if let (Some(from), Some(to)) = (ordered.iter().position(|&j| j == source), ordered.iter().position(|&j| j == target))
+                        && from != to
+                    {
+                        let moved = ordered.remove(from);
+                        let target_pos = ordered.iter().position(|&j| j == target).unwrap_or(to.min(ordered.len()));
+                        let insert = if from < to { target_pos + 1 } else { target_pos };
+                        ordered.insert(insert.min(ordered.len()), moved);
+                    }
+                }
+            }
+            if ordered != cut_layers {
+                self.checkpoint_named("Reorder layers");
+                if self.doc.reorder_layers(&ordered) {
+                    self.status = "Reordered layers: top of the list cuts first".into();
+                }
             }
         }
         if self.revision != revision {
