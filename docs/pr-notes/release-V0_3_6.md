@@ -65,7 +65,7 @@ completes the self-install/Windows installer update path.
 Commands actually run:
 
 - [x] `cargo test --workspace --locked` — passed
-- [x] `cargo clippy --workspace --all-targets --locked` — run during release preparation
+- [x] `cargo clippy --workspace --all-targets --locked` — exited 0 (warnings only)
 - [x] `cargo build --release -p etchray -p etchrayd --locked` — passed; version reports `0.3.6`
 - [x] `cargo run -q -p etchray -- --version` — prints `EtchRay 0.3.6`
 - [x] `npm run build` in `web/` — TypeScript check and Vite build passed
@@ -73,8 +73,8 @@ Commands actually run:
       `docs/manual/EtchRay-User-Manual.pdf` for EtchRay 0.3.6
 - [x] `python3 scripts/build-site-manual.py` — regenerated `site/manual.html` and assets
 - [x] `python3 scripts/check-docs.py` — passed for EtchRay 0.3.6
-- [x] Live desktop and farm MCP endpoint checks (auth, discovery, toggles, risk gating, plans,
-  previews, audit and approval flow)
+- [x] Desktop MCP endpoint smoke test against the built binary (bearer auth + `check_design`);
+  MCP tool/risk-gating/approval and farm MCP behavior covered by the workspace unit tests
 - [ ] Windows/Linux GitHub Actions PR build and release workflow — not triggered from this local
       release branch
 
