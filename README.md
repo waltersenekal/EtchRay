@@ -37,6 +37,9 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 > [!NOTE]
 > **Lineage:** EtchRay began as a fork of [BurnCraft](https://github.com/DnG-Crafts/BurnCraft) by DnG-Crafts and continues as an independent project. The original code and copyright remain with its authors under the GPL-3.0; see [NOTICE](NOTICE).
 
+> [!NOTE]
+> **Checkout what is new** In the [discussion->anounchments](https://github.com/waltersenekal/EtchRay/discussions/categories/announcements) i have included for each release video clips and or screenshots to showcase the changes
+
 ---
 
 ## Contents
