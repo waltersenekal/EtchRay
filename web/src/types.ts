@@ -41,6 +41,15 @@ export interface ImportDevice {
   draft: MachineConfig;
 }
 
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  category: string;
+  requires_machine: boolean;
+  enabled: boolean;
+  available: boolean;
+}
+
 export interface Settings {
   http: boolean;
   https: boolean;
@@ -50,6 +59,12 @@ export interface Settings {
   urls: string[];
   certificate: { subject: string; sans: string[]; not_after: string } | null;
   upstream: string;
+  mcp: {
+    enabled: boolean;
+    allow_machine: boolean;
+    path: string;
+    tools: McpToolInfo[];
+  };
 }
 
 export interface MachineConfig {

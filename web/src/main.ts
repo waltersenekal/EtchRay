@@ -826,6 +826,42 @@ function settingsHtml(): string {
       Caddy forwards to ${esc(s.upstream)}. Any free ports work; changing one moves the site, and the
       daemon's own port stays reachable directly as the recovery path.
     </p>
+  </section>
+  <section class="panel">
+    <h1>MCP server</h1>
+    <p class="muted">
+      Let an AI client manage the farm through the Model Context Protocol at
+      <code>${esc(s.mcp.path)}</code>, authenticated with a user API token as
+      <code>Authorization: Bearer &lt;token&gt;</code>.
+    </p>
+    <label><input id="mcp-enabled" type="checkbox"${s.mcp.enabled ? " checked" : ""} /> Run the farm MCP endpoint</label>
+    <label style="display:block;margin-top:.6rem">
+      <input id="mcp-allow-machine" type="checkbox"${s.mcp.allow_machine ? " checked" : ""} />
+      I understand the risk and allow AI tools to move or fire my laser
+    </label>
+    <p class="muted">
+      Machine-control tools stay hidden from discovery and are refused until this is ticked. Starting
+      or resuming a job still obeys each machine's start authority and service lock, and every call
+      is recorded in the audit trail.
+    </p>
+    <details>
+      <summary>Tools (${s.mcp.tools.filter((t) => t.enabled && t.available).length}/${s.mcp.tools.length} available)</summary>
+      <div style="margin-top:.6rem">
+        ${s.mcp.tools
+          .map(
+            (t) => `<label style="display:block;margin:.25rem 0${t.available ? "" : ";opacity:.55"}">
+              <input class="mcp-tool" data-name="${esc(t.name)}" type="checkbox"${
+                t.enabled ? " checked" : ""
+              }${t.available ? "" : " disabled"} />
+              <code>${esc(t.name)}</code> <span class="muted">${esc(t.description)}</span>
+            </label>`
+          )
+          .join("")}
+      </div>
+    </details>
+    <div class="row">
+      <button class="primary" data-action="settings-save">Save</button>
+    </div>
   </section>`;
 }
 
@@ -1203,11 +1239,17 @@ async function act(action: string, element: HTMLElement): Promise<void> {
           https: $<HTMLInputElement>("#s-https").checked,
           http_port: Number($<HTMLInputElement>("#s-http-port").value),
           https_port: Number($<HTMLInputElement>("#s-https-port").value),
-          hostname: $<HTMLInputElement>("#s-hostname").value.trim()
+          hostname: $<HTMLInputElement>("#s-hostname").value.trim(),
+          mcp_enabled: $<HTMLInputElement>("#mcp-enabled").checked,
+          mcp_allow_machine: $<HTMLInputElement>("#mcp-allow-machine").checked,
+          mcp_disabled_tools: Array.from(document.querySelectorAll<HTMLInputElement>("input.mcp-tool"))
+            .filter((el) => !el.checked)
+            .map((el) => el.dataset.name ?? "")
+            .filter((name) => name !== "")
         };
         settingsData = await api<Settings>("/api/v1/settings", { method: "PUT", body: JSON.stringify(body) });
         render(route());
-        toast("Access saved. Caddy reloads within a second.");
+        toast("Settings saved. Caddy reloads within a second.");
         return;
       }
       case "machines-import":

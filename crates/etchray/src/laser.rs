@@ -1392,7 +1392,18 @@ impl Laser {
         self.start_with_return(job, bed, title, false)
     }
 
+    /// Sends the job without showing the native "Start job" dialog. Only for callers that already
+    /// got explicit user approval in their own prompt (the MCP confirmation window). Returns
+    /// whether it was sent.
+    pub(crate) fn start_after_confirmation(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
+        self.start_inner(job, bed, title, false, true)
+    }
+
     fn start_with_return(&self, job: &Job, bed: (f64, f64), title: &str, return_to_start: bool) -> Result<bool, String> {
+        self.start_inner(job, bed, title, return_to_start, false)
+    }
+
+    fn start_inner(&self, job: &Job, bed: (f64, f64), title: &str, return_to_start: bool, approved: bool) -> Result<bool, String> {
         let mut job = self.rotary_clipped(job);
         self.check_placed(&job, bed)?;
         let placement = self.job_placement(&job, bed)?;
@@ -1449,8 +1460,9 @@ impl Laser {
             StartFrom::UserOrigin => summary += "\n\nStarting from the user origin.",
         }
         summary += "\n\nMake sure the lid is closed, the exhaust and air assist are on, and the material is in place.";
-        let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
-            == rfd::MessageDialogResult::Ok;
+        let confirmed = approved
+            || rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show()
+                == rfd::MessageDialogResult::Ok;
         if confirmed {
             *self.live_job.borrow_mut() = Some(placement);
             self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds, options: Box::new(self.gcode_options()) });
@@ -1513,7 +1525,7 @@ impl Laser {
 
     /// Jog by a design-space offset (mm), converted to the machine's axis directions. When the
     /// head's position is known, the move stops at the edge of the work area.
-    fn jog(&self, bed: (f64, f64), dx: f64, dy: f64) {
+    pub(crate) fn jog(&self, bed: (f64, f64), dx: f64, dy: f64) {
         let (cfg, swapped) = self.job_config(bed);
         let (a, b) = (Self::to_machine_point(&cfg, swapped, Point::ORIGIN), Self::to_machine_point(&cfg, swapped, Point::new(dx, dy)));
         let (mut dx, mut dy) = (b.0 - a.0, b.1 - a.1);

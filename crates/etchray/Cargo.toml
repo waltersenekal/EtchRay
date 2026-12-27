@@ -18,6 +18,7 @@ er-job = { path = "../er-job" }
 er-lp2 = { path = "../er-lp2" }
 er-raster = { path = "../er-raster" }
 er-ruida = { path = "../er-ruida" }
+base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 eframe = { version = "0.38.1", features = ["persistence", "glow"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }

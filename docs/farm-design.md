@@ -146,12 +146,25 @@ user's API token as `Authorization: Bearer <token>`. JSON in, JSON out; errors a
 | `POST` | `/api/v1/jobs/{id}/unload` · `/skip` · `/cancel` | clear the bed / skip / cancel queued |
 | `POST` | `/api/v1/jobs/{id}/move` | reorder a queued job: `{"delta": -1}` up, `{"delta": 1}` down |
 | `GET` | `/api/v1/events` | SSE stream with the full farm snapshot, twice a second |
+| `POST` | `/mcp` | Model Context Protocol endpoint (JSON-RPC 2.0 over Streamable HTTP); same authentication, audit trail and `[mcp]` settings |
 
 Designs come through `/api/v1/batches/plan`: the server stores the `.etchray` snapshot, builds
 each machine's job with that machine's bed, origin and travel speed (`er-job`), and reports fit,
 estimate, warnings and a PNG preview. `POST /api/v1/plans/{plan}/commit` queues those built jobs,
 and the drivers stream the full layered job (per-layer speed and power, passes, fills), not a test
 pattern. The desktop app's **Send to Farm** window drives both steps.
+
+### MCP server
+
+Authenticated clients (API token as `Authorization: Bearer <token>`, or a console session) can use
+the Model Context Protocol at `POST /mcp`. Planning and read tools cover farm status, machines,
+jobs, creating/committing plans and preview PNGs. Machine-control tools (`machine_*`, `job_*`,
+including the Start action) stay hidden from discovery and refused until an admin enables
+**Work directly with your machines** in the console's **Settings** page (or `allow_machine = true`
+in `[mcp]` of `config.toml`). Tools can be toggled individually there or via `disabled_tools`;
+`[mcp] enabled = false` hides the endpoint. Every MCP call uses the authenticated user's role,
+obeys the machine's `start_authority` and service lock, and mutating or refused calls are written
+to the audit trail as `mcp.<tool>`.
 
 ## Drivers
 
@@ -191,6 +204,11 @@ secure_cookies = false        # true when served over HTTPS
 
 [auth]
 cookie_hours = 12
+
+[mcp]
+enabled = true
+allow_machine = false         # true after the admin agrees to AI machine control
+disabled_tools = []           # e.g. ["job_start", "machine_jog"]
 
 [[machines]]
 id = "grbl"                   # URL-safe, stable

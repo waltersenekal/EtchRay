@@ -25,6 +25,7 @@ const LASER_KEY: &str = "laser_settings";
 const DEVICES_KEY: &str = "devices";
 const REMOTE_KEY: &str = "remote";
 const FARM_SETTINGS_KEY: &str = FARM_KEY;
+const MCP_KEY: &str = "mcp_server";
 /// Pre-material-library saved presets (a flat list), read once to migrate.
 const LIBRARY_KEY: &str = "cut_library";
 /// The first material-library format (one material with a list of operations), migrated once.
@@ -238,7 +239,7 @@ pub struct EtchRayApp {
     pub(crate) canvas: Canvas,
     /// Layer new shapes are drawn on.
     pub(crate) current_layer: usize,
-    file: Option<PathBuf>,
+    pub(crate) file: Option<PathBuf>,
     /// Bumped on every edit; compared with `saved_revision` for the unsaved-changes marker.
     pub(crate) revision: u64,
     /// The design revision the shown cut order was worked out for.
@@ -250,7 +251,7 @@ pub struct EtchRayApp {
     /// The problem the last warning showed, so the canvas keeps marking it and the next
     /// double-click moves on to the one after it.
     issue_focus: Option<er_doc::outline::Issue>,
-    saved_revision: u64,
+    pub(crate) saved_revision: u64,
     pub(crate) status: String,
     pub(crate) cursor: Option<Point>,
     pub(crate) laser: Laser,
@@ -290,6 +291,13 @@ pub struct EtchRayApp {
     /// Set once the user has agreed to close, so the next close request goes through.
     closing: bool,
     remote_settings: crate::remote::RemoteSettings,
+    /// Model Context Protocol server (AI assistant access), its settings and pending approvals.
+    pub(crate) mcp_settings: crate::mcp::McpSettings,
+    pub(crate) mcp: Option<crate::mcp::McpServer>,
+    pub(crate) mcp_error: Option<String>,
+    pub(crate) mcp_queue: std::collections::VecDeque<crate::mcp::McpRequest>,
+    pub(crate) mcp_confirm: Option<crate::mcp::PendingConfirmation>,
+    pub(crate) mcp_log: Vec<crate::mcp::Activity>,
     /// Send to Farm: the window, its settings and the worker that talks to the server.
     pub(crate) farm: FarmDialog,
     remote: Option<crate::remote::RemoteServer>,
@@ -538,6 +546,12 @@ impl EtchRayApp {
             recovery_checked: false,
             closing: false,
             remote_settings: cc.storage.and_then(|s| eframe::get_value(s, REMOTE_KEY)).unwrap_or_default(),
+            mcp_settings: cc.storage.and_then(|s| eframe::get_value(s, MCP_KEY)).unwrap_or_default(),
+            mcp: None,
+            mcp_error: None,
+            mcp_queue: Default::default(),
+            mcp_confirm: None,
+            mcp_log: Vec::new(),
             farm: FarmDialog::new(cc.storage.and_then(|s| eframe::get_value(s, FARM_SETTINGS_KEY)).unwrap_or_default()),
             remote: None,
             device_share: None,
@@ -867,6 +881,23 @@ impl EtchRayApp {
                 p
             }
         };
+        match self.save_to_path(&path) {
+            Ok((embedded, warnings)) => {
+                self.status = format!("Saved {}", path.display());
+                if embedded > 0 {
+                    self.status += &format!(" ({} font file{} embedded)", embedded, if embedded == 1 { "" } else { "s" });
+                }
+                if !warnings.is_empty() {
+                    self.status += &format!(" ({})", warnings.join("; "));
+                }
+            }
+            Err(e) => self.error(e),
+        }
+    }
+
+    /// Saves the document to `path` without a file dialog. Returns the number of embedded fonts
+    /// and any font warnings. Used by Save and by the MCP server.
+    pub(crate) fn save_to_path(&mut self, path: &Path) -> Result<(usize, Vec<String>), String> {
         let (mut embedded, mut warnings) = (0usize, Vec::new());
         if self.prefs.embed_fonts {
             let (fonts, problems) = self.fonts_to_embed();
@@ -875,21 +906,11 @@ impl EtchRayApp {
             self.doc.embedded_fonts = fonts;
         }
         self.doc.rotary = Some(self.laser.project_rotary());
-        match self.doc.save(&path) {
-            Ok(()) => {
-                self.saved_revision = self.revision;
-                self.status = format!("Saved {}", path.display());
-                if embedded > 0 {
-                    self.status += &format!(" ({} font file{} embedded)", embedded, if embedded == 1 { "" } else { "s" });
-                }
-                if !warnings.is_empty() {
-                    self.status += &format!(" ({})", warnings.join("; "));
-                }
-                crate::recovery::remember(&mut self.prefs.recent, &path);
-                self.file = Some(path);
-            }
-            Err(e) => self.error(format!("Could not save {}: {e}", path.display())),
-        }
+        self.doc.save(path).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+        self.saved_revision = self.revision;
+        crate::recovery::remember(&mut self.prefs.recent, path);
+        self.file = Some(path.to_path_buf());
+        Ok((embedded, warnings))
     }
 
     /// Saves the project (asking where, the first time), then offers the saved file to a phone or tablet on
@@ -1089,7 +1110,7 @@ impl EtchRayApp {
         Ok(result)
     }
 
-    fn place_on_bed(&mut self, ids: &BTreeSet<u64>) {
+    pub(crate) fn place_on_bed(&mut self, ids: &BTreeSet<u64>) {
         let Some(b) = self.doc.bounds_of(ids.iter().copied()) else { return };
         let (w, h) = self.doc.bed_size;
         if b.x0 < 0.0 || b.y0 < 0.0 || b.x1 > w || b.y1 > h {
@@ -1502,7 +1523,7 @@ impl EtchRayApp {
 
     // --- Jobs.
 
-    fn design_job(&self) -> Result<er_job::Job, String> {
+    pub(crate) fn design_job(&self) -> Result<er_job::Job, String> {
         let only = self.laser.settings.cut_selected.then_some(&self.selection);
         if only.is_some_and(|s| s.is_empty()) {
             return Err("\"Cut selected only\" is on, but nothing is selected.".into());
@@ -1741,7 +1762,7 @@ impl EtchRayApp {
     }
 
     /// After a job is sent: move variable text on to the next serial number / CSV row.
-    fn after_job_sent(&mut self) {
+    pub(crate) fn after_job_sent(&mut self) {
         let uses_vars = self.doc.shapes.iter().any(|s| match &s.kind {
             ShapeKind::Text { text, .. } => er_doc::vars::has_fields(text),
             ShapeKind::Barcode { content, .. } => er_doc::vars::has_fields(content),
@@ -2582,6 +2603,7 @@ impl EtchRayApp {
     fn settings_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_settings;
         let before = (self.prefs.scheme, self.prefs.custom_bg, self.prefs.custom_panel, self.prefs.custom_accent);
+        let mcp_before = self.mcp_settings.clone();
         let mut do_export = false;
         let mut do_import = false;
         crate::dialogs::centered(ctx, "Settings").open(&mut open).resizable(false).show(ctx, |ui| {
@@ -2715,8 +2737,12 @@ impl EtchRayApp {
             });
             ui.checkbox(&mut self.farm.settings.allow_invalid_cert, "Accept the farm's self-signed certificate");
             ui.weak("Create a token under Account in the farm console. Send to Farm appears next to Start once both are set.");
+            self.mcp_settings_section(ui);
         });
         self.show_settings = open;
+        if self.mcp_settings != mcp_before {
+            self.mcp_error = None;
+        }
         let after = (self.prefs.scheme, self.prefs.custom_bg, self.prefs.custom_panel, self.prefs.custom_accent);
         if after != before {
             apply_color_scheme(ctx, &self.prefs);
@@ -3861,6 +3887,7 @@ impl eframe::App for EtchRayApp {
         }
         self.shortcuts(&ctx);
         self.remote_tick(&ctx);
+        self.mcp_tick(&ctx);
         self.crash_safety(&ctx);
         // Only when it changes: every window command makes egui draw another frame, so sending it
         // each frame kept the window redrawing non-stop (high processor use while idle).
@@ -3963,6 +3990,7 @@ impl eframe::App for EtchRayApp {
         self.material_delete_window(&ctx);
         self.remove_layer_window(&ctx);
         self.settings_window(&ctx);
+        self.mcp_confirm_window(&ctx);
         self.share_window(&ctx);
         self.about_window(&ctx);
         self.update_window(&ctx);
@@ -4028,6 +4056,7 @@ impl eframe::App for EtchRayApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, DEVICES_KEY, &self.laser.store());
         eframe::set_value(storage, REMOTE_KEY, &self.remote_settings);
+        eframe::set_value(storage, MCP_KEY, &self.mcp_settings);
         eframe::set_value(storage, FARM_SETTINGS_KEY, &self.farm.settings);
         eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);

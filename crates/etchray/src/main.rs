@@ -23,6 +23,7 @@ mod toolbar;
 mod tools;
 mod update;
 mod laser;
+mod mcp;
 mod panels;
 mod params;
 mod pixscan;
