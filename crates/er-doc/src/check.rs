@@ -45,6 +45,12 @@ pub struct Report {
     pub outlines: Vec<crate::outline::Issue>,
 }
 
+/// The stable key used to ignore one Design Check finding for a project.
+pub fn finding_key(problem: Problem, shapes: &Selection) -> String {
+    let ids: Vec<String> = shapes.iter().map(u64::to_string).collect();
+    format!("check:{problem:?}:{}", ids.join(","))
+}
+
 /// Lines closer than this (mm) count as on top of each other.
 const OVERLAP_DISTANCE: f64 = 0.02;
 /// Shared runs shorter than this (mm) are ignored (shapes touching at a corner, say).
@@ -84,7 +90,12 @@ pub fn check(doc: &Document, bed: (f64, f64)) -> Report {
     }
     found.sort_by_key(|(p, _)| *p);
     // Open and broken outlines are reported one at a time, so the interface can show each spot.
-    Report { findings: found.into_iter().map(|(problem, shapes)| Finding { problem, shapes }).collect(), outlines: crate::outline::issues(doc) }
+    let findings = found
+        .into_iter()
+        .map(|(problem, shapes)| Finding { problem, shapes })
+        .filter(|finding| !doc.is_issue_ignored(&finding_key(finding.problem, &finding.shapes)))
+        .collect();
+    Report { findings, outlines: crate::outline::issues(doc) }
 }
 
 /// Shapes (among `ids`, on cutting layers) with a line on top of a line of another shape on the
@@ -185,6 +196,21 @@ mod tests {
         let report = check(&doc, doc.bed_size);
         assert!(report.findings.is_empty());
         assert!(report.outlines.is_empty());
+    }
+
+    #[test]
+    fn ignored_findings_are_hidden_and_survive_the_project() {
+        let mut doc = Document::default();
+        let pts = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0)];
+        doc.add_shape(ShapeKind::Path(polyline_path(&pts, true)), Affine::IDENTITY, 0);
+        doc.add_shape(ShapeKind::Path(polyline_path(&pts, true)), Affine::IDENTITY, 0);
+        let report = check(&doc, doc.bed_size);
+        let key = finding_key(report.findings[0].problem, &report.findings[0].shapes);
+        doc.ignore_issue(&key);
+        let after = check(&doc, doc.bed_size);
+        assert!(after.findings.is_empty());
+        let loaded = Document::from_json(&doc.to_json().unwrap()).unwrap();
+        assert!(check(&loaded, loaded.bed_size).findings.is_empty());
     }
 
     #[test]

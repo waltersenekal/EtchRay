@@ -341,9 +341,16 @@ fn swatch(ui: &mut egui::Ui, index: usize, rgb: [u8; 3], size: f32) -> egui::Res
 /// The red used for outlines that won't close: the Layers panel's warning disc and its text.
 const PROBLEM: Color32 = Color32::from_rgb(214, 40, 32);
 
-/// A red disc with a white exclamation mark: this layer has outlines that won't close. Clicking it
-/// lists them and offers the repairs, so the problem is where the layer is, not only in the status
-/// bar.
+/// What the popup for a layer's outline warning asked to do.
+enum ProblemAct {
+    Fix,
+    Show,
+    Ignore,
+}
+
+/// A red disc with a white exclamation mark: this layer has outline warnings. Clicking it lists
+/// them and offers repairs, ignoring them or framing them, so the problem is where the layer is,
+/// not only in the status bar.
 fn problem_badge(ui: &mut egui::Ui, count: usize, popup: egui::Id) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(17.0, 17.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
@@ -355,7 +362,7 @@ fn problem_badge(ui: &mut egui::Ui, count: usize, popup: egui::Id) -> egui::Resp
         // The list is showing: no tooltip over it.
         return response;
     }
-    let hover = if count == 1 { "1 outline on this layer won't close: click to see it and fix it".to_string() } else { format!("{count} outlines on this layer won't close: click to see them and fix them") };
+    let hover = if count == 1 { "1 outline warning on this layer: click to see, fix or ignore it".to_string() } else { format!("{count} outline warnings on this layer: click to see, fix or ignore them") };
     response.on_hover_text(hover)
 }
 
@@ -922,8 +929,8 @@ impl EtchRayApp {
         let mut layers = self.doc.layers.clone();
         let revision = self.revision;
         let mut open_editor = None;
-        // An outline problem's list entry was clicked: (issue index, fix rather than show).
-        let mut act: Option<(usize, bool)> = None;
+        // An outline warning's list entry was clicked: (issue index, what to do).
+        let mut act: Option<(usize, ProblemAct)> = None;
         egui::Grid::new("layers").num_columns(7).striped(true).spacing([6.0, 3.0]).show(ui, |ui| {
             let speed_power = if speed.depth { "Dpt/Pwr" } else { "Spd/Pwr" };
             for h in ["#", "Layer", "Mode", speed_power, "Output", "Show", "Air"] {
@@ -957,7 +964,7 @@ impl EtchRayApp {
                             .show(|ui| {
                                 ui.set_max_width(360.0);
                                 let count = problems.len();
-                                ui.label(egui::RichText::new(format!("{count} outline{} on layer {} won't close", if count == 1 { "" } else { "s" }, er_doc::layer_label(i))).strong());
+                                ui.label(egui::RichText::new(format!("{count} outline warning{} on layer {}", if count == 1 { "" } else { "s" }, er_doc::layer_label(i))).strong());
                                 for (n, &k) in problems.iter().enumerate() {
                                     let issue = &self.issues[k];
                                     if n > 0 {
@@ -968,10 +975,13 @@ impl EtchRayApp {
                                         if let Some(label) = issue.fix_label()
                                             && ui.button(format!("Fix: {label}")).clicked()
                                         {
-                                            act = Some((k, true));
+                                            act = Some((k, ProblemAct::Fix));
                                         }
                                         if ui.button("Show").on_hover_text("Zoom in on it on the design").clicked() {
-                                            act = Some((k, false));
+                                            act = Some((k, ProblemAct::Show));
+                                        }
+                                        if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                                            act = Some((k, ProblemAct::Ignore));
                                         }
                                     });
                                 }
@@ -1003,14 +1013,14 @@ impl EtchRayApp {
                 ui.end_row();
             }
         });
-        // Repair or frame the problem the disc listed, once the list is no longer being drawn.
-        if let Some((index, fix)) = act
+        // Repair, frame or ignore the warning the disc listed, once the list is no longer drawn.
+        if let Some((index, action)) = act
             && let Some(issue) = self.issues.get(index).cloned()
         {
-            if fix {
-                self.fix_issue(&issue);
-            } else {
-                self.show_issue(&issue);
+            match action {
+                ProblemAct::Fix => self.fix_issue(&issue),
+                ProblemAct::Show => self.show_issue(&issue),
+                ProblemAct::Ignore => self.ignore_issue(&issue),
             }
         }
         if self.revision != revision {

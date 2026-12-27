@@ -810,6 +810,9 @@ pub struct Document {
     /// Guide lines dragged out of the rulers (never cut).
     #[serde(default)]
     pub guides: Vec<GuideLine>,
+    /// Outline warning keys the user chose to ignore for this design.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored_issues: Vec<String>,
     /// Named values and locked sizes / distances (parametric design).
     #[serde(default)]
     pub params: constraints::Parametric,
@@ -831,6 +834,7 @@ impl Default for Document {
             bed_size: (600.0, 400.0),
             variables: vars::VariableText::default(),
             guides: Vec::new(),
+            ignored_issues: Vec::new(),
             params: constraints::Parametric::default(),
             embedded_fonts: Vec::new(),
             rotary: None,
@@ -910,6 +914,17 @@ impl Document {
 
     pub fn shape(&self, id: u64) -> Option<&Shape> {
         self.shapes.iter().find(|s| s.id == id)
+    }
+
+    /// Hides an outline warning for this design (saved with the project).
+    pub fn ignore_issue(&mut self, key: &str) {
+        if !self.ignored_issues.iter().any(|existing| existing == key) {
+            self.ignored_issues.push(key.to_string());
+        }
+    }
+
+    pub fn is_issue_ignored(&self, key: &str) -> bool {
+        self.ignored_issues.iter().any(|existing| existing == key)
     }
 
     pub fn shape_mut(&mut self, id: u64) -> Option<&mut Shape> {
