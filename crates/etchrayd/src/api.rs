@@ -43,7 +43,7 @@ pub struct WebInfo {
     pub dir: Option<PathBuf>,
 }
 
-type ApiResult<T> = Result<T, ApiError>;
+pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -62,6 +62,10 @@ impl ApiError {
 
     pub fn bad(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.message
     }
 }
 
@@ -114,6 +118,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/jobs/{id}/cancel", post(cancel_job))
         .route("/api/v1/jobs/{id}/move", post(move_job))
         .route("/api/v1/events", get(events))
+        // Model Context Protocol endpoint. Like the plan route it can carry an image-bearing design.
+        .route("/mcp", post(crate::mcp::endpoint).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
         .layer(middleware::from_fn_with_state(state.clone(), audit_mutations))
         .layer(middleware::from_fn_with_state(state.clone(), auth::require_auth));
 
@@ -171,7 +177,7 @@ async fn machine(State(app): State<AppState>, Path(id): Path<String>) -> ApiResu
     app.farm.machine(&id).map(|m| Json(m.snapshot())).ok_or_else(|| ApiError::not_found("machine"))
 }
 
-fn send(app: &AppState, id: &str, cmd: Cmd) -> ApiResult<Json<Value>> {
+pub(crate) fn send(app: &AppState, id: &str, cmd: Cmd) -> ApiResult<Json<Value>> {
     let machine = app.farm.machine(id).ok_or_else(|| ApiError::not_found("machine"))?;
     if machine.send(cmd) {
         Ok(Json(json!({ "ok": true })))
@@ -195,11 +201,15 @@ async fn home(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<
 /// Clears the bed of a machine that has no job of ours, e.g. one that was still cutting when the
 /// server connected to it. Only valid once the controller reports idle.
 async fn unload_bed(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let machine = app.farm.machine(&id).ok_or_else(|| ApiError::not_found("machine"))?;
+    unload_bed_op(&app, &id)
+}
+
+pub(crate) fn unload_bed_op(app: &AppState, id: &str) -> ApiResult<Json<Value>> {
+    let machine = app.farm.machine(id).ok_or_else(|| ApiError::not_found("machine"))?;
     if machine.snapshot().state != MachineState::AwaitingUnload {
         return Err(ApiError::new(StatusCode::CONFLICT, "There is nothing to unload"));
     }
-    send(&app, &id, Cmd::Unload)
+    send(app, id, Cmd::Unload)
 }
 
 #[derive(Deserialize)]
@@ -209,10 +219,14 @@ struct JogBody {
 }
 
 async fn jog(State(app): State<AppState>, Path(id): Path<String>, Json(body): Json<JogBody>) -> ApiResult<Json<Value>> {
-    if !body.dx.is_finite() || !body.dy.is_finite() || body.dx.abs() > 10_000.0 || body.dy.abs() > 10_000.0 {
+    jog_op(&app, &id, body.dx, body.dy)
+}
+
+pub(crate) fn jog_op(app: &AppState, id: &str, dx: f64, dy: f64) -> ApiResult<Json<Value>> {
+    if !dx.is_finite() || !dy.is_finite() || dx.abs() > 10_000.0 || dy.abs() > 10_000.0 {
         return Err(ApiError::bad("invalid jog distance"));
     }
-    send(&app, &id, Cmd::Jog(body.dx, body.dy))
+    send(app, id, Cmd::Jog(dx, dy))
 }
 
 #[derive(Deserialize)]
@@ -222,12 +236,20 @@ struct LockBody {
 }
 
 async fn lock_machine(State(app): State<AppState>, Path(id): Path<String>, Json(body): Json<LockBody>) -> ApiResult<Json<Value>> {
-    let message = if body.message.trim().is_empty() { "Machine is being serviced".to_string() } else { body.message };
-    send(&app, &id, Cmd::Lock(Some(message)))
+    lock_machine_op(&app, &id, &body.message)
+}
+
+pub(crate) fn lock_machine_op(app: &AppState, id: &str, message: &str) -> ApiResult<Json<Value>> {
+    let message = if message.trim().is_empty() { "Machine is being serviced".to_string() } else { message.to_string() };
+    send(app, id, Cmd::Lock(Some(message)))
 }
 
 async fn unlock_machine(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    send(&app, &id, Cmd::Lock(None))
+    unlock_machine_op(&app, &id)
+}
+
+pub(crate) fn unlock_machine_op(app: &AppState, id: &str) -> ApiResult<Json<Value>> {
+    send(app, id, Cmd::Lock(None))
 }
 
 #[derive(Deserialize)]
@@ -242,17 +264,21 @@ struct PlanBody {
 /// Plans a design for one or more machines: builds each job, checks the bed, estimates and renders
 /// a preview. Nothing is queued; that is the commit step.
 async fn create_plan(State(app): State<AppState>, Extension(actor): Extension<AuthUser>, Json(body): Json<PlanBody>) -> ApiResult<Json<Value>> {
-    if body.machine_ids.is_empty() {
+    plan_create_op(&app, &actor, &body.name, &body.design, &body.machine_ids)
+}
+
+pub(crate) fn plan_create_op(app: &AppState, actor: &AuthUser, name: &str, design_value: &Value, machine_ids: &[String]) -> ApiResult<Json<Value>> {
+    if machine_ids.is_empty() {
         return Err(ApiError::bad("choose at least one machine"));
     }
-    let design = serde_json::to_string(&body.design).map_err(|error| ApiError::bad(format!("design: {error}")))?;
+    let design = serde_json::to_string(design_value).map_err(|error| ApiError::bad(format!("design: {error}")))?;
     let doc = er_doc::Document::from_json(&design).map_err(|error| ApiError::bad(format!("design: {error}")))?;
     let mut configs = Vec::new();
-    for id in &body.machine_ids {
+    for id in machine_ids {
         let machine = app.farm.machine(id).ok_or_else(|| ApiError::bad(format!("unknown machine {id:?}")))?;
         configs.push(machine.cfg.clone());
     }
-    let name = if body.name.trim().is_empty() { "Design".to_string() } else { body.name.trim().to_string() };
+    let name = if name.trim().is_empty() { "Design".to_string() } else { name.trim().to_string() };
     let plan = app
         .plans
         .create(&doc, &name, &actor.username, &configs)
@@ -260,11 +286,14 @@ async fn create_plan(State(app): State<AppState>, Extension(actor): Extension<Au
     Ok(Json(json!(plan)))
 }
 
-
 /// Queues every machine of a plan that fits and has not changed since planning. Each job keeps the
 /// built layers, so the driver streams the real design rather than a stand-in.
 async fn commit_plan(State(app): State<AppState>, Path(plan): Path<String>) -> ApiResult<Json<Value>> {
-    let Some((name, sources)) = app.plans.commit_sources(&plan) else {
+    plan_commit_op(&app, &plan)
+}
+
+pub(crate) fn plan_commit_op(app: &AppState, plan: &str) -> ApiResult<Json<Value>> {
+    let Some((name, sources)) = app.plans.commit_sources(plan) else {
         return Err(ApiError::not_found("plan"));
     };
     let mut created = Vec::new();
@@ -317,7 +346,7 @@ async fn job(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<J
 }
 
 #[derive(Clone, Copy)]
-enum JobAction {
+pub(crate) enum JobAction {
     Start,
     Pause,
     Resume,
@@ -329,7 +358,7 @@ enum JobAction {
 
 /// Checks the action against the machine as it is now, then queues it. The machine actor remains
 /// the authority; this makes the HTTP answer honest instead of accepting a command it will refuse.
-fn job_command(app: &AppState, id: &str, action: JobAction) -> ApiResult<Json<Value>> {
+pub(crate) fn job_command(app: &AppState, id: &str, action: JobAction) -> ApiResult<Json<Value>> {
     let machine = app.farm.machine_of_job(id).ok_or_else(|| ApiError::not_found("job"))?;
     let snapshot = machine.snapshot();
     let current = snapshot.current.as_ref().is_some_and(|job| job.id == id);
@@ -421,15 +450,19 @@ struct MoveBody {
 /// Reorders a queued job. The job on the bed has its own place until it is done, so it cannot be
 /// moved here.
 async fn move_job(State(app): State<AppState>, Path(id): Path<String>, Json(body): Json<MoveBody>) -> ApiResult<Json<Value>> {
-    if body.delta != -1 && body.delta != 1 {
+    move_job_op(&app, &id, body.delta)
+}
+
+pub(crate) fn move_job_op(app: &AppState, id: &str, delta: i32) -> ApiResult<Json<Value>> {
+    if delta != -1 && delta != 1 {
         return Err(ApiError::bad("delta must be -1 or 1"));
     }
-    let machine = app.farm.machine_of_job(&id).ok_or_else(|| ApiError::not_found("job"))?;
+    let machine = app.farm.machine_of_job(id).ok_or_else(|| ApiError::not_found("job"))?;
     let snapshot = machine.snapshot();
     if snapshot.current.as_ref().is_some_and(|job| job.id == id) {
         return Err(ApiError::new(StatusCode::CONFLICT, "the job on the bed cannot be moved"));
     }
-    if machine.send(Cmd::Move(id, body.delta)) {
+    if machine.send(Cmd::Move(id.to_string(), delta)) {
         Ok(Json(json!({ "ok": true })))
     } else {
         Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "machine is not accepting commands"))
@@ -599,6 +632,7 @@ fn settings_json(app: &AppState, headers: &HeaderMap) -> Value {
     if tls.https {
         urls.push(format!("https://{shown}{}", suffix(tls.https_port, 443)));
     }
+    let mcp = app.config.mcp();
     json!({
         "http": tls.http,
         "https": tls.https,
@@ -608,6 +642,12 @@ fn settings_json(app: &AppState, headers: &HeaderMap) -> Value {
         "urls": urls,
         "certificate": app.tls.cert_info(),
         "upstream": app.upstream,
+        "mcp": {
+            "enabled": mcp.enabled,
+            "allow_machine": mcp.allow_machine,
+            "path": "/mcp",
+            "tools": crate::mcp::catalog_json(&mcp),
+        },
     })
 }
 
@@ -625,6 +665,12 @@ struct SettingsBody {
     https_port: Option<u16>,
     #[serde(default)]
     hostname: String,
+    #[serde(default)]
+    mcp_enabled: Option<bool>,
+    #[serde(default)]
+    mcp_allow_machine: Option<bool>,
+    #[serde(default)]
+    mcp_disabled_tools: Option<Vec<String>>,
 }
 
 /// Checks a port before Caddy is told to bind it. Privileged ports are left to Caddy, which runs
@@ -675,6 +721,28 @@ async fn put_settings(
             .by(Some(&actor), &ip)
             .detail(format!("http={} https={} ports={}/{} hostname={:?}", tls.http, tls.https, tls.http_port, tls.https_port, tls.hostname)),
     );
+    if body.mcp_enabled.is_some() || body.mcp_allow_machine.is_some() || body.mcp_disabled_tools.is_some() {
+        let current = app.config.mcp();
+        let mut next = current;
+        if let Some(enabled) = body.mcp_enabled {
+            next.enabled = enabled;
+        }
+        if let Some(allow_machine) = body.mcp_allow_machine {
+            next.allow_machine = allow_machine;
+        }
+        if let Some(disabled) = body.mcp_disabled_tools {
+            next.disabled_tools = crate::mcp::normalize_disabled(&disabled);
+        }
+        app.config.save_mcp(&next).map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+        app.audit.record(
+            Entry::ok("settings.mcp")
+                .by(Some(&actor), &ip)
+                .detail(format!(
+                    "enabled={} allow_machine={} disabled_tools={:?}",
+                    next.enabled, next.allow_machine, next.disabled_tools
+                )),
+        );
+    }
     Ok(Json(settings_json(&app, &headers)))
 }
 
@@ -903,7 +971,7 @@ async fn audit_mutations(State(app): State<AppState>, request: Request, next: Ne
         || path.starts_with("/api/v1/me/tokens")
         || path.starts_with("/api/v1/settings")
         || machine_crud;
-    if mutating && !own_entry {
+    if mutating && !own_entry && path != "/mcp" {
         let status = response.status();
         let mut entry = Entry::ok(&format!("{method} {path}")).by(actor.as_ref(), &ip);
         if !status.is_success() {

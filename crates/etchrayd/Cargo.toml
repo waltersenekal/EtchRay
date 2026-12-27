@@ -20,6 +20,7 @@ er-job = { path = "../er-job" }
 er-lp2 = { path = "../er-lp2" }
 er-ruida = { path = "../er-ruida" }
 argon2 = "0.6"
+base64 = "0.23.1"
 png = "0.18.1"
 rcgen = "0.14"
 rusqlite = { version = "0.44", features = ["bundled"] }

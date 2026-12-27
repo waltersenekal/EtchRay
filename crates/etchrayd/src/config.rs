@@ -45,6 +45,15 @@ secure_cookies = false
 # How long a browser login lasts.
 cookie_hours = 12
 
+[mcp]
+# Let authenticated clients use the Model Context Protocol endpoint at /mcp.
+enabled = true
+# Machine-control tools stay hidden and refused until an admin agrees to the risk.
+# The admin can tick this and toggle tools in the console's Settings page.
+allow_machine = false
+# Tool names to hide and refuse (empty = all tools in the allowed categories).
+disabled_tools = []
+
 [tls]
 # Caddy's front doors; at least one stays on. The ports are arbitrary.
 http = true
@@ -60,8 +69,27 @@ hostname = ""
 pub struct Config {
     pub server: ServerConfig,
     pub auth: AuthConfig,
+    pub mcp: McpConfig,
     pub tls: TlsConfig,
     pub machines: Vec<MachineConfig>,
+}
+
+/// Model Context Protocol settings for the farm daemon.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct McpConfig {
+    pub enabled: bool,
+    /// The admin agreed to "Work directly with your machines": machine and job-control tools
+    /// become available to MCP clients.
+    pub allow_machine: bool,
+    /// Tools the admin turned off, by tool name.
+    pub disabled_tools: Vec<String>,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self { enabled: true, allow_machine: false, disabled_tools: Vec::new() }
+    }
 }
 
 /// What Caddy exposes. The daemon always listens on its own port; these are the public front
@@ -522,6 +550,20 @@ impl ConfigStore {
 
     pub fn tls(&self) -> TlsConfig {
         self.lock().tls.clone()
+    }
+
+    pub fn mcp(&self) -> McpConfig {
+        self.lock().mcp.clone()
+    }
+
+    /// Replaces the MCP settings and writes the file atomically.
+    pub fn save_mcp(&self, mcp: &McpConfig) -> Result<(), String> {
+        let mut guard = self.lock();
+        let mut next = guard.clone();
+        next.mcp = mcp.clone();
+        write_config(&self.path, &next)?;
+        *guard = next;
+        Ok(())
     }
 
     /// Changes what Caddy exposes and writes the file atomically.

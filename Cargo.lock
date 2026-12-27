@@ -1983,6 +1983,7 @@ checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 name = "etchray"
 version = "0.3.5"
 dependencies = [
+ "base64",
  "chrono",
  "eframe",
  "er-camera",
@@ -2018,6 +2019,7 @@ version = "0.3.5"
 dependencies = [
  "argon2",
  "axum",
+ "base64",
  "chrono",
  "er-doc",
  "er-galvo",
