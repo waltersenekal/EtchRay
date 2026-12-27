@@ -1645,7 +1645,15 @@ impl EtchRayApp {
             QueueAction::Run(i) | QueueAction::Frame(i) => {
                 let bed = self.doc.bed_size;
                 let item = &self.queue.items[i];
-                let title = format!("Burn {} (copy {} of {})?\n\nLoad the material first.", item.name, item.done + 1, item.copies);
+                let base_title = format!("Burn {} (copy {} of {})?\n\nLoad the material first.", item.name, item.done + 1, item.copies);
+                let title = if let QueueAction::Run(_) = &action {
+                    match Self::outline_warning_summary(&er_doc::outline::issues(&item.doc)) {
+                        Some(warnings) => format!("{warnings}\n\nDo you want to continue?\n\n{base_title}"),
+                        None => base_title,
+                    }
+                } else {
+                    base_title
+                };
                 let job = match self.evaluate(&item.doc) {
                     Ok(doc) => {
                         let mut job = er_job::build(&doc, None, self.laser.build_options());
@@ -1781,6 +1789,11 @@ impl EtchRayApp {
             return;
         }
         let bed = self.doc.bed_size;
+        let start_title = if matches!(action, LaserAction::Start) {
+            self.start_title_with_outline_warnings("Start this job on the laser?")
+        } else {
+            String::new()
+        };
         let result = self.design_job().and_then(|job| match action {
             LaserAction::Preview => {
                 let shown = self.laser.preview_job(&job, bed);
@@ -1807,7 +1820,7 @@ impl EtchRayApp {
             }
             LaserAction::FrameOutline => self.laser.frame_with_laser(&job, bed).map(|_| ()),
             LaserAction::SendToFarm => Ok(()),
-            LaserAction::Start => self.laser.start(&job, bed, "Start this job on the laser?").map(|sent| {
+            LaserAction::Start => self.laser.start(&job, bed, &start_title).map(|sent| {
                 if sent {
                     self.laser.lp2_frame_until.set(None);
                     self.status = "Sending job…".into();
@@ -2905,12 +2918,14 @@ impl EtchRayApp {
                     self.status = format!("Selected {} shape(s)", self.selection.len());
                 }
                 Some(crate::dialogs::CheckAction::Fix(problem, ids)) => self.fix_problem(problem, &ids),
+                Some(crate::dialogs::CheckAction::IgnoreFinding(problem, ids)) => self.ignore_finding(problem, &ids),
                 Some(crate::dialogs::CheckAction::ShowOutline(issue)) => {
                     self.show_issue(&issue);
                     // The window would sit over the spot it just framed.
                     keep = false;
                 }
                 Some(crate::dialogs::CheckAction::FixOutline(issue)) => self.fix_issue(&issue),
+                Some(crate::dialogs::CheckAction::IgnoreOutline(issue)) => self.ignore_issue(&issue),
                 Some(crate::dialogs::CheckAction::Close) => keep = false,
                 None => {}
             },
@@ -3065,14 +3080,17 @@ impl EtchRayApp {
                             self.error(e);
                         }
                     }
-                    Some(SectionAction::Start(k)) => match self.laser.absolute(|l| l.start(&d.section(k), bed, &format!("Start section {}?", k + 1))) {
-                        Ok(true) => {
-                            d.done.insert(k);
-                            self.status = format!("Sending section {}…", k + 1);
+                    Some(SectionAction::Start(k)) => {
+                        let title = self.start_title_with_outline_warnings(&format!("Start section {}?", k + 1));
+                        match self.laser.absolute(|l| l.start(&d.section(k), bed, &title)) {
+                            Ok(true) => {
+                                d.done.insert(k);
+                                self.status = format!("Sending section {}…", k + 1);
+                            }
+                            Ok(false) => {}
+                            Err(e) => self.error(e),
                         }
-                        Ok(false) => {}
-                        Err(e) => self.error(e),
-                    },
+                    }
                     Some(SectionAction::Close) => keep = false,
                     None => {}
                 }
@@ -3167,11 +3185,11 @@ impl EtchRayApp {
         self.issue_focus = key.and_then(|key| self.issues.iter().find(|i| i.key == key).cloned());
     }
 
-    /// Whether the status bar should point out outlines that won't close: ones on Fill layers
-    /// (there is nothing to fill) and lines that meet end to end but aren't joined. A stray open
-    /// line may be a deliberate score line, so it waits in Check Design instead.
+    /// Whether the status bar should point out outline warnings. Open strokes are not warnings
+    /// any more, so every remaining issue (near-closed gaps, unjoined outlines and fills that
+    /// cannot fill) is worth showing where the eye already is.
     fn outlines_need_attention(&self) -> bool {
-        self.issues.iter().any(|i| i.fills || i.kind == er_doc::outline::IssueKind::NotClosed)
+        !self.issues.is_empty()
     }
 
     /// Selects an outline and frames the exact spot that stops it closing.
@@ -3201,6 +3219,76 @@ impl EtchRayApp {
         let next = current.map_or(0, |i| (i + 1) % self.issues.len());
         let issue = self.issues[next].clone();
         self.show_issue(&issue);
+    }
+
+    /// Hides an outline warning for this design (saved with the project and undoable).
+    pub(crate) fn ignore_issue(&mut self, issue: &er_doc::outline::Issue) {
+        if self.doc.is_issue_ignored(&issue.key) {
+            return;
+        }
+        self.checkpoint_named("Ignore outline warning");
+        self.doc.ignore_issue(&issue.key);
+        if self.issue_focus.as_ref().is_some_and(|focused| focused.key == issue.key) {
+            self.issue_focus = None;
+        }
+        self.refresh_issues();
+        let left = self.issues.len();
+        self.status = if left == 0 {
+            format!("Ignored: {} (saved with the design)", issue.hint)
+        } else {
+            format!("Ignored: {}. {left} outline warning(s) left; Check Design shows them", issue.hint)
+        };
+    }
+
+    /// Hides a Design Check finding (duplicates, overlaps, tiny or outside shapes) for this design.
+    pub(crate) fn ignore_finding(&mut self, problem: er_doc::check::Problem, ids: &BTreeSet<u64>) {
+        let key = er_doc::check::finding_key(problem, ids);
+        if self.doc.is_issue_ignored(&key) {
+            return;
+        }
+        self.checkpoint_named("Ignore design check warning");
+        self.doc.ignore_issue(&key);
+        self.status = format!("Ignored design check warning: {}", problem.describe());
+    }
+
+    /// Non-ignored outline warnings for the open design. With Cut Selected Graphics on, only
+    /// warnings touching the selection matter for the job about to run.
+    pub(crate) fn current_outline_warnings(&mut self) -> Vec<er_doc::outline::Issue> {
+        self.refresh_issues();
+        if self.laser.settings.cut_selected {
+            self.issues
+                .iter()
+                .filter(|issue| issue.shapes.iter().any(|id| self.selection.contains(id)))
+                .cloned()
+                .collect()
+        } else {
+            self.issues.clone()
+        }
+    }
+
+    /// A short bulleted list of outline warnings for the confirmation dialogs, or None.
+    pub(crate) fn outline_warning_summary(issues: &[er_doc::outline::Issue]) -> Option<String> {
+        if issues.is_empty() {
+            return None;
+        }
+        let count = issues.len();
+        let mut text = format!("This design has {count} outline warning{}:\n", if count == 1 { "" } else { "s" });
+        for issue in issues.iter().take(6) {
+            text.push_str(&format!("\u{2022} Layer {}: {}\n", er_doc::layer_label(issue.layer), issue.hint));
+        }
+        if count > 6 {
+            text.push_str(&format!("\u{2022} \u{2026} and {} more\n", count - 6));
+        }
+        text.push_str("You can review, fix or ignore them in Check Design (Laser menu).");
+        Some(text)
+    }
+
+    /// A start confirmation title with pending outline warnings before the question.
+    fn start_title_with_outline_warnings(&mut self, title: &str) -> String {
+        match Self::outline_warning_summary(&self.current_outline_warnings()) {
+            Some(warnings) => format!("{warnings}\n\nDo you want to continue?\n\n{title}"),
+            None => title.to_string(),
+        }
     }
 
     /// Applies the repair offered for a problem, then says what is left.
@@ -3393,19 +3481,34 @@ impl EtchRayApp {
 
     fn preview_window(&mut self, ctx: &egui::Context) {
         let speed = self.laser.speed(self.prefs.units);
-        let Some(preview) = &mut self.preview else { return };
         let bed = self.doc.bed_size;
         let preview_bed = self.laser.machine(bed).bed;
-        match preview.ui(ctx, preview_bed, self.laser.device.connected, speed) {
+        let connected = self.laser.device.connected;
+        let action = match &mut self.preview {
+            Some(preview) => preview.ui(ctx, preview_bed, connected, speed),
+            None => return,
+        };
+        match action {
             Some(PreviewAction::Close) => self.preview = None,
             Some(PreviewAction::Frame) => {
-                let r = self.laser.frame(&preview.job, bed);
+                let r = match &self.preview {
+                    Some(preview) => self.laser.frame(&preview.job, bed),
+                    None => Ok(()),
+                };
                 if let Err(e) = r {
                     self.error(e);
                 }
             }
             Some(PreviewAction::Start) => {
-                let r = self.laser.start(&preview.job, bed, &format!("Start the {}?", preview.title));
+                let title = match &self.preview {
+                    Some(preview) => format!("Start the {}?", preview.title),
+                    None => return,
+                };
+                let title = self.start_title_with_outline_warnings(&title);
+                let r = match &self.preview {
+                    Some(preview) => self.laser.start(&preview.job, bed, &title),
+                    None => Ok(false),
+                };
                 if let Err(e) = r {
                     self.error(e);
                 }
@@ -3572,23 +3675,32 @@ impl EtchRayApp {
             // never pushes the warning out of sight.
             if self.outlines_need_attention() {
                 let n = self.issues.len();
-                let text = egui::RichText::new(format!("\u{26a0} {n} outline problem{}", if n == 1 { "" } else { "s" })).color(Color32::from_rgb(250, 200, 70));
+                let text = egui::RichText::new(format!("\u{26a0} {n} outline warning{}", if n == 1 { "" } else { "s" })).color(Color32::from_rgb(250, 200, 70));
                 let mut hover: Vec<String> = self.issues.iter().take(8).map(|i| format!("\u{2022} Layer {}: {}", er_doc::layer_label(i.layer), i.hint)).collect();
                 if n > hover.len() {
                     hover.push(format!("\u{2026} and {} more", n - hover.len()));
                 }
                 hover.push(String::new());
-                hover.push("Double-click to zoom in on the first problem; double-click again for the next.".into());
-                hover.push("Check Design (Laser menu) lists them all.".into());
+                hover.push("Double-click to zoom in on the first warning; double-click again for the next.".into());
+                hover.push("Check Design (Laser menu) lists them all, with Fix and Ignore.".into());
                 let warning = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).on_hover_text(hover.join("\n"));
                 if warning.double_clicked() {
                     self.show_next_issue();
                 }
             }
-            if let Some((issue, label)) = self.issue_focus.clone().and_then(|i| i.fix_label().map(|l| (i, l)))
-                && ui.add(egui::Button::new(format!("Fix: {label}")).small()).on_hover_text("Repair the highlighted outline").clicked()
-            {
-                self.fix_issue(&issue);
+            if let Some(issue) = self.issue_focus.clone() {
+                if let Some(label) = issue.fix_label()
+                    && ui.add(egui::Button::new(format!("Fix: {label}")).small()).on_hover_text("Repair the highlighted outline").clicked()
+                {
+                    self.fix_issue(&issue);
+                }
+                if ui
+                    .add(egui::Button::new("Ignore").small())
+                    .on_hover_text("Hide this outline warning for this design (saved with the project; Undo brings it back)")
+                    .clicked()
+                {
+                    self.ignore_issue(&issue);
+                }
             }
             if self.outlines_need_attention() || self.issue_focus.is_some() {
                 ui.separator();
@@ -3600,7 +3712,7 @@ impl EtchRayApp {
             } else {
                 let status = ui
                     .add(egui::Label::new(&self.status).selectable(false).sense(egui::Sense::click()))
-                    .on_hover_text("Double-click to step through the outlines that won't close");
+                    .on_hover_text("Double-click to step through the outline warnings");
                 if status.double_clicked() {
                     self.show_next_issue();
                 }

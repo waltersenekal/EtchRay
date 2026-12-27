@@ -15,6 +15,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Ends closer together than this (mm) count as joined: the same tolerance Auto-Join uses.
 pub const JOIN_TOL: f64 = 0.05;
+/// Separate open lines/curves whose ends stop this close to another end look like a closed
+/// outline with a small gap, rather than intentional open strokes.
+const NEAR_GAP_TOL: f64 = 2.0;
+/// An open outline on a Line layer is only treated as a near-closed outline when its end gap is
+/// at most this fraction of its total length. A straight stroke or a decorative curve has a much
+/// larger gap-to-length ratio; a box or loop missing a small piece has a small one.
+const CLOSE_GAP_RATIO: f64 = 0.25;
 /// Paths are flattened this finely (mm) for touch tests, well under the join tolerance so a
 /// curve's outline is compared where it really runs.
 const TOUCH_FLATNESS: f64 = 0.05;
@@ -298,7 +305,11 @@ pub fn issues(doc: &Document) -> Vec<Issue> {
     }
     found.extend(chain_issues(doc, &open));
     found.sort_by_key(|(order, _)| *order);
-    found.into_iter().map(|(_, issue)| issue).filter(|issue| !is_bare_line(issue)).collect()
+    found
+        .into_iter()
+        .map(|(_, issue)| issue)
+        .filter(|issue| !is_bare_line(issue) && !doc.is_issue_ignored(&issue.key))
+        .collect()
 }
 
 /// A lone straight segment on a cutting layer: a cut or score line, not an outline that failed to
@@ -370,7 +381,181 @@ fn chain_issues(doc: &Document, open: &[OpenPath]) -> Vec<((usize, usize), Issue
     }
     let mut comps: Vec<Vec<usize>> = groups.into_values().collect();
     comps.sort_by_key(|c| c.iter().map(|&i| (open[i].shape_order, open[i].subpath)).min().unwrap_or((0, 0)));
-    comps.into_iter().map(|comp| chain_issue(doc, open, &nodes, &ends, &comp)).collect()
+    let (mut found, handled) = near_gap_groups(doc, open, &nodes, &ends, &comps);
+    for (index, comp) in comps.iter().enumerate() {
+        if handled.contains(&index) {
+            continue;
+        }
+        if let Some((order, issue)) = chain_issue(doc, open, &nodes, &ends, comp) {
+            found.push((order, issue));
+        }
+    }
+    found
+}
+
+/// A set of separate open lines whose loose ends all stop a tiny distance from one another:
+/// a box or loop drawn as separate lines with slightly missed corners. Returns the issue (one
+/// per group) and the indexes of the components it covers.
+fn near_gap_groups(
+    doc: &Document,
+    open: &[OpenPath],
+    nodes: &[Point],
+    ends: &[(usize, usize)],
+    comps: &[Vec<usize>],
+) -> (Vec<((usize, usize), Issue)>, HashSet<usize>) {
+    struct Cand {
+        comp: usize,
+        layer: usize,
+        ends: [usize; 2],
+    }
+    let mut handled = HashSet::new();
+    let mut found = Vec::new();
+    if comps.len() < 2 {
+        return (found, handled);
+    }
+    let mut cands: Vec<Cand> = Vec::new();
+    for (ci, comp) in comps.iter().enumerate() {
+        let mut degree = vec![0usize; nodes.len()];
+        for &i in comp {
+            degree[ends[i].0] += 1;
+            degree[ends[i].1] += 1;
+        }
+        let mut loose = Vec::new();
+        for &i in comp {
+            for n in [ends[i].0, ends[i].1] {
+                if degree[n] == 1 && !loose.contains(&n) {
+                    loose.push(n);
+                }
+            }
+        }
+        if loose.len() != 2 {
+            continue;
+        }
+        let layer = open[comp[0]].layer;
+        if doc.layers.get(layer).is_some_and(|l| l.mode == LayerMode::Fill) {
+            // Fill layers already report every open shape as something that cannot be filled.
+            continue;
+        }
+        cands.push(Cand { comp: ci, layer, ends: [loose[0], loose[1]] });
+    }
+    if cands.len() < 2 {
+        return (found, handled);
+    }
+    let mut parent: Vec<usize> = (0..cands.len()).collect();
+    let mut matched: HashSet<usize> = HashSet::new();
+    for i in 0..cands.len() {
+        for j in (i + 1)..cands.len() {
+            if cands[i].layer != cands[j].layer {
+                continue;
+            }
+            let mut near = false;
+            for &a in &cands[i].ends {
+                for &b in &cands[j].ends {
+                    if nodes[a].distance(nodes[b]) <= NEAR_GAP_TOL {
+                        matched.insert(a);
+                        matched.insert(b);
+                        near = true;
+                    }
+                }
+            }
+            if near {
+                union(&mut parent, i, j);
+            }
+        }
+    }
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+    for index in 0..cands.len() {
+        groups.entry(find(&mut parent, index)).or_default().push(index);
+    }
+    for members in groups.values() {
+        if members.len() < 2 {
+            continue;
+        }
+        let all_ends: Vec<usize> = members.iter().flat_map(|&k| cands[k].ends).collect();
+        if !all_ends.iter().all(|n| matched.contains(n)) {
+            continue;
+        }
+        // Nearest opposite end for each loose end, deduplicated into gap pairs.
+        let mut gaps: Vec<(usize, usize, f64)> = Vec::new();
+        for &a in &all_ends {
+            let owner_a = members.iter().find(|&&k| cands[k].ends.contains(&a)).copied();
+            let mut best: Option<(usize, f64)> = None;
+            for &b in &all_ends {
+                if a == b {
+                    continue;
+                }
+                let owner_b = members.iter().find(|&&k| cands[k].ends.contains(&b)).copied();
+                if owner_a == owner_b {
+                    continue;
+                }
+                let d = nodes[a].distance(nodes[b]);
+                if d <= NEAR_GAP_TOL && best.is_none_or(|(_, bd)| d < bd) {
+                    best = Some((b, d));
+                }
+            }
+            if let Some((b, d)) = best {
+                let (x, y) = if a < b { (a, b) } else { (b, a) };
+                if !gaps.iter().any(|(p, q, _)| *p == x && *q == y) {
+                    gaps.push((x, y, d));
+                }
+            }
+        }
+        let Some(&(p, q, gap)) = gaps.iter().max_by(|a, b| a.2.total_cmp(&b.2)) else { continue };
+        let comp_refs: Vec<&[usize]> = members.iter().map(|&k| comps[cands[k].comp].as_slice()).collect();
+        let shapes: BTreeSet<u64> = comp_refs.iter().flat_map(|c| c.iter().map(|&i| open[i].shape)).collect();
+        let highlights: Vec<Polyline> = comp_refs
+            .iter()
+            .flat_map(|c| c.iter().map(|&i| Polyline { points: open[i].points.clone(), closed: false }))
+            .collect();
+        let layer = cands[members[0]].layer;
+        let all_bb = bounds_of(comp_refs.iter().flat_map(|c| c.iter().flat_map(|&i| open[i].points.iter().copied()))).unwrap_or(Rect::ZERO);
+        let mut key_parts: Vec<String> = Vec::new();
+        for &i in comp_refs.iter().flat_map(|c| c.iter()) {
+            if key_parts.len() >= 32 {
+                break;
+            }
+            key_parts.push(format!("{}.{}", open[i].shape, open[i].subpath));
+        }
+        let order = comp_refs
+            .iter()
+            .flat_map(|c| c.iter().map(|&i| (open[i].shape_order, open[i].subpath)))
+            .min()
+            .unwrap_or((0, 0));
+        let (a, b) = (nodes[p], nodes[q]);
+        let count = gaps.len();
+        let hint = if count == 1 {
+            format!("The outline looks closed but has a {gap:.2} mm gap here")
+        } else {
+            format!("The outline looks closed but has {count} small gaps (largest {gap:.2} mm)")
+        };
+        let fix = if gap <= 1.0 { Some(Fix::JoinClose) } else { None };
+        let message = format!(
+            "These lines form a closed outline, but their ends stop just short of meeting ({}). Drag the ends together and join them with Close Shape{}. A warning like this can be ignored if the open strokes are deliberate.",
+            if count == 1 { format!("a {gap:.2} mm gap") } else { format!("{count} small gaps, largest {gap:.2} mm") },
+            if fix.is_some() { ", or use the Fix button" } else { "" }
+        );
+        found.push((
+            (order.0, order.1),
+            Issue {
+                key: format!("near:{}", key_parts.join(",")),
+                kind: IssueKind::OpenEnds,
+                hint,
+                message,
+                shapes,
+                layer,
+                focus: all_bb.inflate(2.0, 2.0),
+                marker: Some(mid(a, b)),
+                gap: Some((a, b)),
+                highlights,
+                fix,
+                fills: false,
+            },
+        ));
+        for &k in members {
+            handled.insert(cands[k].comp);
+        }
+    }
+    (found, handled)
 }
 
 /// The graph node for a point, or a new one. Nodes are points within `tol` of each other, found
@@ -392,7 +577,7 @@ fn node_id(nodes: &mut Vec<Point>, grid: &mut HashMap<(i64, i64), Vec<usize>>, p
     nodes.len() - 1
 }
 
-fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usize, usize)], comp: &[usize]) -> ((usize, usize), Issue) {
+fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usize, usize)], comp: &[usize]) -> Option<((usize, usize), Issue)> {
     // How many of the group's ends meet at each node; one is a loose end, more than two a branch.
     let mut used: Vec<usize> = Vec::new();
     let mut seen = vec![false; nodes.len()];
@@ -437,7 +622,7 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
     if !loose.is_empty() && comp.len() > 1 && loose.iter().all(|&n| covered_end(n)) {
         let lines = shapes.len();
         let marker = branch.first().or_else(|| loose.first()).map(|&n| nodes[n]);
-        return (
+        return Some((
             order,
             Issue {
                 key: format!("join-close:{comp_key}"),
@@ -456,13 +641,13 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
                 fix: Some(Fix::JoinClose),
                 fills,
             },
-        );
+        ));
     }
 
     if loose.is_empty() {
         if let Some(&n) = branch.first() {
             let p = nodes[n];
-            return (
+            return Some((
                 order,
                 Issue {
                     key: format!("branch:{comp_key}"),
@@ -481,13 +666,13 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
                     fix: None,
                     fills,
                 },
-            );
+            ));
         }
         if comp.len() == 1 {
             let only = &open[comp[0]];
             if only.points.len() < 3 || double_area(&only.points).abs() < 2e-6 {
                 let bb = bounds_of(only.points.iter().copied()).unwrap_or(all_bb);
-                return (
+                return Some((
                     order,
                     Issue {
                         key: format!("loop:{comp_key}"),
@@ -503,10 +688,10 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
                         fix: None,
                         fills,
                     },
-                );
+                ));
             }
             let junction = only.points[0];
-            return (
+            return Some((
                 order,
                 Issue {
                     key: format!("not-closed:{comp_key}"),
@@ -525,11 +710,11 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
                     fix: Some(Fix::Close),
                     fills,
                 },
-            );
+            ));
         }
         let junction = open[comp[0]].points[0];
         let lines = shapes.len();
-        return (
+        return Some((
             order,
             Issue {
                 key: format!("not-joined:{comp_key}"),
@@ -550,35 +735,45 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
                 fix: if lines > 1 { Some(Fix::Join { lines }) } else { None },
                 fills,
             },
-        );
+        ));
     }
 
     if loose.len() == 2 {
         let (a, b) = (nodes[loose[0]], nodes[loose[1]]);
         let gap = a.distance(b);
+        // On a cutting Line layer, open strokes are normal. Only report a gap when it makes the
+        // path look like a closed outline that nearly meets (or the layer needs a fill).
+        if !fills {
+            let length: f64 = comp
+                .iter()
+                .map(|&i| open[i].points.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>())
+                .sum();
+            let near_closed = length > 1e-9 && gap / length <= CLOSE_GAP_RATIO;
+            if !near_closed {
+                return None;
+            }
+        }
         let only = (comp.len() == 1).then(|| &open[comp[0]]);
         let single_line = only.is_some_and(|o| o.points.len() == 2);
         let hint = if single_line {
             "An open line is not a closed outline".to_string()
-        } else if gap <= 1.0 {
-            format!("The outline is open by {gap:.2} mm here")
         } else {
-            format!("The outline is open: its ends are {gap:.1} mm apart")
+            format!("The outline looks closed, with a {gap:.2} mm gap here")
         };
         let message = if single_line {
             "This is an open line, not a closed outline. Draw it as a closed shape, or select it with the lines that complete the outline and press Close Shape (Tools > Close Shape).".to_string()
         } else if comp.len() == 1 {
             format!(
-                "The outline is open by {gap:.2} mm between its two ends. Close it with a straight line (the Fix button), or drag the two ends together."
+                "The outline is open by {gap:.2} mm between its two ends. Close it with a straight line (the Fix button), drag the two ends together, or Ignore this warning if it is an intentional open stroke."
             )
         } else {
             format!(
-                "These {} open lines almost make an outline, but there is a {gap:.2} mm gap here. Drag the two ends together, then join them with Close Shape (Tools > Close Shape).",
+                "These {} open lines almost make an outline, but there is a {gap:.2} mm gap here. Drag the two ends together, then join them with Close Shape (Tools > Close Shape), or Ignore this warning if the open lines are intentional.",
                 shapes.len()
             )
         };
         let pad = (gap * 0.35).max(1.5);
-        return (
+        return Some((
             order,
             Issue {
                 key: format!("open:{comp_key}"),
@@ -594,13 +789,17 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
                 fix: if only.is_some() && !single_line { Some(Fix::CloseGap) } else { None },
                 fills,
             },
-        );
+        ));
     }
 
-    // Several loose ends: usually a selection of unrelated lines rather than one outline.
+    // Several loose ends: unrelated open lines are a normal drawing on a cutting layer; only a
+    // Fill layer needs to complain that there is no inside to fill.
+    if !fills {
+        return None;
+    }
     let loose_bb = bounds_of(loose.iter().map(|&n| nodes[n])).unwrap_or(all_bb);
     let count = loose.len();
-    (
+    Some((
         order,
         Issue {
             key: format!("loose:{comp_key}"),
@@ -619,7 +818,7 @@ fn chain_issue(doc: &Document, open: &[OpenPath], nodes: &[Point], ends: &[(usiz
             fix: None,
             fills,
         },
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -730,18 +929,65 @@ mod tests {
     }
 
     #[test]
-    fn a_segment_that_helps_make_an_outline_is_reported_with_the_rest() {
-        // Three sides of a square: two segments and a gap across the fourth.
+    fn open_lines_and_curves_on_a_line_layer_are_not_errors() {
+        // Three sides of a square with a whole missing side: an open U shape, valid on a Line
+        // layer and only a problem where a Fill layer has no inside to fill.
         let mut doc = Document::default();
         line(&mut doc, (0.0, 0.0), (10.0, 0.0));
         line(&mut doc, (10.0, 0.0), (10.0, 10.0));
         line(&mut doc, (10.0, 10.0), (0.0, 10.0));
+        assert!(issues(&doc).is_empty(), "open lines are valid cut/score strokes");
+        doc.layers[0].mode = LayerMode::Fill;
         let found = issues(&doc);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, IssueKind::OpenEnds);
-        assert_eq!(found[0].shapes.len(), 3);
-        assert!(found[0].message.contains("gap"), "{}", found[0].message);
-        assert_eq!(found[0].fix, None, "a gap between separate lines needs the ends dragged together");
+        assert!(found[0].fills);
+
+        // Decorative open curves like the strokes inside a heart: valid on a Line layer.
+        let mut doc = Document::default();
+        add(&mut doc, &[Point::new(0.0, 0.0), Point::new(5.0, -8.0), Point::new(12.0, -6.0), Point::new(11.5, 0.0)], false);
+        assert!(issues(&doc).is_empty(), "a decorative open curve is a valid stroke");
+    }
+
+    #[test]
+    fn a_box_of_separate_lines_whose_corners_almost_meet_is_reported() {
+        let mut doc = Document::default();
+        let size = 20.0;
+        let gap = 0.5;
+        line(&mut doc, (gap, 0.0), (size - gap, 0.0));
+        line(&mut doc, (size, gap), (size, size - gap));
+        line(&mut doc, (size - gap, size), (gap, size));
+        line(&mut doc, (0.0, size - gap), (0.0, gap));
+        let found = issues(&doc);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].kind, IssueKind::OpenEnds);
+        assert!(found[0].key.starts_with("near:"), "{}", found[0].key);
+        assert_eq!(found[0].shapes.len(), 4);
+        assert!(found[0].hint.contains("gap"), "{}", found[0].hint);
+        assert_eq!(found[0].fix, Some(Fix::JoinClose));
+
+        // With corners far enough apart to be deliberate open strokes, there is no warning.
+        let mut doc = Document::default();
+        let gap = 4.0;
+        line(&mut doc, (gap, 0.0), (size - gap, 0.0));
+        line(&mut doc, (size, gap), (size, size - gap));
+        line(&mut doc, (size - gap, size), (gap, size));
+        line(&mut doc, (0.0, size - gap), (0.0, gap));
+        assert!(issues(&doc).is_empty());
+    }
+
+    #[test]
+    fn ignored_outline_warnings_stay_ignored_in_the_saved_project() {
+        let mut doc = Document::default();
+        add(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0), Point::new(0.0, 2.0)], false);
+        let issue = issues(&doc).remove(0);
+        assert_eq!(issue.kind, IssueKind::OpenEnds);
+        doc.ignore_issue(&issue.key);
+        assert!(issues(&doc).is_empty(), "an ignored outline warning is hidden");
+        let saved = doc.to_json().expect("save");
+        let loaded = Document::from_json(&saved).expect("load");
+        assert!(loaded.is_issue_ignored(&issue.key));
+        assert!(issues(&loaded).is_empty(), "the ignore survives saving and opening");
     }
 
     #[test]
@@ -770,8 +1016,7 @@ mod tests {
     #[test]
     fn shapes_that_are_not_sent_to_the_laser_are_left_alone() {
         let mut doc = Document::default();
-        line(&mut doc, (0.0, 0.0), (20.0, 0.0));
-        line(&mut doc, (20.0, 0.0), (20.0, 10.0));
+        add(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0), Point::new(0.0, 2.0)], false);
         assert_eq!(issues(&doc).len(), 1);
         doc.layers[0].output = false;
         assert!(issues(&doc).is_empty());
@@ -798,7 +1043,7 @@ mod tests {
     #[test]
     fn issue_keys_stay_put_when_the_problem_moves() {
         let mut doc = Document::default();
-        add(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 12.0)], false);
+        add(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 2.0)], false);
         let before = issues(&doc)[0].key.clone();
         let all: BTreeSet<u64> = doc.shapes.iter().map(|s| s.id).collect();
         edit::translate(&mut doc, &all, er_geom::Vec2::new(25.0, -4.0));
@@ -833,8 +1078,7 @@ mod tests {
     fn an_issue_belongs_to_the_layer_its_outline_starts_on() {
         // The Layers panel marks the layer that has the problem.
         let mut doc = Document::default();
-        line(&mut doc, (0.0, 0.0), (10.0, 0.0));
-        line(&mut doc, (10.0, 0.0), (10.0, 10.0));
+        add(&mut doc, &[Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0), Point::new(0.0, 2.0)], false);
         for s in &mut doc.shapes {
             s.layer = 3;
         }

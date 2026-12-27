@@ -549,10 +549,14 @@ pub struct CheckDialog {
 pub enum CheckAction {
     Select(BTreeSet<u64>),
     Fix(er_doc::check::Problem, BTreeSet<u64>),
+    /// Hide this design-check finding for this design.
+    IgnoreFinding(er_doc::check::Problem, BTreeSet<u64>),
     /// Frame this broken outline on the canvas and select it.
     ShowOutline(Box<er_doc::outline::Issue>),
     /// Apply the repair offered for this broken outline.
     FixOutline(Box<er_doc::outline::Issue>),
+    /// Hide this outline warning for this design.
+    IgnoreOutline(Box<er_doc::outline::Issue>),
     Close,
 }
 
@@ -570,7 +574,7 @@ impl CheckDialog {
                 ui.label("No problems found.");
             }
             if !self.report.findings.is_empty() {
-                egui::Grid::new("check-findings").num_columns(3).spacing([8.0, 6.0]).show(ui, |ui| {
+                egui::Grid::new("check-findings").num_columns(4).spacing([8.0, 6.0]).show(ui, |ui| {
                     for f in &self.report.findings {
                         ui.add(egui::Label::new(format!("{} {}", f.shapes.len(), f.problem.describe())).wrap());
                         if ui.button("Select").clicked() {
@@ -591,14 +595,17 @@ impl CheckDialog {
                                 ui.label("");
                             }
                         }
+                        if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                            out = Some(CheckAction::IgnoreFinding(f.problem, f.shapes.clone()));
+                        }
                         ui.end_row();
                     }
                 });
             }
             if !self.report.outlines.is_empty() {
                 ui.separator();
-                ui.label(egui::RichText::new(format!("Outlines that won\u{2019}t close ({})", self.report.outlines.len())).strong());
-                ui.weak("Each one stops the shape being cut, filled or welded as a single closed outline.");
+                ui.label(egui::RichText::new(format!("Outline warnings ({})", self.report.outlines.len())).strong());
+                ui.weak("Open cut lines are fine. These look like closed outlines with a gap, or closed outlines whose lines are not joined.");
                 egui::ScrollArea::vertical().id_salt("check-outlines").max_height(280.0).show(ui, |ui| {
                     for issue in &self.report.outlines {
                         if let Some(action) = Self::issue_row(ui, issue) {
@@ -616,7 +623,7 @@ impl CheckDialog {
         out
     }
 
-    /// One broken outline in the list: what is wrong, with Show and Fix.
+    /// One outline warning in the list: what is wrong, with Show, Fix and Ignore.
     fn issue_row(ui: &mut egui::Ui, issue: &er_doc::outline::Issue) -> Option<CheckAction> {
         let mut out = None;
         ui.group(|ui| {
@@ -635,6 +642,9 @@ impl CheckDialog {
                     && ui.button(format!("Fix: {label}")).on_hover_text("Repair the highlighted outline").clicked()
                 {
                     out = Some(CheckAction::FixOutline(Box::new(issue.clone())));
+                }
+                if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                    out = Some(CheckAction::IgnoreOutline(Box::new(issue.clone())));
                 }
             });
             if show {
