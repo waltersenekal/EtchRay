@@ -206,6 +206,33 @@ struct PendingUpdate {
     restart: Option<PathBuf>,
 }
 
+/// Tabs in the Settings window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum SettingsTab {
+    #[default]
+    General,
+    Appearance,
+    Backup,
+    Remote,
+    Farm,
+    Mcp,
+}
+
+impl SettingsTab {
+    const ALL: [Self; 6] = [Self::General, Self::Appearance, Self::Backup, Self::Remote, Self::Farm, Self::Mcp];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Appearance => "Appearance",
+            Self::Backup => "Backup",
+            Self::Remote => "Remote",
+            Self::Farm => "Farm",
+            Self::Mcp => "MCP",
+        }
+    }
+}
+
 /// The one tool window open at a time (the preview has its own slot).
 pub(crate) enum Dialog {
     Text(TextDialog),
@@ -274,6 +301,8 @@ pub struct EtchRayApp {
     pub(crate) cuts_tab: CutsTab,
     pub(crate) laser_tab: LaserTab,
     pub(crate) show_settings: bool,
+    /// Which tab is open in the Settings window.
+    settings_tab: SettingsTab,
     /// Result of the last settings export/import, shown in the Settings dialog.
     pub(crate) settings_message: Option<String>,
     /// The About EtchRay window is open.
@@ -534,6 +563,7 @@ impl EtchRayApp {
             cuts_tab: CutsTab::Layers,
             laser_tab: LaserTab::Laser,
             show_settings: false,
+            settings_tab: SettingsTab::default(),
             settings_message: None,
             show_about: false,
             // A first run has no machine yet: open Devices so the user can add theirs.
@@ -2607,8 +2637,29 @@ impl EtchRayApp {
         let mcp_before = self.mcp_settings.clone();
         let mut do_export = false;
         let mut do_import = false;
-        crate::dialogs::centered(ctx, "Settings").open(&mut open).resizable(false).show(ctx, |ui| {
-            egui::Grid::new("settings-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+        let screen = ctx.content_rect();
+        let default_pos = egui::pos2(
+            (screen.center().x - 280.0).max(screen.left() + 20.0),
+            (screen.center().y - 180.0).max(screen.top() + 20.0),
+        );
+        egui::Window::new("Settings")
+            .id(egui::Id::unique("settings-window"))
+            .pivot(egui::Align2::LEFT_TOP)
+            .default_pos(default_pos)
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+            ui.set_min_width(520.0);
+            ui.horizontal(|ui| {
+                for tab in SettingsTab::ALL {
+                    if ui.selectable_label(self.settings_tab == tab, tab.label()).clicked() {
+                        self.settings_tab = tab;
+                    }
+                }
+            });
+            ui.separator();
+            if self.settings_tab == SettingsTab::General {
+            egui::Grid::new("settings-general").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 ui.label("Units");
                 ui.horizontal(|ui| {
                     for u in [Units::Millimetres, Units::Inches] {
@@ -2645,6 +2696,10 @@ impl EtchRayApp {
                 ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
                     .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
                 ui.end_row();
+            });
+            }
+            if self.settings_tab == SettingsTab::Appearance {
+            egui::Grid::new("settings-appearance").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 ui.label("Colour scheme");
                 egui::ComboBox::from_id_salt("color-scheme")
                     .selected_text(self.prefs.scheme.label())
@@ -2680,19 +2735,23 @@ impl EtchRayApp {
                 });
                 ui.end_row();
             });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button("Export settings…").clicked() {
-                    do_export = true;
-                }
-                if ui.button("Import settings…").clicked() {
-                    do_import = true;
-                }
-            });
-            if let Some(message) = &self.settings_message {
-                ui.weak(message);
             }
-            ui.separator();
+            if self.settings_tab == SettingsTab::Backup {
+                ui.label("Export or import EtchRay's editor and view preferences (units, snapping, fonts, colour scheme, updates).");
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Export settings…").clicked() {
+                        do_export = true;
+                    }
+                    if ui.button("Import settings…").clicked() {
+                        do_import = true;
+                    }
+                });
+                if let Some(message) = &self.settings_message {
+                    ui.weak(message);
+                }
+            }
+            if self.settings_tab == SettingsTab::Remote {
             ui.strong("Remote monitoring");
             let r = &mut self.remote_settings;
             let before = (r.enabled, r.port, r.pin.clone(), r.pin_to_view);
@@ -2727,7 +2786,8 @@ impl EtchRayApp {
                 }
                 ui.weak("Anyone on your network with the PIN can pause or stop the laser. Windows may ask you to allow EtchRay through the firewall: allow it on private networks only.");
             }
-            ui.separator();
+            }
+            if self.settings_tab == SettingsTab::Farm {
             ui.strong("Farm server");
             ui.horizontal(|ui| {
                 ui.label("Address");
@@ -2738,7 +2798,10 @@ impl EtchRayApp {
             });
             ui.checkbox(&mut self.farm.settings.allow_invalid_cert, "Accept the farm's self-signed certificate");
             ui.weak("Create a token under Account in the farm console. Send to Farm appears next to Start once both are set.");
-            self.mcp_settings_section(ui);
+            }
+            if self.settings_tab == SettingsTab::Mcp {
+                self.mcp_settings_section(ui);
+            }
         });
         self.show_settings = open;
         if self.mcp_settings != mcp_before {
