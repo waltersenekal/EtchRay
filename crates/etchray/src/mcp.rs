@@ -816,7 +816,6 @@ impl EtchRayApp {
         let running = self.mcp.as_ref().map(|m| m.port);
         let log = self.mcp_log.clone();
 
-        ui.separator();
         ui.strong("MCP server (AI assistants)");
         ui.weak("Let an AI client on this computer use EtchRay's design tools and, if you allow it, the laser through the Model Context Protocol. Off by default; listens on 127.0.0.1 only.");
         ui.checkbox(&mut s.enabled, "Run the local MCP server");
