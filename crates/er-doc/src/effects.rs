@@ -113,7 +113,11 @@ pub fn apply_all_placed(effects: &[Effect], path: BezPath, placement: Affine) ->
     if let Some(p) = memo::get(key) {
         return p;
     }
+    let original = path.clone();
     let out = effects.iter().fold(path, |p, e| e.apply_placed(p, placement));
+    // Validate before caching or handing the result back; a malformed result falls back to the
+    // unchanged source rather than entering the document.
+    let out = if er_geom::valid_path(&out) { out } else { original };
     memo::put(key, &out);
     out
 }
@@ -132,7 +136,9 @@ pub fn apply_all_in_background(effects: &[Effect], path: &BezPath, placement: Af
     if memo::start(key) {
         let (effects, path) = (effects.to_vec(), path.clone());
         std::thread::spawn(move || {
+            let original = path.clone();
             let out = effects.iter().fold(path, |p, e| e.apply_placed(p, placement));
+            let out = if er_geom::valid_path(&out) { out } else { original };
             memo::put(key, &out);
             memo::finish(key);
         });
