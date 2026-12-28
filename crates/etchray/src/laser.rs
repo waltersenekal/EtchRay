@@ -1369,7 +1369,7 @@ impl Laser {
                     paths.push((vec![min, origin], 0.0));
                 }
             }
-            let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths };
+            let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, scan_fill: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths };
             self.device.send(DeviceCmd::Run { layers: vec![layer], estimate: 0.0, options: Box::new(self.gcode_options()) });
         } else if self.settings.controller == ControllerKind::Lp2 {
             let centre = ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0);
@@ -2784,21 +2784,32 @@ impl Laser {
 pub fn to_machine_job(job: &Job, to_machine: impl Fn(Point) -> (f64, f64)) -> Vec<MachineLayer> {
     job.layers
         .iter()
-        .map(|l| MachineLayer {
-            speed: l.settings.speed,
-            min_power: l.settings.min_power,
-            max_power: l.settings.max_power,
-            air_assist: l.settings.air_assist,
-            frequency: l.settings.frequency,
-            color: l.settings.rgb(l.index),
-            raster: matches!(l.settings.mode, er_doc::LayerMode::Fill | er_doc::LayerMode::Image),
-            passes: l.settings.passes.max(1),
-            interval: l.settings.interval,
-            z_offset: l.settings.z_offset,
-            z_step: l.settings.z_step,
-            delay_on: l.settings.delay_on,
-            delay_off: l.settings.delay_off,
-            paths: l.paths.iter().map(|p| (p.points.iter().map(|q| to_machine(*q)).collect(), p.power)).collect(),
+        .map(|l| {
+            let machine_paths: Vec<(Vec<(f64, f64)>, f32)> = l.paths.iter().map(|p| (p.points.iter().map(|q| to_machine(*q)).collect(), p.power)).collect();
+            // Plain horizontal scan fills can be Ruida scan layers (controller-side acceleration).
+            let scan_fill = matches!(l.settings.mode, er_doc::LayerMode::Fill)
+                && !l.settings.offset_fill
+                && l.settings.scan_angle.abs() < 1e-9
+                && !l.settings.cross_hatch
+                && l.settings.edge_contours == 0
+                && machine_paths.iter().filter(|(_, power)| *power > 0.0).all(|(pts, _)| pts.len() == 2 && (pts[0].1 - pts[1].1).abs() < 1e-6);
+            MachineLayer {
+                speed: l.settings.speed,
+                min_power: l.settings.min_power,
+                max_power: l.settings.max_power,
+                air_assist: l.settings.air_assist,
+                frequency: l.settings.frequency,
+                color: l.settings.rgb(l.index),
+                raster: matches!(l.settings.mode, er_doc::LayerMode::Fill | er_doc::LayerMode::Image),
+                scan_fill,
+                passes: l.settings.passes.max(1),
+                interval: l.settings.interval,
+                z_offset: l.settings.z_offset,
+                z_step: l.settings.z_step,
+                delay_on: l.settings.delay_on,
+                delay_off: l.settings.delay_off,
+                paths: machine_paths,
+            }
         })
         .collect()
 }

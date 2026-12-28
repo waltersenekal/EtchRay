@@ -556,6 +556,30 @@ impl Found {
     }
 }
 
+/// Adds a network hit, merging duplicates for the same host and controller (for example a
+/// FluidNC found through both its web interface and Telnet) so only the richest row appears.
+fn merge_found(found: &mut Vec<Found>, f: Found) {
+    if f.network
+        && let Some(existing) = found.iter_mut().find(|e| e.network && e.ip == f.ip && e.controller == f.controller)
+    {
+        if f.addable && !existing.addable {
+            let old_bed = existing.bed;
+            *existing = f;
+            if existing.bed.is_none() {
+                existing.bed = old_bed;
+            }
+        } else if existing.bed.is_none() && f.bed.is_some() {
+            existing.bed = f.bed;
+            existing.addable = existing.addable || f.addable;
+            existing.info = f.info;
+            existing.port = f.port;
+            existing.network_port = f.network_port;
+        }
+        return;
+    }
+    found.push(f);
+}
+
 enum ScanEvent {
     Checking(String),
     Progress(usize, usize),
@@ -968,7 +992,7 @@ impl Finder {
                 ScanEvent::Checking(port) => self.status = format!("Checking {port}…"),
                 ScanEvent::Progress(done, total) => self.status = format!("Checked {done} of {total}…"),
                 ScanEvent::Found(f) => {
-                    self.found.push(f);
+                    merge_found(&mut self.found, f);
                     self.selected.get_or_insert(0);
                 }
                 ScanEvent::Skipped(port, why) => self.skipped.push((port, why)),
@@ -1102,11 +1126,15 @@ impl Finder {
                             ui.end_row();
                         }
                         ui.label("Type");
+                        let kind_before = self.net.kind;
                         egui::ComboBox::from_id_salt("finder-net-kind").selected_text(self.net.kind.label()).show_ui(ui, |ui| {
                             for k in NetKind::ALL {
                                 ui.selectable_value(&mut self.net.kind, k, k.label());
                             }
                         });
+                        if self.net.kind != kind_before && self.net.ports.trim().is_empty() && self.net.kind != NetKind::Ruida {
+                            self.net.ports = "23,80".into();
+                        }
                         ui.end_row();
                         if self.net.kind == NetKind::Ruida {
                             ui.label("Port");
@@ -1116,7 +1144,7 @@ impl Finder {
                             ui.label("Ports");
                             ui.add_enabled(
                                 !self.net.all_ports,
-                                egui::TextEdit::singleline(&mut self.net.ports).desired_width(220.0).hint_text("22,23,1024-1066"),
+                                egui::TextEdit::singleline(&mut self.net.ports).desired_width(220.0).hint_text("22,23,80,1024-1066"),
                             );
                             ui.end_row();
                             ui.label("");
@@ -1127,8 +1155,8 @@ impl Finder {
                     ui.add_space(4.0);
                     ui.weak(match self.net.kind {
                         NetKind::Ruida => "Ruida uses fixed UDP port 50200. A host is reported only when a Ruida controller answers its card-ID query.",
-                        NetKind::Grbl => "GRBL has no standard network port: enter the port(s) your controller or Wi-Fi/Ethernet bridge uses. A host is reported only when it answers as GRBL, Marlin or Smoothieware.",
-                        NetKind::Other => "Enter the ports to check (for example 22,23,1024-1066). A service is listed only if it actually answers; an unidentified service is shown as Other and cannot be added automatically.",
+                        NetKind::Grbl => "GRBL has no standard network port: enter the port(s) your controller or Wi-Fi/Ethernet bridge uses (usually 23). Port 80 is also tried as a FluidNC web interface, which is then confirmed on Telnet port 23 when it answers. A host is reported only when it really answers.",
+                        NetKind::Other => "Enter the ports to check (for example 22,23,80,1024-1066). A service is listed only if it actually answers; FluidNC web interfaces on port 80 are recognised, and an unidentified service is shown as Other and cannot be added automatically.",
                     });
                     if self.net.kind != NetKind::Ruida && self.net.all_ports {
                         ui.colored_label(ui.visuals().warn_fg_color, "Searching all 65,535 TCP ports takes much longer, especially across a whole network.");
@@ -1249,22 +1277,63 @@ fn probe_ruida_ip(ip: Ipv4Addr) -> Option<Found> {
     None
 }
 
-fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found> {
+/// Recognises a FluidNC web interface on `host:port`. FluidNC's G-code stream normally uses
+/// Telnet port 23, so verify that port when possible (falling back to a clear non-addable hit).
+fn probe_fluidnc_hit(host: Ipv4Addr, port: u16) -> Option<Found> {
     let hs = host.to_string();
-    match kind {
-        NetKind::Grbl => er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)).map(|f| Found {
-            port: format!("{host}:{port} (TCP)"),
+    let web = er_grbl::fluid::probe(&hs, port, Duration::from_millis(300), Duration::from_millis(1600))?;
+    let label = web.label();
+    if let Some(f) = er_grbl::probe::probe_tcp(&hs, 23, Duration::from_millis(300), Duration::from_millis(900)) {
+        return Some(Found {
+            port: format!("{host}:23 (TCP)"),
             network: true,
             ip: hs,
-            network_port: port,
+            network_port: 23,
             controller: ControllerKind::Grbl,
             dialect: f.dialect,
             baud: 0,
             ruida_model: RuidaModel::default(),
-            info: f.info,
+            info: format!("{label} · {}", f.info),
             bed: f.bed,
             addable: true,
-        }),
+        });
+    }
+    Some(Found {
+        port: format!("{host}:{port} (web)"),
+        network: true,
+        ip: hs,
+        network_port: 23,
+        controller: ControllerKind::Grbl,
+        dialect: Dialect::Grbl,
+        baud: 0,
+        ruida_model: RuidaModel::default(),
+        info: format!("{label} (FluidNC web; Telnet port 23 not answering)"),
+        bed: None,
+        addable: false,
+    })
+}
+
+fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found> {
+    let hs = host.to_string();
+    match kind {
+        NetKind::Grbl => {
+            if let Some(f) = er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)) {
+                return Some(Found {
+                    port: format!("{host}:{port} (TCP)"),
+                    network: true,
+                    ip: hs,
+                    network_port: port,
+                    controller: ControllerKind::Grbl,
+                    dialect: f.dialect,
+                    baud: 0,
+                    ruida_model: RuidaModel::default(),
+                    info: f.info,
+                    bed: f.bed,
+                    addable: true,
+                });
+            }
+            if port == 80 { probe_fluidnc_hit(host, port) } else { None }
+        }
         NetKind::Other => {
             let some = |dialect, info, bed, addable| {
                 Some(Found {
@@ -1282,9 +1351,14 @@ fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found>
                 })
             };
             // First use the safe GRBL probe (only `?` while a controller is busy, never a reset);
-            // only if that finds no controller ask a generic service for its banner.
+            // then the FluidNC web interface; only if neither finds a controller ask for a banner.
             if let Some(f) = er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)) {
                 return some(f.dialect, f.info, f.bed, true);
+            }
+            if port == 80
+                && let Some(hit) = probe_fluidnc_hit(host, port)
+            {
+                return Some(hit);
             }
             probe_tcp_banner(host, port).and_then(|text| {
                 if let Some((dialect, info)) = er_grbl::probe::identify(&text) {
@@ -1481,6 +1555,43 @@ mod tests {
         assert_eq!(p.settings.ip, "192.168.1.50");
         assert_eq!(p.settings.tcp_port, 23);
         assert_eq!(p.settings.bed, (300.0, 200.0));
+    }
+
+    #[test]
+    fn duplicate_network_hits_for_one_host_are_merged() {
+        let mut hits = Vec::new();
+        let web = Found {
+            port: "192.168.1.50:80 (web)".into(),
+            network: true,
+            ip: "192.168.1.50".into(),
+            network_port: 23,
+            controller: ControllerKind::Grbl,
+            dialect: Dialect::Grbl,
+            baud: 0,
+            ruida_model: RuidaModel::default(),
+            info: "FluidNC v3.7.8 (web; Telnet port 23 not answering)".into(),
+            bed: None,
+            addable: false,
+        };
+        let telnet = Found {
+            port: "192.168.1.50:23 (TCP)".into(),
+            network: true,
+            ip: "192.168.1.50".into(),
+            network_port: 23,
+            controller: ControllerKind::Grbl,
+            dialect: Dialect::Grbl,
+            baud: 0,
+            ruida_model: RuidaModel::default(),
+            info: "Grbl 3.7 (FluidNC v3.7.8)".into(),
+            bed: Some((400.0, 400.0)),
+            addable: true,
+        };
+        merge_found(&mut hits, web);
+        merge_found(&mut hits, telnet);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].addable);
+        assert_eq!(hits[0].bed, Some((400.0, 400.0)));
+        assert_eq!(hits[0].network_port, 23);
     }
 
     #[test]

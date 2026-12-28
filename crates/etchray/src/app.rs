@@ -131,6 +131,9 @@ pub struct ViewPrefs {
     pub allow_shear: bool,
     /// Material whose recipes are applied when a layer's mode changes (index into the library).
     pub layer_material: usize,
+    /// Keep the system awake while a laser job or motion is active, so USB serial is not dropped.
+    #[serde(default)]
+    pub keep_awake: bool,
 }
 
 impl ViewPrefs {
@@ -174,6 +177,7 @@ impl Default for ViewPrefs {
             allow_rotate: true,
             allow_shear: true,
             layer_material: 0,
+            keep_awake: false,
         }
     }
 }
@@ -301,6 +305,7 @@ pub struct EtchRayApp {
     pub(crate) status: String,
     pub(crate) cursor: Option<Point>,
     pub(crate) laser: Laser,
+    keep_awake: crate::keep_awake::KeepAwake,
     pub(crate) fonts: FontLibrary,
     pub(crate) library: Vec<Material>,
     /// Saved Cut and Engrave material tests, remembered between runs.
@@ -570,6 +575,7 @@ impl EtchRayApp {
             status: "Ready".into(),
             cursor: None,
             laser,
+            keep_awake: Default::default(),
             fonts,
             library,
             material_tests,
@@ -2726,6 +2732,10 @@ impl EtchRayApp {
                 ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
                     .tip("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
                 ui.end_row();
+                ui.label("Sleep");
+                ui.checkbox(&mut self.prefs.keep_awake, "Prevent sleep while a job or motion is active")
+                    .tip("Keeps the computer awake only while a job is running or the machine is moving, so long USB serial jobs are not interrupted by automatic sleep or hibernation.");
+                ui.end_row();
             });
             }
             if self.settings_tab == SettingsTab::Appearance {
@@ -4015,6 +4025,9 @@ impl eframe::App for EtchRayApp {
                 self.canvas.request_fit();
                 self.status = format!("Work area for {}: {:.0} × {:.0} mm", self.laser.profile_name(), bed.0, bed.1);
             }
+        let machine_moving = self.laser.device.job_running()
+            || self.laser.device.state.as_ref().is_some_and(|s| crate::keep_awake::state_is_moving(&s.state));
+        self.keep_awake.update(self.prefs.keep_awake, machine_moving);
         self.follow_lp2_frame(&ctx);
         // Files dropped onto the window are imported.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());

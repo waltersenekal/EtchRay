@@ -125,6 +125,7 @@ discarding changes while closing no longer recreates the recovery backup.
 - **Rotary support:** engrave around tumblers, glasses and other cylinders with a roller or chuck. Set diameter/circumference, workpiece height, direction and orientation; see the work area on the canvas with centre/quarter guides and preview it on a turning cylinder; jobs are clipped to the rotary area.
 - **MCP server:** optional local Model Context Protocol server for AI assistants with document editing, preview images, machine tools gated by a risk agreement, per-tool toggles and approval before a laser job starts; the farm daemon serves MCP too. See the manual for setup.
 - **Remote monitoring:** watch progress, elapsed time, recalculated time left and the camera from your phone, and pause or stop the job.
+- **Prevent sleep while running** (Settings → General, off by default): keeps the system awake only while a job or machine motion is active, so long USB serial jobs are not dropped by automatic sleep or hibernation.
 - **Share to Device:** save the project and scan a QR code to download it to a phone or tablet on the same network.
 - **Portable text:** text stores its outline, and fonts used by text can optionally be embedded in the project for editing on other computers.
 - **Fast and self-contained:** a single native executable with no runtime to install.
@@ -293,7 +294,7 @@ Positions are counted from the selected machine's **origin corner**, so the numb
 
 - **Device list:** keep any number of machines and switch between them from the Laser panel. Each remembers its controller, connection, work area, origin corner, speeds and macros.
 - **Import LightBurn device files** (`.lbdev`, `.lbzip`): the work area, origin, baud rate, port, full-power S value, start/end G-code, M7 air assist, DTR, home-on-connect and macros all carry over.
-- **Find My Laser:** choose USB or network, scan the local subnet or an IP range by controller type (Other, GRBL / G-code, Ruida), and only report devices that actually answer. Network G-code controllers connect over TCP with a host and port.
+- **Find My Laser:** choose USB or network, scan the local subnet or an IP range by controller type (Other, GRBL / G-code, Ruida), and only report devices that actually answer. Network G-code controllers connect over TCP with a host and port; a FluidNC web interface on port 80 is recognised through its `[ESP800]` reply and confirmed on Telnet port 23 when it answers.
 - **Send to Farm:** hand the current design to the farm server; it plans each machine (fit, estimate, preview) using the machine’s bed and origin corner, and queues the jobs once you confirm, using a per-user API token from the farm console.
 - **Export and import EtchRay device files** (`.erdev`, older `.bcdev` still opens): the selected machine, a ticked subset, or the whole list, with every setting, to move to another computer, the farm, or keep as a backup.
 - **G-code options:** start/end G-code added to every job, M7 instead of M8 for air assist, DTR on or off, home on connect.
@@ -639,7 +640,7 @@ EtchRay's controller support is built from publicly available documentation and 
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
-- [KizamuBeam](https://github.com/KizamuBeam/kizamubeam) (GPL-3.0-or-later): its discovery-probe safety rules, xTool D1 firmware handling and scanning-offset idea informed the corresponding EtchRay driver changes (see `NOTICE`); its xTool details credit [OpenBurn](https://github.com/SJLS27/openburn) (MIT).
+- [KizamuBeam](https://github.com/KizamuBeam/kizamubeam) (GPL-3.0-or-later): its discovery-probe safety rules, FluidNC web discovery, xTool D1 firmware handling, scanning-offset idea, Ruida scan-layer encoding and keep-awake approach informed the corresponding EtchRay changes (see `NOTICE`); its xTool details credit [OpenBurn](https://github.com/SJLS27/openburn) (MIT).
 - Betaeta and [Lynxis](https://github.com/lynxis/laserusb): Newly protocol documentation and measurements used by MeerK40t.
 - [DeepSeek](https://www.deepseek.com/): AI coding assistant used by the maintainer during EtchRay development.
 - The EduTech Wiki's *Ruida* protocol page.

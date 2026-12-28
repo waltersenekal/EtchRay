@@ -44,6 +44,8 @@ pub struct MachineLayer {
     pub color: [u8; 3],
     /// Raster scan lines (Fill and Image layers), which the LaserPecker 2 takes as a bitmap.
     pub raster: bool,
+    /// Plain horizontal scan fill that may be sent as a Ruida scan layer (work mode 2).
+    pub scan_fill: bool,
     /// The layer's pass count. `paths` already repeats each pass.
     pub passes: u32,
     /// Raster line interval (mm), for raster layers.
@@ -1299,6 +1301,7 @@ fn to_ruida(l: &MachineLayer) -> RdLayer {
         max_power: l.max_power,
         color: l.color,
         air_assist: l.air_assist,
+        scan: l.scan_fill,
         paths: l.paths.iter().map(|(pts, power)| RdPath { points: pts.iter().map(|&(x, y)| (um(x), um(y))).collect(), laser: *power > 0.0 }).collect(),
     }
 }

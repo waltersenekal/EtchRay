@@ -203,7 +203,7 @@
 <h2>Open Devices</h2>
 <p>Click <b>Devices</b> at the top of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
 <ul>
-  <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, xTool, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers.</li>
+  <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, xTool, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers; a FluidNC web interface on port 80 is recognised through its <span class="code">[ESP800]</span> reply and confirmed on Telnet port 23 when it answers.</li>
   <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
   <li><b>Import…</b> loads a LightBurn <span class="code">.lbdev</span> / <span class="code">.lbzip</span> device file or an EtchRay <span class="code">.erdev</span> file. Older <span class="code">.bcdev</span> files still open.</li>
   <li><b>Edit</b>, <b>Duplicate</b>, <b>Remove</b>, <b>Export…</b>, <b>Export All…</b> and <b>Export Selected…</b> manage the list. Export Selected asks which machines to put in one file, for the farm or another computer.</li>
@@ -308,6 +308,7 @@
 
 <h2>Laser spot, fill spacing and speed caps</h2>
 <p>Set <b>Laser spot</b> to the focused beam width. Fill previews use it to draw each scan line or contour at the real burn width. <b>Fill spacing</b> chooses between each layer's line interval and an overlap percentage derived from the spot (25% overlap means spacing is 75% of the spot). <b>Scanning offset</b> shifts each fill or image scan line along its travel direction in millimetres to compensate for bidirectional ghosting; lines and offset fills are unchanged, and the preview shows the design.</p>
+<p>Under <b>Edit → Settings → General</b>, <b>Prevent sleep while a job or motion is active</b> keeps the computer awake only while a job is running or the machine is moving, so long USB serial jobs are not dropped by automatic sleep or hibernation. It is off by default.</p>
 <p>If a controller reports maximum speeds, the layer and test-pattern editors show the cap and keep requested values within it. A speed above the machine's limit is not a faster job; it is a command the controller may reject or clamp.</p>
 
 <h2>Connection quick check</h2>

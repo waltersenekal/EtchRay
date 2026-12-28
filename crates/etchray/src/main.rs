@@ -19,6 +19,7 @@ mod external;
 mod farm;
 mod grbl_config;
 mod icons;
+mod keep_awake;
 mod toolbar;
 mod tools;
 mod update;

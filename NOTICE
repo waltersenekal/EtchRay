@@ -37,9 +37,12 @@ crates/er-newly/LICENSE). Newly protocol documentation was contributed to MeerK4
 and Lynxis (https://github.com/lynxis/laserusb); EtchRay is not affiliated with or endorsed by
 them or by MeerK40t.
 
-Portions of the controller discovery probe (`crates/er-grbl/src/probe.rs`), xTool D1 firmware
-handling (`crates/er-grbl/src/{gcode,probe,protocol,stream}.rs`) and the scanning offset idea
-(`crates/er-job/src/lib.rs`, `crates/etchray/src/laser.rs`) follow KizamuBeam
+Portions of the controller discovery probe (`crates/er-grbl/src/probe.rs`), FluidNC web-interface
+discovery (`crates/er-grbl/src/fluid.rs`), xTool D1 firmware handling
+(`crates/er-grbl/src/{gcode,probe,protocol,stream}.rs`), the scanning offset idea
+(`crates/er-job/src/lib.rs`, `crates/etchray/src/laser.rs`), Ruida scan-layer encoding
+(`crates/er-ruida/src/job.rs`) and the keep-awake sleep inhibitor
+(`crates/etchray/src/keep_awake.rs`) follow KizamuBeam
 (https://github.com/KizamuBeam/kizamubeam), Copyright © 2026 Hanjo Winter and contributors,
 licensed GPL-3.0-or-later, and are adapted for EtchRay. KizamuBeam in turn credits EtchRay for
 the original network discovery ideas; the xTool wire behaviour was documented by OpenBurn

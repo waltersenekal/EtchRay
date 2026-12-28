@@ -607,20 +607,28 @@ fn ruida_layers(job: &er_job::Job) -> Vec<RdLayer> {
         .iter()
         .map(|layer| {
             let settings = &layer.settings;
+            let paths: Vec<RdPath> = layer
+                .paths
+                .iter()
+                .map(|path| RdPath {
+                    points: path.points.iter().map(|p| (er_ruida::controller::mm_to_um(p.x), er_ruida::controller::mm_to_um(p.y))).collect(),
+                    laser: path.power > 0.0,
+                })
+                .collect();
+            let scan = matches!(settings.mode, er_doc::LayerMode::Fill)
+                && !settings.offset_fill
+                && settings.scan_angle.abs() < 1e-9
+                && !settings.cross_hatch
+                && settings.edge_contours == 0
+                && paths.iter().filter(|p| p.laser).all(|p| p.points.len() == 2 && p.points[0].1 == p.points[1].1);
             RdLayer {
                 speed: settings.speed.clamp(1.0, 500.0),
                 min_power: settings.min_power,
                 max_power: settings.max_power,
                 color: settings.rgb(layer.index),
                 air_assist: settings.air_assist,
-                paths: layer
-                    .paths
-                    .iter()
-                    .map(|path| RdPath {
-                        points: path.points.iter().map(|p| (er_ruida::controller::mm_to_um(p.x), er_ruida::controller::mm_to_um(p.y))).collect(),
-                        laser: path.power > 0.0,
-                    })
-                    .collect(),
+                scan,
+                paths,
             }
         })
         .collect()
