@@ -1986,6 +1986,7 @@ dependencies = [
  "base64",
  "chrono",
  "eframe",
+ "egui",
  "er-camera",
  "er-doc",
  "er-galvo",
