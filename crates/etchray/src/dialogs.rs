@@ -5,9 +5,11 @@ use std::collections::BTreeSet;
 
 use er_doc::{Layer, LayerMode};
 use er_geom::Point;
+use er_geom::makers::TestShape;
 use er_io::fonts::FontLibrary;
 use er_job::{Job, JobLayer, JobPath};
 use eframe::egui::{self, Color32, Stroke};
+use serde::{Deserialize, Serialize};
 
 /// How a dialog was closed this frame.
 pub enum Outcome {
@@ -750,7 +752,7 @@ pub enum TestKind {
     Kerf,
 }
 
-pub struct MaterialTest {
+pub struct MaterialTestOld {
     pub kind: TestKind,
     /// Interval test: from, to, count.
     pub interval_min: f64,
@@ -794,7 +796,7 @@ pub struct MaterialTest {
     pub fill_interval: Option<f64>,
 }
 
-impl Default for MaterialTest {
+impl Default for MaterialTestOld {
     fn default() -> Self {
         Self {
             kind: TestKind::Material,
@@ -853,7 +855,7 @@ fn label_paths(fonts: &FontLibrary, text: &str, centre: Point, size: f64) -> Vec
         .collect()
 }
 
-impl MaterialTest {
+impl MaterialTestOld {
     pub fn job(&self, fonts: &FontLibrary) -> Job {
         match self.kind {
             TestKind::Material => self.grid_job(fonts),
@@ -1090,7 +1092,7 @@ impl MaterialTest {
 
     pub fn ui(&mut self, ctx: &egui::Context, connected: bool) -> Option<TestAction> {
         let mut out = None;
-        centered(ctx, "Test patterns").collapsible(false).resizable(false).show(ctx, |ui| {
+        centered(ctx, "Material Test Old").collapsible(false).resizable(false).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.kind, TestKind::Material, "Speed × power");
                 ui.selectable_value(&mut self.kind, TestKind::Interval, "Line interval");
@@ -1167,6 +1169,1822 @@ impl MaterialTest {
             });
         });
         out
+    }
+}
+
+// --- Material test ----------------------------------------------------------
+
+/// Cut Test calibrates the Line recipe; Engrave Test calibrates Fill (scan line), Fill (contour)
+/// or Image. Both make a grid with a parameter swept horizontally and another vertically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum TestTab {
+    #[default]
+    Cut,
+    Engrave,
+}
+
+impl TestTab {
+    pub const ALL: [TestTab; 2] = [TestTab::Cut, TestTab::Engrave];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TestTab::Cut => "Cut Test",
+            TestTab::Engrave => "Engrave Test",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum AxisKind {
+    #[default]
+    Speed,
+    Power,
+    Passes,
+    Interval,
+}
+
+impl AxisKind {
+    pub const ALL: [AxisKind; 4] = [AxisKind::Speed, AxisKind::Power, AxisKind::Passes, AxisKind::Interval];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AxisKind::Speed => "Speed",
+            AxisKind::Power => "Power",
+            AxisKind::Passes => "Passes",
+            AxisKind::Interval => "Interval",
+        }
+    }
+
+    fn allowed(self, tab: TestTab) -> bool {
+        match tab {
+            // A line cut has no fill interval.
+            TestTab::Cut => self != AxisKind::Interval,
+            TestTab::Engrave => true,
+        }
+    }
+
+    fn title(self, speed: crate::units::Speed) -> String {
+        match self {
+            AxisKind::Speed => format!("{} ({})", speed.label(), speed.unit()),
+            AxisKind::Power => "Power (%)".into(),
+            AxisKind::Passes => "Passes".into(),
+            AxisKind::Interval => "Interval (mm)".into(),
+        }
+    }
+
+    fn defaults(self) -> (f64, f64) {
+        match self {
+            AxisKind::Speed => (100.0, 500.0),
+            AxisKind::Power => (10.0, 100.0),
+            AxisKind::Passes => (1.0, 5.0),
+            AxisKind::Interval => (0.05, 0.25),
+        }
+    }
+}
+
+/// One swept parameter of a test grid.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TestAxis {
+    pub kind: AxisKind,
+    pub from: f64,
+    pub to: f64,
+    pub count: usize,
+}
+
+impl Default for TestAxis {
+    fn default() -> Self {
+        Self::new(AxisKind::Speed)
+    }
+}
+
+impl TestAxis {
+    fn new(kind: AxisKind) -> Self {
+        let (from, to) = kind.defaults();
+        Self { kind, from, to, count: 5 }
+    }
+
+    fn value(&self, i: usize, max_speed: f64) -> f64 {
+        let v = lerp(self.from, self.to, i, self.count.max(1));
+        match self.kind {
+            AxisKind::Speed => v.clamp(0.1, max_speed.max(0.1)),
+            AxisKind::Power => v.clamp(0.0, 100.0),
+            AxisKind::Passes => v.round().clamp(1.0, 100.0),
+            AxisKind::Interval => v.clamp(0.01, 2.0),
+        }
+    }
+}
+
+fn format_axis_value(kind: AxisKind, v: f64, speed: crate::units::Speed) -> String {
+    match kind {
+        AxisKind::Speed => speed.number(v),
+        AxisKind::Power => format!("{v:.0}%"),
+        AxisKind::Passes => format!("{}", v.round().max(1.0) as u32),
+        AxisKind::Interval => {
+            let s = format!("{v:.3}");
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+    }
+}
+
+/// What an Engrave Test cell burns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum EngraveMode {
+    /// Fill (scan line) recipe: parallel scan lines.
+    #[default]
+    ScanLine,
+    /// Fill (contour) recipe: rings following the outline inward.
+    Contour,
+    /// Image recipe: a raster test picture clipped to the shape.
+    Image,
+}
+
+impl EngraveMode {
+    pub const ALL: [EngraveMode; 3] = [EngraveMode::ScanLine, EngraveMode::Contour, EngraveMode::Image];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EngraveMode::ScanLine => "Fill (scan line)",
+            EngraveMode::Contour => "Fill (contour)",
+            EngraveMode::Image => "Image",
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            EngraveMode::ScanLine => "Fills each shape with parallel lines, like the Fill (scan line) recipe.",
+            EngraveMode::Contour => "Fills each shape with inward contour rings, like the Fill (contour) recipe.",
+            EngraveMode::Image => "Engraves a raster test picture clipped to each shape, like the Image recipe.",
+        }
+    }
+}
+
+/// What happens around an Engrave Test shape after it is filled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum OutlineMode {
+    #[default]
+    None,
+    /// A light outline on the text & marks layer (same intensity and speed as the labels).
+    Mark,
+    /// A through-cut outline on its own layer, with its own settings.
+    Cut,
+}
+
+impl OutlineMode {
+    pub const ALL: [OutlineMode; 3] = [OutlineMode::None, OutlineMode::Mark, OutlineMode::Cut];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OutlineMode::None => "None",
+            OutlineMode::Mark => "Mark",
+            OutlineMode::Cut => "Cut out",
+        }
+    }
+}
+
+/// A saved Cut Test configuration, edited in the Cut Test tab of the Material Test window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CutTestSettings {
+    pub axes: [TestAxis; 2],
+    pub outline: OutlineMode,
+    pub outline_power: f64,
+    pub outline_speed: f64,
+    pub outline_passes: u32,
+    pub shape: TestShape,
+    pub cell: f64,
+    pub gap: f64,
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub labels: bool,
+    pub mark_power: f64,
+    pub mark_speed: f64,
+    pub heading: bool,
+    pub heading_text: String,
+    pub base_speed: f64,
+    pub base_power: f64,
+    pub base_passes: u32,
+}
+
+impl Default for CutTestSettings {
+    fn default() -> Self {
+        Self {
+            axes: [TestAxis::new(AxisKind::Speed), TestAxis::new(AxisKind::Power)],
+            outline: OutlineMode::None,
+            outline_power: 100.0,
+            outline_speed: 10.0,
+            outline_passes: 1,
+            shape: TestShape::Square,
+            cell: 10.0,
+            gap: 2.0,
+            origin_x: 10.0,
+            origin_y: 10.0,
+            labels: true,
+            mark_power: 15.0,
+            mark_speed: 200.0,
+            heading: true,
+            heading_text: "Material test".into(),
+            base_speed: 200.0,
+            base_power: 50.0,
+            base_passes: 1,
+        }
+    }
+}
+
+/// A saved Engrave Test configuration, edited in the Engrave Test tab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EngraveTestSettings {
+    pub axes: [TestAxis; 2],
+    pub mode: EngraveMode,
+    pub outline: OutlineMode,
+    pub outline_power: f64,
+    pub outline_speed: f64,
+    pub outline_passes: u32,
+    pub shape: TestShape,
+    pub cell: f64,
+    pub gap: f64,
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub labels: bool,
+    pub mark_power: f64,
+    pub mark_speed: f64,
+    pub heading: bool,
+    pub heading_text: String,
+    pub base_speed: f64,
+    pub base_power: f64,
+    pub base_passes: u32,
+    pub base_interval: f64,
+}
+
+impl Default for EngraveTestSettings {
+    fn default() -> Self {
+        Self {
+            axes: [TestAxis::new(AxisKind::Speed), TestAxis::new(AxisKind::Power)],
+            mode: EngraveMode::ScanLine,
+            outline: OutlineMode::None,
+            outline_power: 100.0,
+            outline_speed: 10.0,
+            outline_passes: 1,
+            shape: TestShape::Square,
+            cell: 10.0,
+            gap: 2.0,
+            origin_x: 10.0,
+            origin_y: 10.0,
+            labels: true,
+            mark_power: 15.0,
+            mark_speed: 200.0,
+            heading: true,
+            heading_text: "Material test".into(),
+            base_speed: 200.0,
+            base_power: 50.0,
+            base_passes: 1,
+            base_interval: 0.1,
+        }
+    }
+}
+
+/// A named saved test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TestPreset<T> {
+    pub name: String,
+    pub settings: T,
+}
+
+/// Saved Cut Tests and Engrave Tests, kept separately. The first entry in each list is the
+/// built-in Default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MaterialTestLibrary {
+    pub cut: Vec<TestPreset<CutTestSettings>>,
+    pub engrave: Vec<TestPreset<EngraveTestSettings>>,
+    pub cut_selected: usize,
+    pub engrave_selected: usize,
+    pub tab: TestTab,
+}
+
+impl Default for MaterialTestLibrary {
+    fn default() -> Self {
+        Self {
+            cut: vec![TestPreset { name: "Default".into(), settings: CutTestSettings::default() }],
+            engrave: vec![TestPreset { name: "Default".into(), settings: EngraveTestSettings::default() }],
+            cut_selected: 0,
+            engrave_selected: 0,
+            tab: TestTab::Cut,
+        }
+    }
+}
+
+fn normalize_test_presets<T>(presets: &mut Vec<TestPreset<T>>, default: T, selected: &mut usize) {
+    if let Some(i) = presets.iter().position(|p| p.name.eq_ignore_ascii_case("Default")) {
+        if i != 0 {
+            let preset = presets.remove(i);
+            presets.insert(0, preset);
+        }
+    } else {
+        presets.insert(0, TestPreset { name: "Default".into(), settings: default });
+    }
+    presets[0].name = "Default".into();
+    if *selected >= presets.len() {
+        *selected = 0;
+    }
+}
+
+fn unique_test_name(existing: &[String], name: &str) -> String {
+    let name = name.trim();
+    let taken = |candidate: &str| existing.iter().any(|n| n.eq_ignore_ascii_case(candidate));
+    if !taken(name) {
+        return name.to_string();
+    }
+    for n in 2.. {
+        let candidate = format!("{name} ({n})");
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
+fn safe_test_file_name(name: &str, tab: TestTab) -> String {
+    let mut safe = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            safe.push(c.to_ascii_lowercase());
+        } else if !safe.ends_with('_') {
+            safe.push('_');
+        }
+    }
+    let safe = safe.trim_matches('_');
+    let kind = if tab == TestTab::Cut { "cut" } else { "engrave" };
+    if safe.is_empty() { format!("etchray-{kind}-test.json") } else { format!("etchray-{kind}-{safe}.json") }
+}
+
+impl MaterialTestLibrary {
+    pub fn normalize(&mut self) {
+        normalize_test_presets(&mut self.cut, CutTestSettings::default(), &mut self.cut_selected);
+        normalize_test_presets(&mut self.engrave, EngraveTestSettings::default(), &mut self.engrave_selected);
+    }
+
+    fn names(&self, tab: TestTab) -> Vec<String> {
+        match tab {
+            TestTab::Cut => self.cut.iter().map(|p| p.name.clone()).collect(),
+            TestTab::Engrave => self.engrave.iter().map(|p| p.name.clone()).collect(),
+        }
+    }
+
+    fn selected(&self, tab: TestTab) -> usize {
+        match tab {
+            TestTab::Cut => self.cut_selected.min(self.cut.len().saturating_sub(1)),
+            TestTab::Engrave => self.engrave_selected.min(self.engrave.len().saturating_sub(1)),
+        }
+    }
+
+    fn set_selected(&mut self, tab: TestTab, index: usize) {
+        match tab {
+            TestTab::Cut => self.cut_selected = index.min(self.cut.len().saturating_sub(1)),
+            TestTab::Engrave => self.engrave_selected = index.min(self.engrave.len().saturating_sub(1)),
+        }
+    }
+
+    fn selected_name(&self, tab: TestTab) -> String {
+        let i = self.selected(tab);
+        match tab {
+            TestTab::Cut => self.cut.get(i).map(|p| p.name.clone()).unwrap_or_default(),
+            TestTab::Engrave => self.engrave.get(i).map(|p| p.name.clone()).unwrap_or_default(),
+        }
+    }
+}
+
+/// The JSON file written by Export one, Export all and read by Import.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MaterialTestFile {
+    #[serde(default = "material_test_file_version")]
+    version: u32,
+    #[serde(default)]
+    cut: Vec<TestPreset<CutTestSettings>>,
+    #[serde(default)]
+    engrave: Vec<TestPreset<EngraveTestSettings>>,
+}
+
+fn material_test_file_version() -> u32 {
+    1
+}
+
+/// Merges Cut and Engrave tests from a file into `library`, returning (tests added, whether a
+/// Default test was merged). Tests with names already in the library get a number.
+fn merge_tests(library: &mut MaterialTestLibrary, file: MaterialTestFile) -> (usize, bool) {
+    library.normalize();
+    let mut added = 0usize;
+    let mut merged_default = false;
+    for mut preset in file.cut {
+        let name = preset.name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        if name.eq_ignore_ascii_case("Default") {
+            library.cut[0].settings = preset.settings;
+            merged_default = true;
+            continue;
+        }
+        let existing: Vec<String> = library.cut.iter().map(|p| p.name.clone()).collect();
+        preset.name = unique_test_name(&existing, &name);
+        library.cut.push(preset);
+        added += 1;
+    }
+    for mut preset in file.engrave {
+        let name = preset.name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        if name.eq_ignore_ascii_case("Default") {
+            library.engrave[0].settings = preset.settings;
+            merged_default = true;
+            continue;
+        }
+        let existing: Vec<String> = library.engrave.iter().map(|p| p.name.clone()).collect();
+        preset.name = unique_test_name(&existing, &name);
+        library.engrave.push(preset);
+        added += 1;
+    }
+    library.normalize();
+    (added, merged_default)
+}
+
+enum TestNamePrompt {
+    SaveAs { tab: TestTab, text: String, error: Option<String> },
+    Rename { tab: TestTab, index: usize, text: String, error: Option<String> },
+}
+
+struct MaterialTestPreview {
+    sig: u64,
+    rapid_speed: f64,
+    job: Job,
+    stats: er_job::JobStats,
+    texture: Option<(er_geom::Rect, egui::TextureHandle)>,
+}
+
+/// The LightBurn-style material test: a cut or engrave grid swept over speed, power, passes and
+/// interval, with a live preview that follows every change.
+pub struct MaterialTest {
+    pub tab: TestTab,
+    /// Horizontal and vertical sweeps, one pair per tab.
+    cut_axes: [TestAxis; 2],
+    engrave_axes: [TestAxis; 2],
+    engrave_mode: EngraveMode,
+    outline: OutlineMode,
+    outline_power: f64,
+    outline_speed: f64,
+    outline_passes: u32,
+    shape: TestShape,
+    cell: f64,
+    gap: f64,
+    origin_x: f64,
+    origin_y: f64,
+    labels: bool,
+    mark_power: f64,
+    mark_speed: f64,
+    heading: bool,
+    heading_text: String,
+    /// Values of the parameters that are not on either axis.
+    base_speed: f64,
+    base_power: f64,
+    base_passes: u32,
+    base_interval: f64,
+    /// How speeds are shown (the selected machine's units); set by the app each frame.
+    pub speed: crate::units::Speed,
+    /// The machine's fastest speed (mm/s) when it reports one; speeds stop there.
+    pub max_speed: Option<f64>,
+    preview: Option<MaterialTestPreview>,
+    prompt: Option<TestNamePrompt>,
+    note: Option<String>,
+}
+
+impl Default for MaterialTest {
+    fn default() -> Self {
+        Self {
+            tab: TestTab::Cut,
+            cut_axes: [TestAxis::new(AxisKind::Speed), TestAxis::new(AxisKind::Power)],
+            engrave_axes: [TestAxis::new(AxisKind::Speed), TestAxis::new(AxisKind::Power)],
+            engrave_mode: EngraveMode::ScanLine,
+            outline: OutlineMode::None,
+            outline_power: 100.0,
+            outline_speed: 10.0,
+            outline_passes: 1,
+            shape: TestShape::Square,
+            cell: 10.0,
+            gap: 2.0,
+            origin_x: 10.0,
+            origin_y: 10.0,
+            labels: true,
+            mark_power: 15.0,
+            mark_speed: 200.0,
+            heading: true,
+            heading_text: "Material test".into(),
+            base_speed: 200.0,
+            base_power: 50.0,
+            base_passes: 1,
+            base_interval: 0.1,
+            speed: Default::default(),
+            max_speed: None,
+            preview: None,
+            prompt: None,
+            note: None,
+        }
+    }
+}
+
+fn rotated_label_paths(fonts: &FontLibrary, text: &str, centre: Point, size: f64, angle: f64) -> Vec<JobPath> {
+    let family = fonts.default_family();
+    let Some(outline) = fonts.outline(text, &family, size, false, false, &er_doc::TextStyle::default()) else { return Vec::new() };
+    let placed = er_geom::Affine::translate(centre.to_vec2()) * er_geom::Affine::rotate(angle) * outline;
+    er_geom::flatten(&placed, 0.02)
+        .into_iter()
+        .map(|mut line| {
+            if line.closed {
+                line.points.push(line.points[0]);
+            }
+            JobPath::burn(line.points)
+        })
+        .collect()
+}
+
+/// A deterministic grayscale test picture for the Image mode: a diagonal tone ramp over soft
+/// rings, so dithering, contrast and line interval all show up in the cells.
+fn test_image_data() -> std::sync::Arc<str> {
+    static DATA: std::sync::OnceLock<std::sync::Arc<str>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        use base64::Engine as _;
+        const N: u32 = 96;
+        let img = image::GrayImage::from_fn(N, N, |x, y| {
+            let fx = x as f32 / (N - 1) as f32;
+            let fy = y as f32 / (N - 1) as f32;
+            let ramp = 0.15 + 0.75 * (0.65 * fx + 0.35 * fy);
+            let rings = 0.5 + 0.5 * (((fx - 0.5).powi(2) + (fy - 0.5).powi(2)).sqrt() * 38.0).sin();
+            let v = (ramp * (0.72 + 0.28 * rings)).clamp(0.0, 1.0);
+            image::Luma([(v * 255.0).round() as u8])
+        });
+        let mut png = Vec::new();
+        let mut out = std::io::Cursor::new(&mut png);
+        img.write_to(&mut out, image::ImageFormat::Png).expect("in-memory PNG encode");
+        std::sync::Arc::from(base64::engine::general_purpose::STANDARD.encode(&png))
+    })
+    .clone()
+}
+
+fn font_signature(fonts: &FontLibrary) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    fonts.default_family().hash(&mut h);
+    h.finish()
+}
+
+fn axis_value_editor(ui: &mut egui::Ui, kind: AxisKind, value: &mut f64, max_speed: f64, speed: crate::units::Speed) -> egui::Response {
+    match kind {
+        AxisKind::Speed => ui.add(speed.edit(value, 0.1..=max_speed.max(0.1))),
+        AxisKind::Power => ui.add(egui::DragValue::new(value).range(0.0..=100.0).speed(0.5).suffix(" %")),
+        AxisKind::Passes => {
+            if (*value - value.round()).abs() > 1e-9 {
+                *value = value.round();
+            }
+            ui.add(egui::DragValue::new(value).range(1.0..=100.0).speed(1.0).fixed_decimals(0))
+        }
+        AxisKind::Interval => ui.add(egui::DragValue::new(value).range(0.01..=2.0).speed(0.005).suffix(" mm")),
+    }
+}
+
+impl MaterialTest {
+    /// Opens the window on the last used tab and the last selected Cut Test and Engrave Test.
+    pub fn open(library: &MaterialTestLibrary) -> Self {
+        let mut test = Self::default();
+        test.tab = library.tab;
+        test.apply_selected(library);
+        test
+    }
+
+    fn max_speed(&self) -> f64 {
+        self.max_speed.unwrap_or(2000.0).max(0.1)
+    }
+
+    fn cut_settings(&self) -> CutTestSettings {
+        CutTestSettings {
+            axes: self.cut_axes,
+            outline: self.outline,
+            outline_power: self.outline_power,
+            outline_speed: self.outline_speed,
+            outline_passes: self.outline_passes,
+            shape: self.shape,
+            cell: self.cell,
+            gap: self.gap,
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            labels: self.labels,
+            mark_power: self.mark_power,
+            mark_speed: self.mark_speed,
+            heading: self.heading,
+            heading_text: self.heading_text.clone(),
+            base_speed: self.base_speed,
+            base_power: self.base_power,
+            base_passes: self.base_passes,
+        }
+    }
+
+    fn engrave_settings(&self) -> EngraveTestSettings {
+        EngraveTestSettings {
+            axes: self.engrave_axes,
+            mode: self.engrave_mode,
+            outline: self.outline,
+            outline_power: self.outline_power,
+            outline_speed: self.outline_speed,
+            outline_passes: self.outline_passes,
+            shape: self.shape,
+            cell: self.cell,
+            gap: self.gap,
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            labels: self.labels,
+            mark_power: self.mark_power,
+            mark_speed: self.mark_speed,
+            heading: self.heading,
+            heading_text: self.heading_text.clone(),
+            base_speed: self.base_speed,
+            base_power: self.base_power,
+            base_passes: self.base_passes,
+            base_interval: self.base_interval,
+        }
+    }
+
+    fn apply_cut(&mut self, s: &CutTestSettings) {
+        self.cut_axes = s.axes;
+        self.outline = s.outline;
+        self.outline_power = s.outline_power;
+        self.outline_speed = s.outline_speed;
+        self.outline_passes = s.outline_passes;
+        self.shape = s.shape;
+        self.cell = s.cell;
+        self.gap = s.gap;
+        self.origin_x = s.origin_x;
+        self.origin_y = s.origin_y;
+        self.labels = s.labels;
+        self.mark_power = s.mark_power;
+        self.mark_speed = s.mark_speed;
+        self.heading = s.heading;
+        self.heading_text = s.heading_text.clone();
+        self.base_speed = s.base_speed;
+        self.base_power = s.base_power;
+        self.base_passes = s.base_passes;
+    }
+
+    fn apply_engrave(&mut self, s: &EngraveTestSettings) {
+        self.engrave_axes = s.axes;
+        self.engrave_mode = s.mode;
+        self.outline = s.outline;
+        self.outline_power = s.outline_power;
+        self.outline_speed = s.outline_speed;
+        self.outline_passes = s.outline_passes;
+        self.shape = s.shape;
+        self.cell = s.cell;
+        self.gap = s.gap;
+        self.origin_x = s.origin_x;
+        self.origin_y = s.origin_y;
+        self.labels = s.labels;
+        self.mark_power = s.mark_power;
+        self.mark_speed = s.mark_speed;
+        self.heading = s.heading;
+        self.heading_text = s.heading_text.clone();
+        self.base_speed = s.base_speed;
+        self.base_power = s.base_power;
+        self.base_passes = s.base_passes;
+        self.base_interval = s.base_interval;
+    }
+
+    fn apply_selected(&mut self, library: &MaterialTestLibrary) {
+        match self.tab {
+            TestTab::Cut => {
+                if let Some(preset) = library.cut.get(library.selected(TestTab::Cut)) {
+                    let settings = preset.settings.clone();
+                    self.apply_cut(&settings);
+                }
+            }
+            TestTab::Engrave => {
+                if let Some(preset) = library.engrave.get(library.selected(TestTab::Engrave)) {
+                    let settings = preset.settings.clone();
+                    self.apply_engrave(&settings);
+                }
+            }
+        }
+        self.preview = None;
+    }
+
+    /// Copies the current tab's edits into the selected saved test.
+    fn sync_active(&mut self, library: &mut MaterialTestLibrary) {
+        library.tab = self.tab;
+        match self.tab {
+            TestTab::Cut => {
+                let i = library.selected(TestTab::Cut);
+                if let Some(preset) = library.cut.get_mut(i) {
+                    preset.settings = self.cut_settings();
+                }
+            }
+            TestTab::Engrave => {
+                let i = library.selected(TestTab::Engrave);
+                if let Some(preset) = library.engrave.get_mut(i) {
+                    preset.settings = self.engrave_settings();
+                }
+            }
+        }
+    }
+
+    fn axes(&self) -> (&TestAxis, &TestAxis) {
+        match self.tab {
+            TestTab::Cut => (&self.cut_axes[0], &self.cut_axes[1]),
+            TestTab::Engrave => (&self.engrave_axes[0], &self.engrave_axes[1]),
+        }
+    }
+
+    fn signature(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.tab as u8).hash(&mut h);
+        for axis in self.cut_axes.iter().chain(self.engrave_axes.iter()) {
+            (axis.kind as u8).hash(&mut h);
+            axis.from.to_bits().hash(&mut h);
+            axis.to.to_bits().hash(&mut h);
+            axis.count.hash(&mut h);
+        }
+        (self.engrave_mode as u8).hash(&mut h);
+        (self.outline as u8).hash(&mut h);
+        self.outline_power.to_bits().hash(&mut h);
+        self.outline_speed.to_bits().hash(&mut h);
+        self.outline_passes.hash(&mut h);
+        (self.shape as u8).hash(&mut h);
+        self.cell.to_bits().hash(&mut h);
+        self.gap.to_bits().hash(&mut h);
+        self.origin_x.to_bits().hash(&mut h);
+        self.origin_y.to_bits().hash(&mut h);
+        self.labels.hash(&mut h);
+        self.mark_power.to_bits().hash(&mut h);
+        self.mark_speed.to_bits().hash(&mut h);
+        self.heading.hash(&mut h);
+        self.heading_text.hash(&mut h);
+        self.base_speed.to_bits().hash(&mut h);
+        self.base_power.to_bits().hash(&mut h);
+        self.base_passes.hash(&mut h);
+        self.base_interval.to_bits().hash(&mut h);
+        (self.speed.units as u8).hash(&mut h);
+        (self.speed.per as u8).hash(&mut h);
+        self.speed.depth.hash(&mut h);
+        self.max_speed.map(f64::to_bits).hash(&mut h);
+        h.finish()
+    }
+
+    pub fn job(&self, fonts: &FontLibrary) -> Job {
+        let max = self.max_speed();
+        let (h_axis, v_axis) = self.axes();
+        let cols = h_axis.count.clamp(1, 20);
+        let rows = v_axis.count.clamp(1, 20);
+        let cell = self.cell.clamp(2.0, 100.0);
+        let gap = self.gap.clamp(0.0, 50.0);
+        let heading_text = self.heading_text.trim();
+        let heading_space = if self.heading && !heading_text.is_empty() { 9.0 } else { 0.0 };
+        let col_labels: Vec<String> = (0..cols).map(|c| format_axis_value(h_axis.kind, h_axis.value(c, max), self.speed)).collect();
+        let row_labels: Vec<String> = (0..rows).map(|r| format_axis_value(v_axis.kind, v_axis.value(r, max), self.speed)).collect();
+        let max_chars = row_labels.iter().map(|s| s.chars().count()).max().unwrap_or(0).max(3);
+        let value_margin = if self.labels { (max_chars as f64 * 1.45 + 3.0).max(10.0) } else { 0.0 };
+        let axis_margin = if self.labels { 5.0 } else { 0.0 };
+        let top_labels = if self.labels { 9.5 } else { 0.0 };
+        let x0 = self.origin_x + axis_margin + value_margin;
+        let y0 = self.origin_y + heading_space + top_labels;
+        let grid_w = cols as f64 * cell + cols.saturating_sub(1) as f64 * gap;
+        let grid_h = rows as f64 * cell + rows.saturating_sub(1) as f64 * gap;
+
+        let mut job = Job::default();
+        let mut marks: Vec<JobPath> = Vec::new();
+        let mut cut_outline_paths: Vec<JobPath> = Vec::new();
+        let test_image = if self.tab == TestTab::Engrave && self.engrave_mode == EngraveMode::Image { Some(test_image_data()) } else { None };
+        let mut cell_index = 0usize;
+        for r in 0..rows {
+            for c in 0..cols {
+                let hv = h_axis.value(c, max);
+                let vv = v_axis.value(r, max);
+                let mut speed = self.base_speed.clamp(0.1, max);
+                let mut power = self.base_power.clamp(0.0, 100.0);
+                let mut passes = self.base_passes.clamp(1, 100);
+                let mut interval = self.base_interval.clamp(0.01, 2.0);
+                for (kind, value) in [(h_axis.kind, hv), (v_axis.kind, vv)] {
+                    match kind {
+                        AxisKind::Speed => speed = value.clamp(0.1, max),
+                        AxisKind::Power => power = value.clamp(0.0, 100.0),
+                        AxisKind::Passes => passes = value.round().clamp(1.0, 100.0) as u32,
+                        AxisKind::Interval => interval = value.clamp(0.01, 2.0),
+                    }
+                }
+                let cx = x0 + c as f64 * (cell + gap) + cell / 2.0;
+                let cy = y0 + r as f64 * (cell + gap) + cell / 2.0;
+                let local = self.shape.path(cell);
+                let shape = er_doc::Shape {
+                    id: 0,
+                    kind: er_doc::ShapeKind::Path(local.clone()),
+                    transform: er_geom::Affine::translate((cx, cy)),
+                    layer: 0,
+                    locked: false,
+                    group: None,
+                    group_history: Vec::new(),
+                    effects: Vec::new(),
+                    cut: None,
+                };
+                let index = cell_index % er_doc::CUT_LAYER_COUNT;
+                let name = format!(
+                    "{} {} / {} {}",
+                    h_axis.kind.label(),
+                    format_axis_value(h_axis.kind, hv, self.speed),
+                    v_axis.kind.label(),
+                    format_axis_value(v_axis.kind, vv, self.speed)
+                );
+                let mut settings = Layer::new(index);
+                settings.name = name;
+                settings.speed = speed;
+                settings.min_power = power;
+                settings.max_power = power;
+                settings.passes = passes;
+                settings.interval = interval;
+                let paths = if self.tab == TestTab::Cut {
+                    settings.mode = LayerMode::Line;
+                    let mut outline = Vec::new();
+                    for line in er_geom::flatten(&shape.world_path(), 0.02) {
+                        if line.points.len() < 2 {
+                            continue;
+                        }
+                        let mut pts = line.points;
+                        if line.closed && pts.first() != pts.last() {
+                            pts.push(pts[0]);
+                        }
+                        outline.push(JobPath::burn(pts));
+                    }
+                    outline
+                } else {
+                    let burned = match self.engrave_mode {
+                        EngraveMode::ScanLine => {
+                            settings.mode = LayerMode::Fill;
+                            settings.offset_fill = false;
+                            er_job::fill_paths(&[&shape], &settings)
+                        }
+                        EngraveMode::Contour => {
+                            settings.mode = LayerMode::Fill;
+                            settings.offset_fill = true;
+                            er_job::fill_paths(&[&shape], &settings)
+                        }
+                        EngraveMode::Image => {
+                            settings.mode = LayerMode::Image;
+                            let image_shape = er_doc::Shape {
+                                id: 0,
+                                kind: er_doc::ShapeKind::Image {
+                                    data: test_image.clone().unwrap_or_default(),
+                                    width: cell,
+                                    height: cell,
+                                    adjust: er_doc::ImageAdjust::default(),
+                                    clip: Some(local),
+                                },
+                                transform: shape.transform,
+                                layer: 0,
+                                locked: false,
+                                group: None,
+                                group_history: Vec::new(),
+                                effects: Vec::new(),
+                                cut: None,
+                            };
+                            er_job::image_paths(&image_shape, &settings).unwrap_or_default()
+                        }
+                    };
+                    burned
+                };
+                let passes = passes.max(1) as usize;
+                let paths: Vec<JobPath> = (0..passes).flat_map(|_| paths.iter().cloned()).collect();
+                if !paths.is_empty() {
+                    job.layers.push(JobLayer { index, settings, paths });
+                }
+                cell_index += 1;
+            }
+        }
+
+        if self.labels {
+            let h_title = format!("{} →", h_axis.kind.title(self.speed));
+            marks.extend(label_paths(fonts, &h_title, Point::new(x0 + grid_w / 2.0, self.origin_y + heading_space + 2.0), 2.5));
+            for (c, text) in col_labels.iter().enumerate() {
+                let cx = x0 + c as f64 * (cell + gap) + cell / 2.0;
+                marks.extend(label_paths(fonts, text, Point::new(cx, self.origin_y + heading_space + 6.7), 2.5));
+            }
+            for (r, text) in row_labels.iter().enumerate() {
+                let cy = y0 + r as f64 * (cell + gap) + cell / 2.0;
+                marks.extend(label_paths(fonts, text, Point::new(self.origin_x + axis_margin + value_margin / 2.0, cy), 2.5));
+            }
+            marks.extend(rotated_label_paths(fonts, &v_axis.kind.title(self.speed), Point::new(self.origin_x + 2.0, y0 + grid_h / 2.0), 2.5, -std::f64::consts::FRAC_PI_2));
+        }
+        if self.heading && !heading_text.is_empty() {
+            marks.extend(label_paths(fonts, heading_text, Point::new(x0 + grid_w / 2.0, self.origin_y + heading_space / 2.0), 5.0));
+        }
+        if self.outline != OutlineMode::None {
+            // One border around the whole test: cells, heading, labels and axes.
+            let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+            let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for p in job.layers.iter().flat_map(|l| l.paths.iter()).flat_map(|p| p.points.iter()).chain(marks.iter().flat_map(|p| p.points.iter())) {
+                min.x = min.x.min(p.x);
+                min.y = min.y.min(p.y);
+                max.x = max.x.max(p.x);
+                max.y = max.y.max(p.y);
+            }
+            if min.x.is_finite() {
+                let m = 3.0;
+                let (a, b) = (Point::new(min.x - m, min.y - m), Point::new(max.x + m, max.y + m));
+                let border = vec![JobPath::burn(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y), a])];
+                match self.outline {
+                    OutlineMode::None => {}
+                    OutlineMode::Mark => marks.extend(border),
+                    OutlineMode::Cut => cut_outline_paths.extend(border),
+                }
+            }
+        }
+        if !marks.is_empty() {
+            let mut settings = Layer::new(0);
+            settings.name = "Text & marks".into();
+            settings.mode = LayerMode::Line;
+            settings.speed = self.mark_speed.clamp(0.1, max);
+            settings.min_power = self.mark_power.clamp(0.0, 100.0);
+            settings.max_power = settings.min_power;
+            job.layers.push(JobLayer { index: 0, settings, paths: marks });
+        }
+        if !cut_outline_paths.is_empty() {
+            let passes = self.outline_passes.clamp(1, 100);
+            let mut settings = Layer::new(0);
+            settings.name = "Border cut".into();
+            settings.mode = LayerMode::Line;
+            settings.speed = self.outline_speed.clamp(0.1, max);
+            settings.min_power = self.outline_power.clamp(0.0, 100.0);
+            settings.max_power = settings.min_power;
+            settings.passes = passes;
+            let paths: Vec<JobPath> = (0..passes as usize).flat_map(|_| cut_outline_paths.iter().cloned()).collect();
+            job.layers.push(JobLayer { index: 0, settings, paths });
+        }
+        job
+    }
+
+    fn axis_ui(&mut self, ui: &mut egui::Ui, pos: usize, horizontal: bool, allowed: &[AxisKind], max: f64) {
+        let tab = self.tab;
+        let speed = self.speed;
+        let axes = match tab {
+            TestTab::Cut => &mut self.cut_axes,
+            TestTab::Engrave => &mut self.engrave_axes,
+        };
+        let axis = &mut axes[pos];
+        if axis.kind == AxisKind::Speed {
+            axis.from = axis.from.clamp(0.1, max);
+            axis.to = axis.to.clamp(0.1, max);
+        }
+        ui.horizontal(|ui| {
+            ui.strong(if horizontal { "Horizontal (columns)" } else { "Vertical (rows)" });
+            ui.label("Parameter");
+            let old_kind = axis.kind;
+            egui::ComboBox::from_id_salt(("mt-axis-kind", tab as u8, pos)).selected_text(old_kind.label()).width(90.0).show_ui(ui, |ui| {
+                for &kind in allowed {
+                    ui.selectable_value(&mut axis.kind, kind, kind.label());
+                }
+            });
+            let new_kind = axis.kind;
+            if new_kind != old_kind {
+                let count = axis.count;
+                let mut next = TestAxis::new(new_kind);
+                next.count = count;
+                *axis = next;
+            }
+            ui.label("Count");
+            ui.add(egui::DragValue::new(&mut axis.count).range(1..=12).suffix(if horizontal { " columns" } else { " rows" }));
+        });
+        ui.horizontal(|ui| {
+            ui.label("from");
+            axis_value_editor(ui, axis.kind, &mut axis.from, max, speed);
+            ui.label("to");
+            axis_value_editor(ui, axis.kind, &mut axis.to, max, speed);
+            ui.weak(format!(
+                "→ {}",
+                format_axis_value(axis.kind, axis.value(axis.count.saturating_sub(1), max), speed)
+            ));
+        });
+    }
+
+    fn preset_bar_ui(&mut self, ui: &mut egui::Ui, library: &mut MaterialTestLibrary) {
+        library.normalize();
+        let tab = self.tab;
+        let names = library.names(tab);
+        let current = library.selected(tab);
+        let mut chosen = current;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Test");
+            egui::ComboBox::from_id_salt(("mt-preset", tab as u8))
+                .selected_text(names.get(current).cloned().unwrap_or_else(|| "Default".into()))
+                .width(180.0)
+                .show_ui(ui, |ui| {
+                    for (i, name) in names.iter().enumerate() {
+                        ui.selectable_value(&mut chosen, i, name);
+                    }
+                });
+            if chosen != current {
+                self.sync_active(library);
+                library.set_selected(tab, chosen);
+                self.apply_selected(library);
+                self.note = None;
+            }
+            if ui.button("Save as…").tip("Save the current settings as a new test").clicked() {
+                let current_name = library.selected_name(tab);
+                let suggested = if current_name.eq_ignore_ascii_case("Default") { String::new() } else { format!("{current_name} copy") };
+                self.prompt = Some(TestNamePrompt::SaveAs { tab, text: suggested, error: None });
+            }
+            let is_default = library.selected(tab) == 0;
+            if ui.add_enabled(!is_default, egui::Button::new("Rename…")).tip("Rename the selected test").clicked() {
+                let name = library.selected_name(tab);
+                self.prompt = Some(TestNamePrompt::Rename { tab, index: library.selected(tab), text: name, error: None });
+            }
+            if ui.add_enabled(!is_default, egui::Button::new("Delete")).tip("Delete the selected test").clicked() {
+                let name = library.selected_name(tab);
+                let kind = if tab == TestTab::Cut { "Cut" } else { "Engrave" };
+                let confirm = rfd::MessageDialog::new()
+                    .set_title("Delete material test")
+                    .set_description(format!("Delete the {kind} test \"{name}\"?"))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    == rfd::MessageDialogResult::Yes;
+                if confirm {
+                    self.sync_active(library);
+                    let i = library.selected(tab);
+                    match tab {
+                        TestTab::Cut => {
+                            if i > 0 && i < library.cut.len() {
+                                library.cut.remove(i);
+                            }
+                        }
+                        TestTab::Engrave => {
+                            if i > 0 && i < library.engrave.len() {
+                                library.engrave.remove(i);
+                            }
+                        }
+                    }
+                    library.set_selected(tab, i);
+                    self.apply_selected(library);
+                    self.note = Some(format!("Deleted \"{name}\""));
+                }
+            }
+            if ui.button("Export…").tip("Export the selected test to a JSON file").clicked() {
+                self.export_one(library);
+            }
+            if ui.button("Export all…").tip("Export every Cut and Engrave test to a JSON file").clicked() {
+                self.export_all(library);
+            }
+            if ui.button("Import…").tip("Import one saved test or an exported collection").clicked() {
+                self.import_tests(library);
+            }
+        });
+        if let Some(note) = &self.note {
+            ui.weak(note);
+        }
+    }
+
+    fn write_test_file(&mut self, file: &MaterialTestFile, default_name: &str, what: &str) {
+        let Some(path) = rfd::FileDialog::new().set_file_name(default_name).add_filter("EtchRay material tests", &["json"]).save_file() else {
+            return;
+        };
+        let result = serde_json::to_string_pretty(file)
+            .map_err(|e| e.to_string())
+            .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
+        self.note = Some(match result {
+            Ok(()) => format!("Exported {what} to {}", path.display()),
+            Err(e) => format!("Could not export: {e}"),
+        });
+    }
+
+    fn export_one(&mut self, library: &mut MaterialTestLibrary) {
+        self.sync_active(library);
+        let tab = self.tab;
+        let i = library.selected(tab);
+        let name = library.selected_name(tab);
+        let file = match tab {
+            TestTab::Cut => MaterialTestFile {
+                version: material_test_file_version(),
+                cut: library.cut.get(i).cloned().into_iter().collect(),
+                engrave: Vec::new(),
+            },
+            TestTab::Engrave => MaterialTestFile {
+                version: material_test_file_version(),
+                cut: Vec::new(),
+                engrave: library.engrave.get(i).cloned().into_iter().collect(),
+            },
+        };
+        let file_name = safe_test_file_name(&name, tab);
+        self.write_test_file(&file, &file_name, &format!("{} test \"{}\"", if tab == TestTab::Cut { "Cut" } else { "Engrave" }, name));
+    }
+
+    fn export_all(&mut self, library: &mut MaterialTestLibrary) {
+        self.sync_active(library);
+        let file = MaterialTestFile { version: material_test_file_version(), cut: library.cut.clone(), engrave: library.engrave.clone() };
+        self.write_test_file(&file, "etchray-material-tests.json", "all material tests");
+    }
+
+    fn import_tests(&mut self, library: &mut MaterialTestLibrary) {
+        self.sync_active(library);
+        let Some(path) = rfd::FileDialog::new().add_filter("EtchRay material tests", &["json"]).pick_file() else { return };
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.note = Some(format!("Could not read {}: {e}", path.display()));
+                return;
+            }
+        };
+        let file = match serde_json::from_str::<MaterialTestFile>(&text) {
+            Ok(file) => file,
+            Err(e) => {
+                self.note = Some(format!("Could not import {}: {e}", path.display()));
+                return;
+            }
+        };
+        let (added, merged_default) = merge_tests(library, file);
+        self.apply_selected(library);
+        self.note = Some(if merged_default && added == 0 {
+            format!("Imported Default settings from {}", path.display())
+        } else if merged_default {
+            format!("Imported {added} test(s) and merged Default from {}", path.display())
+        } else {
+            format!("Imported {added} test(s) from {}", path.display())
+        });
+    }
+
+    fn prompt_ui(&mut self, ctx: &egui::Context, library: &mut MaterialTestLibrary) {
+        let Some(mut prompt) = self.prompt.take() else { return };
+        let tab = match &prompt {
+            TestNamePrompt::SaveAs { tab, .. } | TestNamePrompt::Rename { tab, .. } => *tab,
+        };
+        let kind = if tab == TestTab::Cut { "Cut" } else { "Engrave" };
+        let title = match &prompt {
+            TestNamePrompt::SaveAs { .. } => format!("Save {kind} test"),
+            TestNamePrompt::Rename { .. } => format!("Rename {kind} test"),
+        };
+        let ok_label = match &prompt {
+            TestNamePrompt::SaveAs { .. } => "Save",
+            TestNamePrompt::Rename { .. } => "Rename",
+        };
+        let mut open = true;
+        let mut ok = false;
+        let mut cancel = false;
+        centered(ctx, title).id(egui::Id::unique("material-test-name")).open(&mut open).resizable(false).show(ctx, |ui| {
+            let (text, error) = match &mut prompt {
+                TestNamePrompt::SaveAs { text, error, .. } | TestNamePrompt::Rename { text, error, .. } => (text, error),
+            };
+            ui.label("Name");
+            let response = ui.add(egui::TextEdit::singleline(text).desired_width(260.0));
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                ok = true;
+            }
+            if let Some(e) = error.as_ref() {
+                ui.colored_label(Color32::from_rgb(200, 60, 40), e);
+            }
+            ui.horizontal(|ui| {
+                if ui.button(ok_label).clicked() {
+                    ok = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if !open || cancel {
+            return;
+        }
+        if !ok {
+            self.prompt = Some(prompt);
+            return;
+        }
+        let name = match &mut prompt {
+            TestNamePrompt::SaveAs { text, .. } | TestNamePrompt::Rename { text, .. } => text.trim().to_string(),
+        };
+        let rename_index = match &prompt {
+            TestNamePrompt::Rename { index, .. } => Some(*index),
+            TestNamePrompt::SaveAs { .. } => None,
+        };
+        if name.is_empty() {
+            let (TestNamePrompt::SaveAs { error, .. } | TestNamePrompt::Rename { error, .. }) = &mut prompt;
+            *error = Some("Give the test a name.".into());
+            self.prompt = Some(prompt);
+            return;
+        }
+        let names = library.names(tab);
+        if names.iter().enumerate().any(|(i, n)| Some(i) != rename_index && n.eq_ignore_ascii_case(&name)) {
+            let (TestNamePrompt::SaveAs { error, .. } | TestNamePrompt::Rename { error, .. }) = &mut prompt;
+            *error = Some(format!("A test called \"{name}\" already exists."));
+            self.prompt = Some(prompt);
+            return;
+        }
+        match prompt {
+            TestNamePrompt::SaveAs { .. } => {
+                match tab {
+                    TestTab::Cut => {
+                        library.cut.push(TestPreset { name: name.clone(), settings: self.cut_settings() });
+                        library.cut_selected = library.cut.len() - 1;
+                    }
+                    TestTab::Engrave => {
+                        library.engrave.push(TestPreset { name: name.clone(), settings: self.engrave_settings() });
+                        library.engrave_selected = library.engrave.len() - 1;
+                    }
+                }
+                self.note = Some(format!("Saved {kind} test \"{name}\""));
+            }
+            TestNamePrompt::Rename { index, .. } => {
+                match tab {
+                    TestTab::Cut => {
+                        if let Some(preset) = library.cut.get_mut(index) {
+                            preset.name = name.clone();
+                        }
+                    }
+                    TestTab::Engrave => {
+                        if let Some(preset) = library.engrave.get_mut(index) {
+                            preset.name = name.clone();
+                        }
+                    }
+                }
+                self.note = Some(format!("Renamed {kind} test to \"{name}\""));
+            }
+        }
+    }
+
+    fn settings_ui(&mut self, ui: &mut egui::Ui) {
+        let max = self.max_speed();
+        let speed = self.speed;
+        self.base_speed = self.base_speed.clamp(0.1, max);
+        self.mark_speed = self.mark_speed.clamp(0.1, max);
+        self.outline_speed = self.outline_speed.clamp(0.1, max);
+
+        ui.strong("Shape and layout");
+        egui::Grid::new("mt-layout").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
+            ui.label("Shape");
+            egui::ComboBox::from_id_salt("mt-shape").selected_text(self.shape.label()).width(110.0).show_ui(ui, |ui| {
+                for shape in TestShape::ALL {
+                    ui.selectable_value(&mut self.shape, shape, shape.label());
+                }
+            });
+            ui.label("Size");
+            ui.add(egui::DragValue::new(&mut self.cell).range(2.0..=60.0).speed(0.5).suffix(" mm"));
+            ui.end_row();
+            ui.label("Gap");
+            ui.add(egui::DragValue::new(&mut self.gap).range(0.0..=30.0).speed(0.2).suffix(" mm"));
+            ui.label("Position X / Y");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut self.origin_x).speed(0.5).prefix("X ").suffix(" mm"));
+                ui.add(egui::DragValue::new(&mut self.origin_y).speed(0.5).prefix("Y ").suffix(" mm"));
+            });
+            ui.end_row();
+        });
+        if self.tab == TestTab::Engrave {
+            ui.horizontal(|ui| {
+                ui.strong("Engrave");
+                for mode in EngraveMode::ALL {
+                    ui.selectable_value(&mut self.engrave_mode, mode, mode.label());
+                }
+            });
+            ui.weak(self.engrave_mode.hint());
+        } else {
+            ui.weak("Cut Test cuts each shape out using the cell's settings (Line recipe).");
+        }
+
+        ui.separator();
+        ui.strong("Horizontal and vertical sweep");
+        let allowed: Vec<AxisKind> = AxisKind::ALL.into_iter().filter(|k| k.allowed(self.tab)).collect();
+        self.axis_ui(ui, 0, true, &allowed, max);
+        self.axis_ui(ui, 1, false, &allowed, max);
+        let used = [self.axes().0.kind, self.axes().1.kind];
+        let relevant: &[AxisKind] = match self.tab {
+            TestTab::Cut => &[AxisKind::Speed, AxisKind::Power, AxisKind::Passes],
+            TestTab::Engrave => &AxisKind::ALL,
+        };
+        let fixed: Vec<AxisKind> = relevant.iter().copied().filter(|k| !used.contains(k)).collect();
+        if !fixed.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Fixed:");
+                for kind in fixed {
+                    match kind {
+                        AxisKind::Speed => {
+                            ui.label(speed.label());
+                            ui.add(speed.edit(&mut self.base_speed, 0.1..=max));
+                        }
+                        AxisKind::Power => {
+                            ui.label("Power");
+                            ui.add(egui::DragValue::new(&mut self.base_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
+                        }
+                        AxisKind::Passes => {
+                            ui.label("Passes");
+                            ui.add(egui::DragValue::new(&mut self.base_passes).range(1..=100));
+                        }
+                        AxisKind::Interval => {
+                            ui.label("Interval");
+                            ui.add(egui::DragValue::new(&mut self.base_interval).range(0.01..=2.0).speed(0.005).suffix(" mm"));
+                        }
+                    }
+                }
+            });
+        }
+        if self.max_speed.is_some() {
+            ui.weak(format!("Speeds are limited to the machine's max rate ({}).", speed.format(max)));
+        }
+
+        ui.separator();
+        ui.strong("Text & marks");
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.labels, "Labels & axes");
+            ui.checkbox(&mut self.heading, "Heading");
+            if self.heading {
+                ui.add(egui::TextEdit::singleline(&mut self.heading_text).desired_width(170.0).hint_text("Material test"));
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Intensity");
+            ui.add(egui::DragValue::new(&mut self.mark_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
+            ui.label("Speed");
+            ui.add(speed.edit(&mut self.mark_speed, 0.1..=max));
+        });
+        ui.weak("Intensity and speed for the heading, labels, axis names and a marked border.");
+
+        ui.separator();
+        ui.strong("Add border");
+        ui.horizontal(|ui| {
+            for mode in OutlineMode::ALL {
+                ui.selectable_value(&mut self.outline, mode, mode.label());
+            }
+        });
+        match self.outline {
+            OutlineMode::None => {
+                ui.weak("No border around the test.");
+            }
+            OutlineMode::Mark => {
+                ui.weak("Marks a border around the whole test with the text & marks intensity and speed above.");
+            }
+            OutlineMode::Cut => {
+                ui.horizontal(|ui| {
+                    ui.label("Intensity");
+                    ui.add(egui::DragValue::new(&mut self.outline_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
+                    ui.label("Speed");
+                    ui.add(speed.edit(&mut self.outline_speed, 0.1..=max));
+                    ui.label("Passes");
+                    ui.add(egui::DragValue::new(&mut self.outline_passes).range(1..=50));
+                });
+                ui.weak("Cuts a border out around the whole test.");
+            }
+        }
+    }
+
+    fn preview_ui(&mut self, ui: &mut egui::Ui, fonts: &FontLibrary, rapid_speed: f64) {
+        let sig = self.signature() ^ font_signature(fonts);
+        let stale = self
+            .preview
+            .as_ref()
+            .is_none_or(|p| p.sig != sig || (p.rapid_speed - rapid_speed).abs() > 1e-9);
+        if stale {
+            let job = self.job(fonts);
+            let stats = job.stats(Point::ORIGIN, rapid_speed);
+            self.preview = Some(MaterialTestPreview { sig, rapid_speed, job, stats, texture: None });
+        }
+        let Some(preview) = self.preview.as_mut() else { return };
+        ui.strong("Preview");
+        ui.weak(format!(
+            "Burn {:.0} mm · travel {:.0} mm · about {} · {} layer(s)",
+            preview.stats.cut_mm,
+            preview.stats.travel_mm,
+            format_duration(preview.stats.seconds),
+            preview.job.layers.len()
+        ));
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, Color32::from_gray(248));
+        painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(200)), egui::StrokeKind::Inside);
+        let Some((a, b)) = preview.job.bounds() else {
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Nothing to preview", egui::FontId::proportional(14.0), Color32::GRAY);
+            return;
+        };
+        let content = er_geom::Rect::new(a.x - 2.0, a.y - 2.0, b.x + 2.0, b.y + 2.0);
+        if preview.texture.is_none() {
+            let k = (1200.0 / content.width().max(content.height()).max(1e-3)).clamp(0.2, 60.0);
+            let moment = preview.job.moment(Point::ORIGIN, rapid_speed, 1.0);
+            let pic = er_job::render::render_lines(&preview.job, content, k, &moment, false, Point::ORIGIN);
+            let image = egui::ColorImage::from_rgb([pic.width, pic.height], &pic.rgb);
+            let tex = ui.ctx().load_texture("material-test-preview", image, egui::TextureOptions::LINEAR);
+            preview.texture = Some((content, tex));
+        }
+        let Some((area, tex)) = &preview.texture else { return };
+        let avail = rect.shrink(10.0);
+        let scale = (avail.width() / area.width() as f32).min(avail.height() / area.height() as f32).max(0.001);
+        let centre = egui::vec2(((area.x0 + area.x1) / 2.0) as f32, ((area.y0 + area.y1) / 2.0) as f32);
+        let origin = rect.center() - centre * scale;
+        painter.image(
+            tex.id(),
+            screen_rect(*area, origin, scale),
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+
+    pub fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        connected: bool,
+        fonts: &FontLibrary,
+        rapid_speed: f64,
+        library: &mut MaterialTestLibrary,
+    ) -> Option<TestAction> {
+        self.sync_active(library);
+        let mut out = None;
+        let mut open = true;
+        centered(ctx, "Material Test")
+            .id(egui::Id::unique("material-test-new"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([1120.0, 720.0])
+            .show(ctx, |ui| {
+                let old_tab = self.tab;
+                ui.horizontal(|ui| {
+                    for tab in TestTab::ALL {
+                        ui.selectable_value(&mut self.tab, tab, tab.label());
+                    }
+                    ui.separator();
+                    ui.weak(match self.tab {
+                        TestTab::Cut => "Sweeps settings around a shape cut out with the Line recipe.",
+                        TestTab::Engrave => "Sweeps settings around an engraved shape (Fill scan line, Fill contour or Image).",
+                    });
+                });
+                if self.tab != old_tab {
+                    self.apply_selected(library);
+                }
+                ui.separator();
+                self.preset_bar_ui(ui, library);
+                ui.separator();
+                let body_h = (ctx.content_rect().height() - 235.0).clamp(300.0, 620.0);
+                let settings_w = 460.0_f32.min((ui.available_width() * 0.48).max(360.0));
+                let row_w = ui.available_width();
+                ui.allocate_ui_with_layout(egui::vec2(row_w, body_h), egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                    ui.allocate_ui_with_layout(egui::vec2(settings_w, body_h), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_max_height(body_h);
+                        egui::ScrollArea::vertical()
+                            .id_salt("mt-settings")
+                            .max_height(body_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_width(settings_w - 16.0);
+                                self.settings_ui(ui);
+                            });
+                    });
+                    ui.separator();
+                    let preview_w = ui.available_width().max(260.0);
+                    ui.allocate_ui_with_layout(egui::vec2(preview_w, body_h), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        self.preview_ui(ui, fonts, rapid_speed);
+                    });
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(connected, egui::Button::new("Frame")).tip("Trace the test pattern with the laser off").clicked() {
+                        out = Some(TestAction::Frame);
+                    }
+                    if ui.add_enabled(connected, egui::Button::new("Start")).tip("Burn the test pattern").clicked() {
+                        out = Some(TestAction::Start);
+                    }
+                    if !connected {
+                        ui.weak("Connect to the laser to frame or start.");
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Close").clicked() {
+                            out = Some(TestAction::Close);
+                        }
+                    });
+                });
+            });
+        if open {
+            self.prompt_ui(ctx, library);
+        } else {
+            self.prompt = None;
+            out = Some(TestAction::Close);
+        }
+        self.sync_active(library);
+        out
+    }
+}
+
+#[cfg(test)]
+mod material_test_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn fonts() -> FontLibrary {
+        FontLibrary::empty()
+    }
+
+    fn quiet(tab: TestTab) -> MaterialTest {
+        let mut t = MaterialTest::default();
+        t.tab = tab;
+        t.labels = false;
+        t.heading = false;
+        t
+    }
+
+    #[test]
+    fn cut_test_sweeps_both_axes_and_keeps_labels() {
+        let mut t = MaterialTest::default();
+        t.heading = false;
+        t.cut_axes = [TestAxis::new(AxisKind::Speed), TestAxis::new(AxisKind::Power)];
+        t.cut_axes[0].count = 3;
+        t.cut_axes[1].count = 2;
+        let job = t.job(&fonts());
+        // 3 × 2 cut cells plus one text & marks layer for the labels and axes.
+        assert_eq!(job.layers.len(), 7);
+        let cells: Vec<&JobLayer> = job.layers.iter().filter(|l| l.settings.name != "Text & marks").collect();
+        assert_eq!(cells.len(), 6);
+        assert!(cells.iter().all(|l| l.settings.mode == LayerMode::Line));
+        let speeds: BTreeSet<i64> = cells.iter().map(|l| l.settings.speed.round() as i64).collect();
+        let powers: BTreeSet<i64> = cells.iter().map(|l| l.settings.max_power.round() as i64).collect();
+        assert_eq!(speeds.len(), 3);
+        assert_eq!(powers.len(), 2);
+        let marks = job.layers.last().unwrap();
+        assert_eq!(marks.settings.name, "Text & marks");
+        assert_eq!(marks.settings.mode, LayerMode::Line);
+        assert_eq!(marks.settings.speed, t.mark_speed);
+        assert_eq!(marks.settings.max_power, t.mark_power);
+        assert!(!marks.paths.is_empty());
+    }
+
+    #[test]
+    fn passes_and_interval_sweeps_reach_the_cells() {
+        let mut t = quiet(TestTab::Engrave);
+        t.engrave_mode = EngraveMode::ScanLine;
+        t.shape = TestShape::Circle;
+        t.engrave_axes = [TestAxis::new(AxisKind::Passes), TestAxis::new(AxisKind::Interval)];
+        t.engrave_axes[0].from = 1.0;
+        t.engrave_axes[0].to = 3.0;
+        t.engrave_axes[0].count = 3;
+        t.engrave_axes[1].count = 2;
+        let job = t.job(&fonts());
+        assert_eq!(job.layers.len(), 6);
+        assert!(job.layers.iter().all(|l| l.settings.mode == LayerMode::Fill && !l.settings.offset_fill));
+        let passes: BTreeSet<u32> = job.layers.iter().map(|l| l.settings.passes).collect();
+        assert_eq!(passes, BTreeSet::from([1, 2, 3]));
+        let intervals: BTreeSet<u64> = job.layers.iter().map(|l| l.settings.interval.to_bits()).collect();
+        assert_eq!(intervals.len(), 2);
+        for layer in &job.layers {
+            assert_eq!(layer.paths.len() % layer.settings.passes as usize, 0, "paths are repeated for each pass");
+        }
+    }
+
+    #[test]
+    fn contour_mode_builds_closed_inward_rings() {
+        let mut t = quiet(TestTab::Engrave);
+        t.engrave_mode = EngraveMode::Contour;
+        t.shape = TestShape::Square;
+        t.cell = 8.0;
+        t.base_interval = 0.5;
+        t.engrave_axes[0].count = 1;
+        t.engrave_axes[1].count = 1;
+        let job = t.job(&fonts());
+        assert_eq!(job.layers.len(), 1);
+        let layer = &job.layers[0];
+        assert_eq!(layer.settings.mode, LayerMode::Fill);
+        assert!(layer.settings.offset_fill);
+        assert!(!layer.paths.is_empty());
+        assert!(layer.paths.iter().all(|p| p.points.first() == p.points.last()));
+    }
+
+    #[test]
+    fn image_mode_builds_raster_paths_inside_each_cell() {
+        let mut t = quiet(TestTab::Engrave);
+        t.engrave_mode = EngraveMode::Image;
+        t.shape = TestShape::Skull;
+        t.cell = 8.0;
+        t.base_interval = 0.2;
+        t.engrave_axes[0].count = 1;
+        t.engrave_axes[1].count = 1;
+        let job = t.job(&fonts());
+        assert_eq!(job.layers.len(), 1);
+        let layer = &job.layers[0];
+        assert_eq!(layer.settings.mode, LayerMode::Image);
+        assert!(!layer.paths.is_empty());
+        for path in &layer.paths {
+            for p in &path.points {
+                assert!(p.x >= t.origin_x - 1e-6 && p.x <= t.origin_x + 8.0 + 1e-6, "x out of cell: {p:?}");
+                assert!(p.y >= t.origin_y - 1e-6 && p.y <= t.origin_y + 8.0 + 1e-6, "y out of cell: {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn border_can_be_marked_or_cut_out_around_the_whole_test() {
+        let fonts = fonts();
+        let mut t = quiet(TestTab::Engrave);
+        t.engrave_mode = EngraveMode::ScanLine;
+        t.engrave_axes[0].count = 2;
+        t.engrave_axes[1].count = 2;
+        t.outline = OutlineMode::Mark;
+        let marked = t.job(&fonts);
+        assert_eq!(marked.layers.len(), 5, "four filled cells plus the marked border");
+        let marks = marked.layers.last().unwrap();
+        assert_eq!(marks.settings.name, "Text & marks");
+        assert_eq!(marks.settings.mode, LayerMode::Line);
+        assert_eq!(marks.settings.max_power, t.mark_power);
+        assert_eq!(marks.settings.speed, t.mark_speed);
+        assert_eq!(marks.paths.len(), 1, "one border around the whole test, not one per shape");
+        let border = &marks.paths[0];
+        assert_eq!(border.points.len(), 5);
+        assert_eq!(border.points.first(), border.points.last());
+        // The border sits outside all four cells.
+        let xs: Vec<f64> = border.points.iter().map(|p| p.x).collect();
+        let ys: Vec<f64> = border.points.iter().map(|p| p.y).collect();
+        assert!(xs.iter().cloned().fold(f64::INFINITY, f64::min) < t.origin_x);
+        assert!(ys.iter().cloned().fold(f64::INFINITY, f64::min) < t.origin_y);
+        assert!(xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) > t.origin_x + 2.0 * t.cell + 2.0 * t.gap);
+
+        t.outline = OutlineMode::Cut;
+        t.outline_power = 90.0;
+        t.outline_speed = 12.0;
+        t.outline_passes = 3;
+        let cut = t.job(&fonts);
+        assert_eq!(cut.layers.len(), 5, "four filled cells plus the cut border");
+        let border_cut = cut.layers.last().unwrap();
+        assert_eq!(border_cut.settings.name, "Border cut");
+        assert_eq!(border_cut.settings.mode, LayerMode::Line);
+        assert_eq!(border_cut.settings.max_power, 90.0);
+        assert_eq!(border_cut.settings.speed, 12.0);
+        assert_eq!(border_cut.settings.passes, 3);
+        assert_eq!(border_cut.paths.len(), 3, "one border repeated for three passes");
+
+        // The Cut Test gets the same whole-test border.
+        let mut cut_test = quiet(TestTab::Cut);
+        cut_test.cut_axes[0].count = 2;
+        cut_test.cut_axes[1].count = 2;
+        cut_test.outline = OutlineMode::Cut;
+        let cut_job = cut_test.job(&fonts);
+        assert_eq!(cut_job.layers.last().unwrap().settings.name, "Border cut");
+        assert_eq!(cut_job.layers.last().unwrap().paths.len(), 1);
+    }
+
+    #[test]
+    fn signature_tracks_every_control() {
+        let base = MaterialTest::default();
+        let changes: Vec<MaterialTest> = vec![
+            {
+                let mut t = MaterialTest::default();
+                t.tab = TestTab::Engrave;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.shape = TestShape::Alien;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.cell = 12.0;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.engrave_mode = EngraveMode::Image;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.outline = OutlineMode::Cut;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.heading_text.push('!');
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.mark_power = 22.0;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.mark_speed = 120.0;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.cut_axes[0].to = 600.0;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.speed.depth = true;
+                t
+            },
+            {
+                let mut t = MaterialTest::default();
+                t.max_speed = Some(100.0);
+                t
+            },
+        ];
+        for changed in changes {
+            assert_ne!(base.signature(), changed.signature());
+        }
+    }
+
+    #[test]
+    fn library_normalizes_defaults_and_selection() {
+        let mut library = MaterialTestLibrary { cut: Vec::new(), engrave: Vec::new(), cut_selected: 9, engrave_selected: 4, tab: TestTab::Engrave };
+        library.normalize();
+        assert_eq!(library.cut.len(), 1);
+        assert_eq!(library.engrave.len(), 1);
+        assert_eq!(library.cut[0].name, "Default");
+        assert_eq!(library.engrave[0].name, "Default");
+        assert_eq!(library.cut_selected, 0);
+        assert_eq!(library.engrave_selected, 0);
+
+        library.cut.push(TestPreset { name: "MDF cut".into(), settings: CutTestSettings::default() });
+        library.engrave.push(TestPreset { name: "MDF engrave".into(), settings: EngraveTestSettings::default() });
+        library.cut_selected = 1;
+        library.engrave_selected = 1;
+        library.tab = TestTab::Engrave;
+        let text = serde_json::to_string(&library).expect("serializes");
+        let mut back: MaterialTestLibrary = serde_json::from_str(&text).expect("reads back");
+        back.normalize();
+        assert_eq!(back, library);
+    }
+
+    #[test]
+    fn open_restores_last_tab_and_separate_cut_and_engrave_tests() {
+        let mut library = MaterialTestLibrary::default();
+        let mut cut = CutTestSettings { shape: TestShape::Heart, cell: 14.0, heading_text: "Cut".into(), ..CutTestSettings::default() };
+        cut.axes[0].count = 4;
+        library.cut.push(TestPreset { name: "Ply cut".into(), settings: cut });
+        library.cut_selected = 1;
+        let mut engrave = EngraveTestSettings { shape: TestShape::Alien, mode: EngraveMode::Contour, outline: OutlineMode::Cut, heading_text: "Engrave".into(), ..EngraveTestSettings::default() };
+        engrave.axes[1].count = 3;
+        library.engrave.push(TestPreset { name: "Ply engrave".into(), settings: engrave });
+        library.engrave_selected = 1;
+        library.tab = TestTab::Engrave;
+
+        let test = MaterialTest::open(&library);
+        assert_eq!(test.tab, TestTab::Engrave);
+        assert_eq!(test.shape, TestShape::Alien);
+        assert_eq!(test.engrave_mode, EngraveMode::Contour);
+        assert_eq!(test.outline, OutlineMode::Cut);
+        assert_eq!(test.engrave_axes[1].count, 3);
+        // The Cut Test stays separate: its own selection is remembered for when that tab is opened.
+        let mut cut_seen = MaterialTest::open(&library);
+        cut_seen.tab = TestTab::Cut;
+        cut_seen.apply_selected(&library);
+        assert_eq!(cut_seen.shape, TestShape::Heart);
+        assert_eq!(cut_seen.cell, 14.0);
+        assert_eq!(cut_seen.cut_axes[0].count, 4);
+        assert_eq!(cut_seen.engrave_mode, EngraveMode::Contour, "loading Cut does not change the Engrave settings");
+    }
+
+    #[test]
+    fn saved_test_file_accepts_one_or_all_and_merges_names() {
+        let mut library = MaterialTestLibrary::default();
+        library.cut.push(TestPreset { name: "Mine".into(), settings: CutTestSettings::default() });
+
+        // Export one Cut Test: only the cut array is filled.
+        let one = MaterialTestFile {
+            version: 1,
+            cut: vec![TestPreset { name: "Mine".into(), settings: CutTestSettings { cell: 18.0, ..CutTestSettings::default() } }],
+            engrave: Vec::new(),
+        };
+        let text = serde_json::to_string(&one).expect("serializes");
+        let parsed: MaterialTestFile = serde_json::from_str(&text).expect("reads back");
+        let (added, default_merged) = merge_tests(&mut library, parsed);
+        assert_eq!((added, default_merged), (1, false));
+        assert_eq!(library.cut.len(), 3);
+        assert_eq!(library.cut[1].name, "Mine");
+        assert_eq!(library.cut[2].name, "Mine (2)", "duplicate names get a number");
+        assert_eq!(library.cut[2].settings.cell, 18.0);
+        assert_eq!(library.engrave.len(), 1, "cut export leaves engrave tests alone");
+
+        // Export all: both arrays, including Default.
+        let all = MaterialTestFile {
+            version: 1,
+            cut: vec![TestPreset { name: "Default".into(), settings: CutTestSettings { cell: 12.0, ..CutTestSettings::default() } }],
+            engrave: vec![
+                TestPreset { name: "Default".into(), settings: EngraveTestSettings { outline: OutlineMode::Mark, ..EngraveTestSettings::default() } },
+                TestPreset { name: "Leather".into(), settings: EngraveTestSettings { mode: EngraveMode::Image, ..EngraveTestSettings::default() } },
+            ],
+        };
+        let text = serde_json::to_string(&all).expect("serializes");
+        let parsed: MaterialTestFile = serde_json::from_str(&text).expect("reads back");
+        let (added, default_merged) = merge_tests(&mut library, parsed);
+        assert_eq!((added, default_merged), (1, true));
+        assert_eq!(library.cut[0].name, "Default");
+        assert_eq!(library.cut[0].settings.cell, 12.0);
+        assert_eq!(library.engrave[0].settings.outline, OutlineMode::Mark);
+        assert_eq!(library.engrave[1].name, "Leather");
+        assert_eq!(library.engrave[1].settings.mode, EngraveMode::Image);
+    }
+
+    #[test]
+    fn export_file_names_are_safe_and_test_specific() {
+        assert_eq!(safe_test_file_name("Default", TestTab::Cut), "etchray-cut-default.json");
+        assert_eq!(safe_test_file_name("My Engrave Test!", TestTab::Engrave), "etchray-engrave-my_engrave_test.json");
+        assert_eq!(safe_test_file_name(" / ", TestTab::Cut), "etchray-cut-test.json");
     }
 }
 

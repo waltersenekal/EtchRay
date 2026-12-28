@@ -24,6 +24,12 @@ impl FontLibrary {
         Self::from_database(db)
     }
 
+    /// A library with no system fonts: only the built-in single-line font (for tests and headless
+    /// use where text only needs to produce paths, not match installed fonts).
+    pub fn empty() -> Self {
+        Self::from_database(Database::new())
+    }
+
     pub fn from_database(mut db: Database) -> Self {
         let mut families: Vec<String> = db.faces().flat_map(|f| f.families.iter().map(|(name, _)| name.clone())).collect();
         families.sort_by_key(|f| f.to_lowercase());

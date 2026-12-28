@@ -99,6 +99,7 @@ pub enum Command {
     RoundCorners,
     Barcode,
     MaterialTest,
+    MaterialTestOld,
     BoxGenerator,
     RotarySetup,
     MachineSettings,
@@ -238,6 +239,7 @@ impl Command {
             Devices => "Devices…".into(),
             Barcode => "Barcode / QR Code…".into(),
             MaterialTest => "Material Test…".into(),
+            MaterialTestOld => "Material Test Old…".into(),
             BoxGenerator => "Makers: Box, Puzzle, Gears, Sign…".into(),
             RotarySetup => "Rotary Setup…".into(),
             MachineSettings => "Machine Settings (GRBL)…".into(),
@@ -350,7 +352,7 @@ impl EtchRayApp {
             UnclipImage => self.selection.iter().filter_map(|id| self.doc.shape(*id)).any(|s| matches!(&s.kind, ShapeKind::Image { clip: Some(_), .. })),
             SaveGcode => self.laser.settings.controller == crate::laser::ControllerKind::Grbl && !self.doc.shapes.is_empty(),
             MachineSettings => self.laser.settings.controller == crate::laser::ControllerKind::Grbl && self.laser.settings.dialect.is_grbl(),
-            New | Open | Save | SaveAs | ShareToDevice | Import | Barcode | MaterialTest | BoxGenerator | RotarySetup | Preview | RunInSections | ZoomToBed | ProductionQueue | PixScan => true,
+            New | Open | Save | SaveAs | ShareToDevice | Import | Barcode | MaterialTest | MaterialTestOld | BoxGenerator | RotarySetup | Preview | RunInSections | ZoomToBed | ProductionQueue | PixScan => true,
         }
     }
 
@@ -608,7 +610,8 @@ impl EtchRayApp {
                 let (w, h) = self.doc.bed_size;
                 self.dialog = Some(Dialog::Barcode(BarcodeDialog { target: None, at: Point::new(w / 2.0, h / 2.0), symbology: er_doc::Symbology::Qr, content: String::new(), size: 25.0 }));
             }
-            MaterialTest => self.dialog = Some(Dialog::MaterialTest(crate::dialogs::MaterialTest::default())),
+            MaterialTest => self.dialog = Some(Dialog::MaterialTest(crate::dialogs::MaterialTest::open(&self.material_tests))),
+            MaterialTestOld => self.dialog = Some(Dialog::MaterialTestOld(crate::dialogs::MaterialTestOld::default())),
             BoxGenerator => {
                 // With something selected, the puzzle covers it (e.g. a photo to cut into pieces).
                 let mut d = crate::dialogs::BoxDialog::default();
