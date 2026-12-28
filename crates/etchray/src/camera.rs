@@ -1,7 +1,7 @@
 //! Camera panel, 4-point alignment, and the overlay drawn under the design.
 
 use crate::tips::Tip;
-use er_camera::{CameraStream, Frame, Homography};
+use er_camera::{CameraProfile, CameraStream, FineTune, Frame, Homography};
 use er_doc::Layer;
 use er_geom::Point;
 use er_job::{Job, JobLayer, JobPath};
@@ -24,11 +24,14 @@ pub struct CameraSettings {
     /// Item detection: brightness difference from the bed (0–255) and smallest item (mm²).
     pub detect_threshold: u8,
     pub detect_min_area: f64,
+    /// Residual offset, scale and rotation after the four-point alignment.
+    #[serde(default)]
+    pub fine_tune: FineTune,
 }
 
 impl Default for CameraSettings {
     fn default() -> Self {
-        Self { index: None, alignment: None, opacity: 0.8, target_inset: 30.0, target_power: 15.0, target_speed: 100.0, detect_threshold: 40, detect_min_area: 100.0 }
+        Self { index: None, alignment: None, opacity: 0.8, target_inset: 30.0, target_power: 15.0, target_speed: 100.0, detect_threshold: 40, detect_min_area: 100.0, fine_tune: FineTune::default() }
     }
 }
 
@@ -61,13 +64,14 @@ pub struct CameraUi {
     texture: Option<(u64, egui::TextureHandle, (usize, usize))>,
     pub show_overlay: bool,
     aligning: Option<Aligning>,
+    status: String,
 }
 
 const CORNER_NAMES: [&str; 4] = ["top-left", "top-right", "bottom-right", "bottom-left"];
 
 impl CameraUi {
     pub fn new(settings: CameraSettings) -> Self {
-        Self { settings, cameras: Vec::new(), stream: None, texture: None, show_overlay: true, aligning: None }
+        Self { settings, cameras: Vec::new(), stream: None, texture: None, show_overlay: true, aligning: None, status: String::new() }
     }
 
     /// Bed corners of the alignment target, in click order.
@@ -118,16 +122,28 @@ impl CameraUi {
         self.stream.as_ref()?.latest()
     }
 
-    pub fn overlay(&self) -> Option<Overlay> {
+    /// Camera pixels → bed millimetres including residual fine tuning.
+    fn effective_alignment(&self, bed: (f64, f64)) -> Option<Homography> {
+        let base = self.settings.alignment?;
+        let fine = self.settings.fine_tune.sanitized();
+        if fine.is_identity() {
+            return Some(base);
+        }
+        let matrix = Homography::from_matrix(fine.matrix(bed))?;
+        Some(base.then(&matrix))
+    }
+
+    pub fn overlay(&self, bed: (f64, f64)) -> Option<Overlay> {
         if !self.show_overlay || self.stream.is_none() {
             return None;
         }
         let (_, tex, (w, h)) = self.texture.as_ref()?;
-        Some(Overlay { texture: tex.id(), bed_to_image: self.settings.alignment?.inverse()?, image_size: (*w as f64, *h as f64), opacity: self.settings.opacity })
+        Some(Overlay { texture: tex.id(), bed_to_image: self.effective_alignment(bed)?.inverse()?, image_size: (*w as f64, *h as f64), opacity: self.settings.opacity })
     }
 
     pub fn panel(&mut self, ui: &mut egui::Ui, bed: (f64, f64), connected: bool, speed: crate::units::Speed) -> Option<CameraAction> {
         let mut action = None;
+        let effective_alignment = self.effective_alignment(bed);
         egui::CollapsingHeader::new("Camera").id_salt("camera").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let name = self.settings.index.and_then(|i| self.cameras.iter().find(|c| c.0 == i).map(|c| c.1.clone())).unwrap_or_else(|| match self.settings.index {
@@ -184,6 +200,43 @@ impl CameraUi {
                 Some(_) => ui.weak("Aligned: with \"Show on bed\" on, the picture is laid over the design area."),
                 None => ui.weak("Not aligned yet, so the picture only shows above. To lay it over the bed: 1. mark the target, 2. align."),
             };
+            ui.collapsing("Fine tuning", |ui| {
+                ui.weak("Small corrections after alignment: scale and rotation about the bed centre, then offset.");
+                egui::Grid::new("camera-fine-tune").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                    let ft = &mut self.settings.fine_tune;
+                    ui.label("Offset X / Y");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut ft.offset_x).range(-10_000.0..=10_000.0).speed(0.05).suffix(" mm"));
+                        ui.add(egui::DragValue::new(&mut ft.offset_y).range(-10_000.0..=10_000.0).speed(0.05).suffix(" mm"));
+                    });
+                    ui.end_row();
+                    ui.label("Scale X / Y");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut ft.scale_x).range(0.1..=10.0).speed(0.001));
+                        ui.add(egui::DragValue::new(&mut ft.scale_y).range(0.1..=10.0).speed(0.001));
+                    });
+                    ui.end_row();
+                    ui.label("Rotation");
+                    ui.add(egui::DragValue::new(&mut ft.rotation).range(-180.0..=180.0).speed(0.05).suffix("°"));
+                    ui.end_row();
+                    ui.label("");
+                    if ui.small_button("Reset fine tuning").clicked() {
+                        *ft = FineTune::default();
+                    }
+                    ui.end_row();
+                });
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Export profile…").tip("Save the alignment and fine tuning for another computer").clicked() {
+                    self.export_profile();
+                }
+                if ui.button("Import profile…").tip("Load a saved camera alignment and fine tuning").clicked() {
+                    self.import_profile();
+                }
+            });
+            if !self.status.is_empty() {
+                ui.add(egui::Label::new(&self.status).wrap());
+            }
             ui.horizontal(|ui| {
                 ui.label("Target inset");
                 ui.add(egui::DragValue::new(&mut self.settings.target_inset).range(5.0..=200.0).suffix(" mm"));
@@ -207,10 +260,10 @@ impl CameraUi {
             ui.separator();
             ui.horizontal(|ui| {
                 let frame = self.stream.as_ref().and_then(CameraStream::latest);
-                let ready = frame.is_some() && self.settings.alignment.is_some();
+                let ready = frame.is_some() && effective_alignment.is_some();
                 let hint = "Finds items laid on the bed and outlines each on tool layer Tool1, as slots for Arrange > Place on Each Slot";
                 if ui.add_enabled(ready, egui::Button::new("Detect items")).tip(hint).disabled_tip("Start the camera and align it first").clicked()
-                    && let (Some(f), Some(to_image)) = (frame, self.settings.alignment.and_then(|a| a.inverse()))
+                    && let (Some(f), Some(to_image)) = (frame, effective_alignment.and_then(|a| a.inverse()))
                 {
                     let options = er_camera::detect::DetectOptions { resolution: 1.0, threshold: self.settings.detect_threshold, min_area: self.settings.detect_min_area };
                     action = Some(CameraAction::Detected(er_camera::detect::detect_items(&f, &to_image, bed, &options)));
@@ -220,6 +273,42 @@ impl CameraUi {
             });
         });
         action
+    }
+
+    fn export_profile(&mut self) {
+        let profile = CameraProfile::new(self.settings.alignment, self.settings.fine_tune.sanitized());
+        let text = match profile.to_json() {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = format!("Couldn't export camera profile: {e}");
+                return;
+            }
+        };
+        let Some(path) = rfd::FileDialog::new().add_filter("EtchRay camera profile", &["json"]).set_file_name("etchray-camera-profile.json").save_file() else { return };
+        self.status = match std::fs::write(&path, text) {
+            Ok(()) => format!("Saved camera profile to {}.", path.display()),
+            Err(e) => format!("Couldn't save camera profile: {e}"),
+        };
+    }
+
+    fn import_profile(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("EtchRay camera profile", &["json"]).pick_file() else { return };
+        if let Ok(meta) = std::fs::metadata(&path)
+            && meta.len() as usize > er_camera::profile::MAX_PROFILE_BYTES
+        {
+            self.status = "Couldn't import camera profile: the file is larger than 256 KiB.".into();
+            return;
+        }
+        let profile = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| CameraProfile::from_json(&t)) {
+            Ok(p) => p,
+            Err(e) => {
+                self.status = format!("Couldn't import camera profile: {e}");
+                return;
+            }
+        };
+        self.settings.alignment = profile.alignment;
+        self.settings.fine_tune = profile.fine_tune;
+        self.status = if self.settings.alignment.is_some() { format!("Loaded camera profile from {}.", path.display()) } else { format!("Loaded camera profile from {} (no alignment stored).", path.display()) };
     }
 
     /// The alignment window: click the four target corners in order.

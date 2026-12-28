@@ -45,7 +45,8 @@ speed table plus LightBurn `ReverseIntervals` import
 (`crates/er-job/src/lib.rs`, `crates/er-io/src/lbdev.rs`, `crates/etchray/src/laser.rs`), work-offset-aware work-area checks,
 visibility-vs-output warnings (`crates/etchray/src/{laser,panels}.rs`) and final path validation
 before geometry is cached or returned (`crates/er-geom/src/{lib,ops,curveops}.rs`, `crates/er-doc/src/effects.rs`), Ruida scan-layer
-encoding (`crates/er-ruida/src/job.rs`) and the keep-awake sleep inhibitor
+encoding (`crates/er-ruida/src/job.rs`), the camera fine-tuning and portable profile
+(`crates/er-camera/src/{profile,homography}.rs`, `crates/etchray/src/camera.rs`) and the keep-awake sleep inhibitor
 (`crates/etchray/src/keep_awake.rs`) follow KizamuBeam
 (https://github.com/KizamuBeam/kizamubeam), Copyright © 2026 Hanjo Winter and contributors,
 licensed GPL-3.0-or-later, and are adapted for EtchRay. KizamuBeam in turn credits EtchRay for

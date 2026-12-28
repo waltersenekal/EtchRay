@@ -4130,7 +4130,7 @@ impl eframe::App for EtchRayApp {
             None => {}
         }
         let head = self.laser.head_position(bed);
-        let overlay = self.camera.overlay();
+        let overlay = self.camera.overlay(bed);
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let (actions, cursor, response) = self.canvas.ui(ui, &self.doc, &self.selection, head, overlay.as_ref());
             self.cursor = cursor.or(self.cursor);

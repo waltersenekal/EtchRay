@@ -2,8 +2,10 @@
 
 pub mod detect;
 pub mod homography;
+pub mod profile;
 
 pub use homography::Homography;
+pub use profile::{CameraProfile, FineTune};
 
 use nokhwa::pixel_format::RgbFormat;
 use nokhwa::utils::{ApiBackend, CameraIndex, RequestedFormat, RequestedFormatType};
