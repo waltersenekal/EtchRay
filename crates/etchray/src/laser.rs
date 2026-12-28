@@ -1709,120 +1709,8 @@ impl Laser {
         if let Some(msg) = &self.device.message {
             ui.weak(msg);
         }
-        let reports_progress = matches!(self.settings.controller, ControllerKind::Grbl | ControllerKind::Lp2);
-        if self.device.job_running() && !reports_progress {
-            // Ruida and galvo controllers run the job from their own memory and don't report how
-            // far through it is: show only how long it has been running.
-            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-            ui.add(egui::ProgressBar::new(0.0).animate(true).text(format!("Running {}", crate::dialogs::format_clock(elapsed))));
-        } else if let Some((done, total, what)) = self.device.progress {
-            let fraction = done as f32 / total.max(1) as f32;
-            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
-            let text = if self.device.job_running()
-                && let Some((total_seconds, left)) = self.device.job_started.as_ref().and_then(|_| progress_times(elapsed, fraction, self.job_estimate.get()))
-            {
-                // Keep the clock moving while the controller is quiet.
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-                format!(
-                    "{what} {} / {} (ETC {})",
-                    crate::dialogs::format_clock(elapsed),
-                    crate::dialogs::format_clock(total_seconds),
-                    completion_time(chrono::Local::now(), left)
-                )
-            } else {
-                format!("{what} {:.0}%", 100.0 * fraction)
-            };
-            ui.add(egui::ProgressBar::new(fraction).text(text));
-        }
-        let w = (ui.available_width() - 8.0) / 2.0;
-        let big = |label: &str| egui::Button::new(label).min_size(egui::vec2(w, 30.0));
-        ui.horizontal(|ui| {
-            let pause_label = if self.device.paused { "▶ Resume" } else { "⏸ Pause" };
-            if ui.add_enabled(connected, big(pause_label)).clicked() {
-                let paused = !self.device.paused;
-                self.device.set_paused(paused);
-            }
-            if ui.add_enabled(connected, big("■ Stop").fill(Color32::from_rgb(180, 40, 40))).clicked() {
-                self.lp2_frame_until.set(None);
-                self.device.stop();
-            }
-        });
-        ui.horizontal(|ui| {
-            // The full row, lining up with the button pair above; a muted green beside Stop's red.
-            // With a farm configured, the same design can also be sent there instead.
-            let send_width = if farm_configured { 138.0 } else { 0.0 };
-            let gap = if farm_configured { 8.0 } else { 0.0 };
-            let start_width = (ui.available_width() - send_width - gap).max(80.0);
-            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(start_width, 30.0));
-            if ui.add_enabled(connected, start).clicked() {
-                action = Some(LaserAction::Start);
-            }
-            if farm_configured && ui.add(egui::Button::new("Send to Farm…").min_size(egui::vec2(send_width, 30.0))).tip("Plan and queue this design on the farm server").clicked() {
-                action = Some(LaserAction::SendToFarm);
-            }
-        });
-        ui.horizontal(|ui| {
-            if self.settings.controller == ControllerKind::Lp2 {
-                // The LP2's preview already traces the outline with its low-power light.
-                if ui.add_enabled(connected, big("Frame")).tip("Trace the job's bounding box with the preview light").clicked() {
-                    action = Some(LaserAction::Frame);
-                }
-                if ui.add_enabled(connected, big("Frame centre")).tip("Point the preview light at the middle of the job, for lining it up").clicked() {
-                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Centre));
-                }
-                return;
-            }
-            if ui.add_enabled(connected, big("Frame")).tip("Trace the job's bounding box with the laser off").clicked() {
-                action = Some(LaserAction::Frame);
-            }
-            if ui.add_enabled(connected, big("Frame (laser on)")).tip("Trace the bounding box with the laser on at very low power").clicked() {
-                action = Some(LaserAction::FrameOutline);
-            }
-        });
-        if self.settings.controller == ControllerKind::Lp2 && self.settings.lp2.roller() {
-            // As in the LP2 app: once the frame is lit, the roller can turn it along the job.
-            let lit = connected && self.lp2_frame_until.get().is_some();
-            ui.horizontal(|ui| {
-                if ui.add_enabled(lit, big("Roll preview")).tip("Turn the roller so the frame runs along the whole job (Frame first)").clicked() {
-                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Rolling));
-                }
-                if ui.add_enabled(lit, big("Stop rolling")).tip("Hold the roller still, keeping the frame lit").clicked() {
-                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Held));
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            if ui.add_enabled(connected, big("Home")).clicked() {
-                self.device.send(DeviceCmd::Home);
-            }
-            if ui.add_enabled(connected, big("Go to Origin")).clicked() {
-                self.go_to_origin();
-            }
-        });
-        self.start_from_ui(ui);
-        ui.add_space(4.0);
-        let rotary_supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.settings.cut_selected, "Cut Selected Graphics");
-            if rotary_supported {
-                ui.checkbox(&mut self.settings.rotary.enabled, "Rotary").tip("Wrap jobs around a roller or chuck (set it up under Laser > Rotary Setup)");
-            }
-        });
-        if rotary_supported && self.settings.rotary.enabled {
-            self.rotary_quick_edit(ui, units);
-        }
-        ui.horizontal(|ui| {
-            if ui.button("Preview").clicked() {
-                action = Some(LaserAction::Preview);
-            }
-            if self.settings.controller != ControllerKind::Lp2 {
-                ui.label("Frame power");
-                ui.add(egui::DragValue::new(&mut self.settings.frame_power).range(0.0..=20.0).speed(0.1).suffix(" %"));
-            }
-        });
-        self.macro_buttons(ui);
-        ui.separator();
+        // Connection first: everything below needs a connected machine, so choose it and connect
+        // before the placement and run controls.
         ui.horizontal(|ui| {
             if ui.button("Devices").clicked() {
                 open_devices = true;
@@ -1875,6 +1763,124 @@ impl Laser {
                 self.connect();
             }
         });
+        ui.separator();
+        let w = (ui.available_width() - 8.0) / 2.0;
+        let big = |label: &str| egui::Button::new(label).min_size(egui::vec2(w, 30.0));
+
+        // Job placement: where the job starts on the bed, moving the head, and framing the job.
+        self.start_from_ui(ui);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(connected, big("Home")).clicked() {
+                self.device.send(DeviceCmd::Home);
+            }
+            if ui.add_enabled(connected, big("Go to Origin")).clicked() {
+                self.go_to_origin();
+            }
+        });
+        ui.horizontal(|ui| {
+            if self.settings.controller == ControllerKind::Lp2 {
+                // The LP2's preview already traces the outline with its low-power light.
+                if ui.add_enabled(connected, big("Frame")).tip("Trace the job's bounding box with the preview light").clicked() {
+                    action = Some(LaserAction::Frame);
+                }
+                if ui.add_enabled(connected, big("Frame centre")).tip("Point the preview light at the middle of the job, for lining it up").clicked() {
+                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Centre));
+                }
+                return;
+            }
+            if ui.add_enabled(connected, big("Frame")).tip("Trace the job's bounding box with the laser off").clicked() {
+                action = Some(LaserAction::Frame);
+            }
+            if ui.add_enabled(connected, big("Frame (laser on)")).tip("Trace the bounding box with the laser on at very low power").clicked() {
+                action = Some(LaserAction::FrameOutline);
+            }
+        });
+        if self.settings.controller == ControllerKind::Lp2 && self.settings.lp2.roller() {
+            // As in the LP2 app: once the frame is lit, the roller can turn it along the job.
+            let lit = connected && self.lp2_frame_until.get().is_some();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(lit, big("Roll preview")).tip("Turn the roller so the frame runs along the whole job (Frame first)").clicked() {
+                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Rolling));
+                }
+                if ui.add_enabled(lit, big("Stop rolling")).tip("Hold the roller still, keeping the frame lit").clicked() {
+                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Held));
+                }
+            });
+        }
+        if self.settings.controller != ControllerKind::Lp2 {
+            ui.horizontal(|ui| {
+                ui.label("Frame power");
+                ui.add(egui::DragValue::new(&mut self.settings.frame_power).range(0.0..=20.0).speed(0.1).suffix(" %"));
+            });
+        }
+        ui.separator();
+
+        // Run controls: progress, then what to send and start/pause/stop.
+        let reports_progress = matches!(self.settings.controller, ControllerKind::Grbl | ControllerKind::Lp2);
+        if self.device.job_running() && !reports_progress {
+            // Ruida and galvo controllers run the job from their own memory and don't report how
+            // far through it is: show only how long it has been running.
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            ui.add(egui::ProgressBar::new(0.0).animate(true).text(format!("Running {}", crate::dialogs::format_clock(elapsed))));
+        } else if let Some((done, total, what)) = self.device.progress {
+            let fraction = done as f32 / total.max(1) as f32;
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            let text = if self.device.job_running()
+                && let Some((total_seconds, left)) = self.device.job_started.as_ref().and_then(|_| progress_times(elapsed, fraction, self.job_estimate.get()))
+            {
+                // Keep the clock moving while the controller is quiet.
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                format!(
+                    "{what} {} / {} (ETC {})",
+                    crate::dialogs::format_clock(elapsed),
+                    crate::dialogs::format_clock(total_seconds),
+                    completion_time(chrono::Local::now(), left)
+                )
+            } else {
+                format!("{what} {:.0}%", 100.0 * fraction)
+            };
+            ui.add(egui::ProgressBar::new(fraction).text(text));
+        }
+        ui.horizontal(|ui| {
+            let pause_label = if self.device.paused { "▶ Resume" } else { "⏸ Pause" };
+            if ui.add_enabled(connected, big(pause_label)).clicked() {
+                let paused = !self.device.paused;
+                self.device.set_paused(paused);
+            }
+            if ui.add_enabled(connected, big("■ Stop").fill(Color32::from_rgb(180, 40, 40))).clicked() {
+                self.lp2_frame_until.set(None);
+                self.device.stop();
+            }
+        });
+        ui.horizontal(|ui| {
+            // The full row, lining up with the button pair above; a muted green beside Stop's red.
+            // With a farm configured, the same design can also be sent there instead.
+            let send_width = if farm_configured { 138.0 } else { 0.0 };
+            let gap = if farm_configured { 8.0 } else { 0.0 };
+            let start_width = (ui.available_width() - send_width - gap).max(80.0);
+            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(start_width, 30.0));
+            if ui.add_enabled(connected, start).clicked() {
+                action = Some(LaserAction::Start);
+            }
+            if farm_configured && ui.add(egui::Button::new("Send to Farm…").min_size(egui::vec2(send_width, 30.0))).tip("Plan and queue this design on the farm server").clicked() {
+                action = Some(LaserAction::SendToFarm);
+            }
+        });
+        let rotary_supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.settings.cut_selected, "Burn selected shapes only").tip("Send only the selected shapes; leave it off to send the whole design");
+            if rotary_supported {
+                ui.checkbox(&mut self.settings.rotary.enabled, "Rotary").tip("Wrap jobs around a roller or chuck (set it up under Laser > Rotary Setup)");
+            }
+        });
+        if rotary_supported && self.settings.rotary.enabled {
+            self.rotary_quick_edit(ui, units);
+        }
+        if ui.button("Preview").clicked() {
+            action = Some(LaserAction::Preview);
+        }
+        self.macro_buttons(ui);
         (action, open_devices)
     }
 

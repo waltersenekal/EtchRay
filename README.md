@@ -80,7 +80,7 @@ console; starting or resuming a job still obeys each machine's start authority a
 
 ### Reorderable layers
 
-Drag a layer by its handle in the **Cuts/Layers** panel, or right-click and choose **Move layer
+Drag a layer by its handle in the **Layers** panel, or right-click and choose **Move layer
 up** / **Move layer down**. The list is the processing order: the top layer cuts first. Jobs, Cut
 Order, the palette, the Move to Layer menu and MCP layer listing all follow the same order, and
 the custom order is saved in the `.etchray` project.

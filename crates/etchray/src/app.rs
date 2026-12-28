@@ -3415,7 +3415,7 @@ impl EtchRayApp {
         self.status = format!("Ignored design check warning: {}", problem.describe());
     }
 
-    /// Non-ignored outline warnings for the open design. With Cut Selected Graphics on, only
+    /// Non-ignored outline warnings for the open design. With Burn selected shapes only on, only
     /// warnings touching the selection matter for the job about to run.
     pub(crate) fn current_outline_warnings(&mut self) -> Vec<er_doc::outline::Issue> {
         self.refresh_issues();
