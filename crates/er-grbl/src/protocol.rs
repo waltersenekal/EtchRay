@@ -20,6 +20,8 @@ pub struct Status {
     pub wpos: Option<Position>,
     /// Work coordinate offset, if reported.
     pub wco: Option<Position>,
+    /// FluidNC file job running from SD/flash (`SD:percent,file`), if reported.
+    pub sd: Option<(f64, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,7 +65,7 @@ pub fn parse_line(line: &str) -> Response {
         // Some controllers (notably xTool) send a position report with no state word:
         // `<MPos:1.000,2.000,0.000>` instead of `<Idle|MPos:...>`.
         let stateless = first.starts_with("MPos:") || first.starts_with("WPos:");
-        let mut status = Status { state: if stateless { String::new() } else { first.to_string() }, mpos: None, wpos: None, wco: None };
+        let mut status = Status { state: if stateless { String::new() } else { first.to_string() }, mpos: None, wpos: None, wco: None, sd: None };
         for f in std::iter::once(first).filter(|_| stateless).chain(fields) {
             if let Some(v) = f.strip_prefix("MPos:") {
                 status.mpos = xyz(v);
@@ -71,6 +73,12 @@ pub fn parse_line(line: &str) -> Response {
                 status.wpos = xyz(v);
             } else if let Some(v) = f.strip_prefix("WCO:") {
                 status.wco = xyz(v);
+            } else if let Some(v) = f.strip_prefix("SD:") {
+                if let Some((pct, file)) = v.split_once(',') {
+                    if let Ok(pct) = pct.trim().parse::<f64>() {
+                        status.sd = Some((pct, file.to_string()));
+                    }
+                }
             }
         }
         return Response::Status(status);
@@ -154,5 +162,7 @@ mod tests {
         let Response::Status(s) = parse_line("<WPos:10,20,30>") else { panic!() };
         assert_eq!(s.state, "");
         assert_eq!(s.wpos, Some(Position { x: 10.0, y: 20.0, z: 30.0, a: None }));
+        let Response::Status(s) = parse_line("<Run|MPos:0,0,0|SD:42.5,/job.gcode>") else { panic!() };
+        assert_eq!(s.sd, Some((42.5, "/job.gcode".into())));
     }
 }

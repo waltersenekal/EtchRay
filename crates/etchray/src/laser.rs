@@ -155,6 +155,18 @@ pub struct LaserSettings {
     pub end_gcode: String,
     /// G-code: air assist with M7 instead of M8.
     pub air_m7: bool,
+    /// FluidNC web interface host for uploading jobs (empty = the network IP).
+    #[serde(default)]
+    pub fluid_host: String,
+    /// FluidNC web interface HTTP port.
+    #[serde(default = "default_fluid_port")]
+    pub fluid_http_port: u16,
+    /// FluidNC storage for uploaded jobs.
+    #[serde(default)]
+    pub fluid_storage: er_grbl::fluid::Storage,
+    /// File name used when uploading a job to FluidNC.
+    #[serde(default = "default_fluid_file")]
+    pub fluid_file: String,
     /// G-code: raise DTR when opening the port (resets Arduino-style boards).
     pub dtr: bool,
     /// G-code: the machine has a Z axis, used for each layer's Z offset and step per pass.
@@ -649,6 +661,14 @@ fn default_tcp_port() -> u16 {
     23
 }
 
+fn default_fluid_port() -> u16 {
+    80
+}
+
+fn default_fluid_file() -> String {
+    "etchray.gcode".into()
+}
+
 fn default_k40_power_scale() -> f64 {
     30.0
 }
@@ -690,6 +710,10 @@ impl Default for LaserSettings {
             start_gcode: String::new(),
             end_gcode: String::new(),
             air_m7: false,
+            fluid_host: String::new(),
+            fluid_http_port: default_fluid_port(),
+            fluid_storage: er_grbl::fluid::Storage::Sd,
+            fluid_file: default_fluid_file(),
             dtr: true,
             z_axis: false,
             z_reversed: false,
@@ -727,6 +751,8 @@ pub enum LaserAction {
     /// Trace the job's outline (convex box) with the laser on at very low power.
     FrameOutline,
     Start,
+    /// Upload the job to FluidNC's SD card/flash and run it from the controller.
+    FluidStart,
     /// Hand the design to the farm server instead of cutting it here.
     SendToFarm,
     Preview,
@@ -1509,6 +1535,53 @@ impl Laser {
         Ok(confirmed)
     }
 
+    /// Uploads the job to FluidNC's SD card or flash over its web interface and starts it there.
+    pub fn start_fluidnc(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
+        let job = self.output_job(job);
+        self.check_placed(&job, bed)?;
+        let placement = self.job_placement(&job, bed)?;
+        let cfg = self.machine(bed);
+        let start = self.head_position(bed).unwrap_or(Point::ORIGIN);
+        let stats = job.stats(start, cfg.rapid_speed);
+        let host = if !self.settings.fluid_host.trim().is_empty() {
+            self.settings.fluid_host.trim().to_string()
+        } else if self.settings.network {
+            self.settings.ip.trim().to_string()
+        } else {
+            String::new()
+        };
+        if host.is_empty() {
+            return Err("Enter the FluidNC web address (the machine's IP or hostname) under 'Run from controller (FluidNC)' in the Laser panel first.".into());
+        }
+        let storage = self.settings.fluid_storage;
+        let name = er_grbl::fluid::safe_file_name(&self.settings.fluid_file);
+        let mut summary = format!(
+            "{title}\n\n{} layer(s), {:.0} mm of burning, about {}.\nThe job will be uploaded to {host} and run from the controller's {} as {name}.",
+            job.layers.len(),
+            stats.cut_mm,
+            crate::dialogs::format_duration(stats.seconds),
+            storage.label(),
+        );
+        for (i, why) in &job.skipped {
+            summary += &format!("\nLayer {}: {why}", er_doc::layer_label(*i));
+        }
+        for layer in &job.layers {
+            if layer.settings.output && !layer.settings.visible {
+                summary += &format!("\nLayer {} is hidden in the editor but Output is on, so it will still be sent to the laser.", er_doc::layer_label(layer.index));
+            }
+        }
+        summary += "\n\nMake sure the lid is closed, the exhaust and air assist are on, and the material is in place.";
+        let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show() == rfd::MessageDialogResult::Ok;
+        if confirmed {
+            let map = move |p: Point| placement.to_machine(p);
+            let gcode = er_grbl::generate(&crate::device::to_gcode_layers(to_machine_job(&job, map)), &self.gcode_options()).join("\n") + "\n";
+            *self.live_job.borrow_mut() = Some(placement);
+            self.device.send(DeviceCmd::FluidUploadRun { host, port: self.settings.fluid_http_port, storage, name, gcode });
+            self.job_estimate.set(Some(stats.seconds));
+        }
+        Ok(confirmed)
+    }
+
     /// Moves the head (laser off) to a design point, or as near as the work area allows. Returns
     /// false if the point was outside it, so the head stopped at the edge.
     pub fn move_to_design(&self, bed: (f64, f64), p: Point) -> bool {
@@ -1904,6 +1977,32 @@ impl Laser {
                 action = Some(LaserAction::SendToFarm);
             }
         });
+        if self.settings.controller == ControllerKind::Grbl && self.settings.dialect.is_grbl() {
+            ui.collapsing("Run from controller (FluidNC)", |ui| {
+                egui::Grid::new("fluidnc-panel").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                    ui.label("Web address").tip("FluidNC web interface host or IP; empty uses the network address in Devices");
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.fluid_host).desired_width(150.0).hint_text(if self.settings.network { self.settings.ip.as_str() } else { "192.168.1.50" }));
+                    ui.end_row();
+                    ui.label("HTTP port");
+                    ui.add(egui::DragValue::new(&mut self.settings.fluid_http_port).range(1..=65535));
+                    ui.end_row();
+                    ui.label("Storage");
+                    ui.horizontal(|ui| {
+                        for s in er_grbl::fluid::Storage::ALL {
+                            ui.radio_value(&mut self.settings.fluid_storage, s, s.label());
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("File name");
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.fluid_file).desired_width(150.0));
+                    ui.end_row();
+                });
+                if ui.add_enabled(connected && !self.device.job_running(), egui::Button::new("Upload and run")).tip("Upload the G-code over FluidNC's web interface and start it from SD/flash; progress comes from the controller's SD: status").clicked() {
+                    action = Some(LaserAction::FluidStart);
+                }
+                ui.weak("The controller runs the uploaded file itself, so the job continues if the network connection drops. Upload needs the FluidNC web interface.");
+            });
+        }
         let rotary_supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.settings.cut_selected, "Burn selected shapes only").tip("Send only the selected shapes; leave it off to send the whole design");

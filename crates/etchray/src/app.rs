@@ -1877,7 +1877,7 @@ impl EtchRayApp {
             return;
         }
         let bed = self.doc.bed_size;
-        let start_title = if matches!(action, LaserAction::Start) {
+        let start_title = if matches!(action, LaserAction::Start | LaserAction::FluidStart) {
             self.start_title_with_outline_warnings("Start this job on the laser?")
         } else {
             String::new()
@@ -1912,6 +1912,13 @@ impl EtchRayApp {
                 if sent {
                     self.laser.lp2_frame_until.set(None);
                     self.status = "Sending job…".into();
+                    self.after_job_sent();
+                }
+            }),
+            LaserAction::FluidStart => self.laser.start_fluidnc(&job, bed, &start_title).map(|sent| {
+                if sent {
+                    self.laser.lp2_frame_until.set(None);
+                    self.status = "Uploading job to FluidNC…".into();
                     self.after_job_sent();
                 }
             }),

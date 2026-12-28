@@ -263,7 +263,7 @@ impl Grbl {
         if !self.has_realtime_status() {
             let lines = self.console("M114", timeout)?;
             let pos = lines.iter().find_map(|l| parse_m114(l)).ok_or(GrblError::Timeout("position"))?;
-            let status = Status { state: if self.held { "Hold".into() } else { "Idle".into() }, mpos: None, wpos: Some(pos), wco: None };
+            let status = Status { state: if self.held { "Hold".into() } else { "Idle".into() }, mpos: None, wpos: Some(pos), wco: None, sd: None };
             self.last_status = Some(status.clone());
             return Ok(status);
         }

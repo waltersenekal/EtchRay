@@ -235,6 +235,7 @@
   <li>Use <b>Read from machine</b> to fetch the work area from <span class="code">$130</span> and <span class="code">$131</span>. Before a job starts, the work-area check also adds the controller's reported work offset (WCO), so a saved offset cannot move a job off the bed unnoticed.</li>
   <li>EtchRay reads the controller's maximum speeds from <span class="code">$110</span> and <span class="code">$111</span> where available, and caps layer and test-pattern speeds to them.</li>
   <li>If the board resets when the port opens, turn DTR off in the machine settings.</li>
+  <li>FluidNC: expand <b>Run from controller (FluidNC)</b> in the Laser panel, set the web address (or leave it empty to use the network address) and port (80 by default), choose SD card or Flash (LocalFS), and click <b>Upload and run</b>. The G-code is uploaded over FluidNC's web interface and started with <span class="code">$SD/Run</span> or <span class="code">$LocalFS/Run</span>; progress comes from the controller's <span class="code">SD:</span> status, so the job continues if the computer disconnects.</li>
 </ul>
 
 <h3>Ruida</h3>

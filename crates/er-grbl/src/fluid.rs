@@ -122,6 +122,146 @@ pub fn probe(host: &str, port: u16, connect_timeout: Duration, timeout: Duration
     parse_esp800(&body)
 }
 
+/// FluidNC storage: SD card or internal flash (LocalFS).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Storage {
+    #[default]
+    Sd,
+    Flash,
+}
+
+impl Storage {
+    pub const ALL: [Storage; 2] = [Storage::Sd, Storage::Flash];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Storage::Sd => "SD card",
+            Storage::Flash => "Flash (LocalFS)",
+        }
+    }
+
+    fn http_path(self) -> &'static str {
+        match self {
+            Storage::Sd => "/upload",
+            Storage::Flash => "/files",
+        }
+    }
+
+    fn command_prefix(self) -> &'static str {
+        match self {
+            Storage::Sd => "$SD",
+            Storage::Flash => "$LocalFS",
+        }
+    }
+}
+
+/// File name for the controller: only letters, digits, `-` and `_`, ending in `.gcode`.
+pub fn safe_file_name(name: &str) -> String {
+    let lower = name.trim().to_ascii_lowercase();
+    let stem = lower.strip_suffix(".gcode").or_else(|| lower.strip_suffix(".nc")).or_else(|| lower.strip_suffix(".gc")).unwrap_or(&lower);
+    let mut out = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let stem = out.trim_matches('-');
+    let stem = if stem.is_empty() { "etchray" } else { stem };
+    format!("{stem}.gcode")
+}
+
+/// FluidNC command that runs a file from the selected storage.
+pub fn run_command(storage: Storage, name: &str) -> String {
+    let name = safe_file_name(name);
+    format!("{}/Run=/{name}", storage.command_prefix())
+}
+
+fn multipart(boundary: &str, name: &str, data: &[u8]) -> Vec<u8> {
+    let file = format!("/{}", name.trim_start_matches('/'));
+    let mut b = Vec::with_capacity(data.len() + 512);
+    let field = |b: &mut Vec<u8>, k: &str, v: &str| {
+        b.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
+    };
+    field(&mut b, "path", "/");
+    field(&mut b, &format!("{file}S"), &data.len().to_string());
+    b.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"myfile[]\"; filename=\"{file}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes(),
+    );
+    b.extend_from_slice(data);
+    b.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    b
+}
+
+/// Sends one HTTP request and returns the status and body.
+fn request(host: &str, port: u16, method: &str, path: &str, content_type: Option<&str>, body: &[u8], timeout: Duration) -> Result<(u16, String), String> {
+    let addr: SocketAddr = (host, port).to_socket_addrs().map_err(|e| format!("{host}: {e}"))?.next().ok_or_else(|| format!("{host}: address not found"))?;
+    let mut stream = TcpStream::connect_timeout(&addr, timeout.min(Duration::from_secs(5))).map_err(|e| format!("{addr}: {e}"))?;
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(120)));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: EtchRay\r\n");
+    if let Some(ct) = content_type {
+        head.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    if method != "GET" || !body.is_empty() {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
+    for chunk in body.chunks(8192) {
+        stream.write_all(chunk).map_err(|e| e.to_string())?;
+    }
+    stream.flush().map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + timeout;
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 8192];
+    while Instant::now() < deadline && raw.len() < 8 * 1024 * 1024 {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(end) = find(&raw, b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();
+                    if let Some(len) = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        && raw.len() >= end + 4 + len
+                    {
+                        break;
+                    }
+                    if head.contains("transfer-encoding: chunked") && raw.ends_with(b"0\r\n\r\n") {
+                        break;
+                    }
+                }
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
+            Err(e) => return Err(format!("read failed: {e}")),
+        }
+    }
+    parse_response_bytes(&raw).ok_or_else(|| "invalid reply from the controller".into())
+}
+
+/// Uploads G-code to the FluidNC SD card or flash over its web interface.
+pub fn upload(host: &str, port: u16, storage: Storage, name: &str, data: &[u8], progress: &mut dyn FnMut(usize, usize)) -> Result<(), String> {
+    let name = safe_file_name(name);
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1) ^ (std::process::id() as u128);
+    let boundary = format!("----EtchRay{seed:032x}");
+    let body = multipart(&boundary, &name, data);
+    let total = body.len();
+    progress(0, total);
+    let ct = format!("multipart/form-data; boundary={boundary}");
+    let (status, reply) = request(host, port, "POST", storage.http_path(), Some(&ct), &body, Duration::from_secs(60))?;
+    progress(total, total);
+    if !(200..300).contains(&status) {
+        let msg: String = reply.trim().chars().take(200).collect();
+        return Err(format!("upload failed (HTTP {status}){}", if msg.is_empty() { String::new() } else { format!(": {msg}") }));
+    }
+    Ok(())
+}
+
 fn parse_response_bytes(raw: &[u8]) -> Option<(u16, String)> {
     let end = find(raw, b"\r\n\r\n")?;
     let head = String::from_utf8_lossy(&raw[..end]);
@@ -182,6 +322,50 @@ mod tests {
         let info = probe("127.0.0.1", port, Duration::from_millis(500), Duration::from_secs(2)).expect("FluidNC");
         let _ = srv.join().unwrap();
         assert_eq!(info.version, "FluidNC v3.7.8");
+    }
+
+    #[test]
+    fn upload_posts_multipart_to_sd_and_flash_and_sanitizes_names() {
+        assert_eq!(safe_file_name("My Design (v2).nc"), "my-design-v2.gcode");
+        assert_eq!(safe_file_name("..."), "etchray.gcode");
+        assert_eq!(run_command(Storage::Sd, "job.gcode"), "$SD/Run=/job.gcode");
+        assert_eq!(run_command(Storage::Flash, "job.gcode"), "$LocalFS/Run=/job.gcode");
+        let data = b"G21\nG90\nG0 X1\n";
+        for (storage, path) in [(Storage::Sd, "/upload"), (Storage::Flash, "/files")] {
+            let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = srv.local_addr().unwrap().port();
+            let reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+            let h = std::thread::spawn(move || {
+                let (mut c, _) = srv.accept().unwrap();
+                c.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+                let mut got = Vec::new();
+                let mut buf = [0u8; 8192];
+                loop {
+                    match c.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                        Err(_) => break,
+                    }
+                    if got.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let head_end = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                        let head = String::from_utf8_lossy(&got[..head_end]).to_ascii_lowercase();
+                        let len = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                        if got.len() >= head_end + len {
+                            break;
+                        }
+                    }
+                }
+                let _ = c.write_all(reply.as_bytes());
+                got
+            });
+            upload("127.0.0.1", port, storage, "My Job", data, &mut |_, _| {}).expect("upload");
+            let req = h.join().unwrap();
+            let text = String::from_utf8_lossy(&req);
+            assert!(text.starts_with(&format!("POST {path} HTTP/1.1\r\n")), "{text}");
+            assert!(text.contains(&format!("name=\"/my-job.gcodeS\"\r\n\r\n{}", data.len())), "{text}");
+            assert!(text.contains("filename=\"/my-job.gcode\""), "{text}");
+            assert!(req.windows(data.len()).any(|w| w == data), "file bytes embedded unchanged");
+        }
     }
 
     #[test]
