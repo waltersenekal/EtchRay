@@ -107,7 +107,9 @@ Update checks can install the new version the same way EtchRay was installed: an
 alongside the old one, a portable executable or Windows zip is replaced in place, a Debian package
 is installed with apt, and the Windows installer runs silently when EtchRay restarts. Downloads
 are verified against the release's `SHA256SUMS.txt` first. Releases now also publish the Inno Setup
-`EtchRay-<version>-windows-x86_64-setup.exe`.
+`EtchRay-<version>-windows-x86_64-setup.exe`. The Flatpak build is updated through Flatpak itself
+(your software centre, a configured remote, or installing a newer `.flatpak` bundle), not by
+EtchRay replacing its own files.
 
 ---
 
@@ -349,7 +351,7 @@ You can also drag files onto the window to import them.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Windows releases include an installer (`EtchRay-<version>-windows-x86_64-setup.exe`) and a portable zip. Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle; the farm server is also published as a Docker image at `ghcr.io/waltersenekal/etchray-farm` (see [GitHub Packages](https://github.com/waltersenekal?tab=packages&repo_name=EtchRay)). The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Windows releases include an installer (`EtchRay-<version>-windows-x86_64-setup.exe`) and a portable zip. Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage, a single-file `.flatpak` bundle and the EtchRay Farm server bundle; the farm server is also published as a Docker image at `ghcr.io/waltersenekal/etchray-farm` (see [GitHub Packages](https://github.com/waltersenekal?tab=packages&repo_name=EtchRay)). The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 **macOS downloads are temporarily paused.** GitHub-hosted macOS runners are capacity-constrained and release jobs kept timing out waiting for one, so prebuilt macOS app/DMG downloads are not attached to releases for now. macOS users can build locally from source with the Xcode command-line tools and `sh scripts/macos-app.sh` (see below); prebuilt macOS downloads will return when GitHub has enough macOS capacity.
 
@@ -405,15 +407,16 @@ It writes `dist/EtchRay-<version>-windows-x86_64-setup.exe`. The release workflo
 
 The Windows installer and zip are unsigned, so Windows SmartScreen may warn on first run.
 
-**Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb` or AppImage:
+**Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb`, AppImage or Flatpak bundle:
 
 ```bash
 python3 scripts/package.py --platform linux --version "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" --binary target/release/etchray
 sh scripts/linux-deb.sh
 sh scripts/linux-appimage.sh
+sh scripts/linux-flatpak.sh
 ```
 
-The `.deb` installs `etchray` with its application-menu entry, icons, documentation and a desktop shortcut for the installing user; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
+The `.deb` installs `etchray` with its application-menu entry, icons, documentation and a desktop shortcut for the installing user; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration. The single-file Flatpak bundle is built from `packaging/flatpak/com.etchray.EtchRay.yml`; install it with `flatpak install --user ./dist/EtchRay-*-linux-x86_64.flatpak` (it pulls the Freedesktop 26.08 runtime from Flathub). Building it needs `flatpak` and `flatpak-builder` (or the `org.flatpak.Builder` app), the Freedesktop 26.08 runtime/SDK from Flathub, and the `org.freedesktop.Sdk.Extension.rust-stable` and `org.freedesktop.Sdk.Extension.llvm22` extensions. The bundle grants network and device access so USB serial lasers, cameras and Ethernet controllers work; user-installed fonts are exposed read-only. Regenerate `packaging/flatpak/cargo-sources.json` from `Cargo.lock` with `flatpak-cargo-generator.py` when dependencies change.
 
 EtchRay has no telemetry and does not contact an EtchRay server. It uses the network only for a laser controller you configure (for example Ruida over Ethernet or a network G-code bridge), to check GitHub for a newer release when update checks are enabled, and for the optional remote-monitoring page on the local network. See [PRIVACY.md](PRIVACY.md) for the details.
 
@@ -617,7 +620,7 @@ version rules and the repository settings it needs.
 - [ ] Print-and-cut
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
-- [x] Linux `.deb` and AppImage packages alongside the portable archive
+- [x] Linux `.deb`, AppImage and Flatpak bundle packages alongside the portable archive
 - [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2/M3 Nano driver (including M3 hardware PWM), Moshiboard driver and Newly driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 

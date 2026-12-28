@@ -46,7 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key>
     <string>EtchRay</string>
     <key>CFBundleIdentifier</key>
-    <string>org.etchray.EtchRay</string>
+    <string>com.etchray.EtchRay</string>
     <key>CFBundleExecutable</key>
     <string>etchray</string>
     <key>CFBundleIconFile</key>

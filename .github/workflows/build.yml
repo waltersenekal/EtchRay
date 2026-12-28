@@ -149,3 +149,48 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 7
+
+  flatpak:
+    name: Flatpak bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Verify version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$version" != "${{ inputs.version }}" ]; then
+            echo "::error::Cargo.toml says $version, expected ${{ inputs.version }}"
+            exit 1
+          fi
+
+      - name: Install Flatpak runtimes
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//26.08 \
+            org.freedesktop.Sdk.Extension.llvm22//26.08
+
+      - name: Build Flatpak bundle
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: sh scripts/linux-flatpak.sh
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: etchray-flatpak-linux-x86_64
+          path: dist/EtchRay-*-linux-x86_64.flatpak
+          if-no-files-found: error
+          retention-days: 7
