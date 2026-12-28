@@ -78,6 +78,60 @@ impl MachineConfig {
     }
 }
 
+/// Largest allowed scanning offset, in mm.
+pub const SCAN_OFFSET_MAX: f64 = 20.0;
+/// Most rows accepted in a scanning-offset table.
+pub const SCAN_OFFSET_MAX_ROWS: usize = 50;
+
+/// One row of the bidirectional scanning-offset table.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ScanOffsetRow {
+    /// Layer speed in mm/s.
+    pub speed: f64,
+    /// Shift along the scan travel direction in mm.
+    pub offset: f64,
+}
+
+/// Bidirectional scanning offset by speed: shifts raster scan spans along their travel
+/// direction to compensate for controller scanning lag (ghosted/doubled edges).
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ScanOffset {
+    pub enabled: bool,
+    pub rows: Vec<ScanOffsetRow>,
+}
+
+impl ScanOffset {
+    /// Offset in mm for a layer speed in mm/s: linear between rows, linear extension beyond the
+    /// first/last row, clamped to ±20 mm. A single row is a constant; off/empty is 0.
+    pub fn at(&self, speed_mm_s: f64) -> f64 {
+        if !self.enabled || !speed_mm_s.is_finite() {
+            return 0.0;
+        }
+        let mut rows: Vec<(f64, f64)> = self
+            .rows
+            .iter()
+            .filter(|r| r.speed.is_finite() && r.speed > 0.0 && r.offset.is_finite())
+            .map(|r| (r.speed, r.offset))
+            .collect();
+        if rows.is_empty() {
+            return 0.0;
+        }
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.dedup_by(|a, b| a.0 == b.0);
+        if rows.len() == 1 {
+            return rows[0].1.clamp(-SCAN_OFFSET_MAX, SCAN_OFFSET_MAX);
+        }
+        let mut i = 1;
+        while i < rows.len() - 1 && rows[i].0 < speed_mm_s {
+            i += 1;
+        }
+        let (a, b) = (rows[i - 1], rows[i]);
+        let t = (speed_mm_s - a.0) / (b.0 - a.0);
+        (a.1 + (b.1 - a.1) * t).clamp(-SCAN_OFFSET_MAX, SCAN_OFFSET_MAX)
+    }
+}
+
 /// A polyline moved along at the layer's speed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobPath {
@@ -337,9 +391,18 @@ impl Job {
     /// Only scan fills and images change; lines, offset fills and contour rings stay as designed.
     /// Feature idea follows KizamuBeam's scanning offset (GPL-3.0-or-later; see NOTICE).
     pub fn apply_scan_offset(&mut self, offset: f64) {
-        if offset.abs() < 1e-9 {
+        self.apply_scan_offset_per_layer(|_| offset);
+    }
+
+    /// Applies the scanning-offset table, choosing the offset from each layer's speed (mm/s).
+    pub fn apply_scan_offset_table(&mut self, table: &ScanOffset) {
+        if !table.enabled || table.rows.is_empty() {
             return;
         }
+        self.apply_scan_offset_per_layer(|speed| table.at(speed));
+    }
+
+    fn apply_scan_offset_per_layer(&mut self, offset_at: impl Fn(f64) -> f64) {
         for layer in &mut self.layers {
             let raster = match layer.settings.mode {
                 LayerMode::Fill | LayerMode::FillThenLine => !layer.settings.offset_fill,
@@ -347,6 +410,10 @@ impl Job {
                 LayerMode::Line => false,
             };
             if !raster {
+                continue;
+            }
+            let offset = offset_at(layer.settings.speed);
+            if offset.abs() < 1e-9 {
                 continue;
             }
             for path in &mut layer.paths {
@@ -591,6 +658,52 @@ mod tests {
         assert_eq!(p[4].points, vec![Point::new(5.0, 12.0), Point::new(10.0, 12.0)]);
         assert_eq!(job.layers[1].paths[0].points, vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)]);
         assert_eq!(job.layers[2].paths[0].points, vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)]);
+    }
+
+    #[test]
+    fn scan_offset_table_interpolates_and_clamps() {
+        let table = ScanOffset {
+            enabled: true,
+            rows: vec![
+                ScanOffsetRow { speed: 100.0, offset: 0.5 },
+                ScanOffsetRow { speed: 300.0, offset: 1.5 },
+            ],
+        };
+        assert!((table.at(100.0) - 0.5).abs() < 1e-9);
+        assert!((table.at(200.0) - 1.0).abs() < 1e-9);
+        assert!((table.at(400.0) - 2.0).abs() < 1e-9, "linear extension past the last row");
+        assert!((table.at(0.0) - 0.0).abs() < 1e-9, "linear extension below the first row");
+        let steep = ScanOffset { enabled: true, rows: vec![ScanOffsetRow { speed: 1.0, offset: 0.0 }, ScanOffsetRow { speed: 2.0, offset: 1.0 }] };
+        assert_eq!(steep.at(1000.0), SCAN_OFFSET_MAX, "clamped to ±20 mm");
+        let constant = ScanOffset { enabled: true, rows: vec![ScanOffsetRow { speed: 10.0, offset: 0.25 }] };
+        assert_eq!(constant.at(999.0), 0.25);
+        assert_eq!(ScanOffset { enabled: false, rows: table.rows.clone() }.at(200.0), 0.0);
+    }
+
+    #[test]
+    fn scan_offset_table_uses_each_layer_speed() {
+        let mut job = Job {
+            layers: vec![
+                JobLayer {
+                    index: 0,
+                    settings: Layer { mode: LayerMode::Fill, speed: 100.0, ..Layer::new(0) },
+                    paths: vec![JobPath::burn(vec![Point::new(10.0, 5.0), Point::new(20.0, 5.0)])],
+                },
+                JobLayer {
+                    index: 1,
+                    settings: Layer { mode: LayerMode::Fill, speed: 300.0, ..Layer::new(1) },
+                    paths: vec![JobPath::burn(vec![Point::new(10.0, 5.0), Point::new(20.0, 5.0)])],
+                },
+            ],
+            skipped: Vec::new(),
+        };
+        let table = ScanOffset {
+            enabled: true,
+            rows: vec![ScanOffsetRow { speed: 100.0, offset: 0.5 }, ScanOffsetRow { speed: 300.0, offset: 1.5 }],
+        };
+        job.apply_scan_offset_table(&table);
+        assert_eq!(job.layers[0].paths[0].points[0], Point::new(10.5, 5.0));
+        assert_eq!(job.layers[1].paths[0].points[0], Point::new(11.5, 5.0));
     }
 
     #[test]

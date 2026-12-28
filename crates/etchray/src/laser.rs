@@ -145,6 +145,9 @@ pub struct LaserSettings {
     /// direction to compensate for scan lag. Lines and offset fills are not changed.
     #[serde(default)]
     pub scan_offset: f64,
+    /// Bidirectional scanning offset by speed (mm/s); used when enabled.
+    #[serde(default)]
+    pub scan_offsets: er_job::ScanOffset,
     /// How fill line spacing is chosen: each layer's interval, or the spot size and overlap.
     pub fill_spacing: FillSpacing,
     /// Overlap between fill lines, percent (used with [`FillSpacing::Overlap`]): 25 % means each
@@ -653,6 +656,13 @@ impl DeviceProfile {
         s.home_on_connect = d.home_on_startup;
         s.speed_unit = s.controller.default_speed_unit();
         s.macros = d.macros.iter().map(|(label, gcode)| Macro { label: label.clone(), gcode: gcode.clone() }).collect();
+        if !d.scan_offsets.is_empty() {
+            // LightBurn imports scanning offsets switched off, like the LightBurn setting itself.
+            s.scan_offsets = er_job::ScanOffset {
+                enabled: false,
+                rows: d.scan_offsets.iter().map(|&(speed, offset)| er_job::ScanOffsetRow { speed, offset }).collect(),
+            };
+        }
         Ok(Self { name: d.name.clone(), settings: s })
     }
 }
@@ -705,6 +715,7 @@ impl Default for LaserSettings {
             bed: (600.0, 400.0),
             spot_size: 0.1,
             scan_offset: 0.0,
+            scan_offsets: er_job::ScanOffset::default(),
             fill_spacing: FillSpacing::Interval,
             fill_overlap: 25.0,
             start_gcode: String::new(),
@@ -1284,7 +1295,11 @@ impl Laser {
     /// The job as it is sent to the machine: rotary clipping plus scanning offset.
     fn output_job(&self, job: &Job) -> Job {
         let mut job = self.rotary_clipped(job);
-        job.apply_scan_offset(self.settings.scan_offset);
+        if self.settings.scan_offsets.enabled && !self.settings.scan_offsets.rows.is_empty() {
+            job.apply_scan_offset_table(&self.settings.scan_offsets);
+        } else {
+            job.apply_scan_offset(self.settings.scan_offset);
+        }
         job
     }
 
@@ -2408,7 +2423,38 @@ impl Laser {
                     units.drag(ui, &mut self.settings.spot_size, 0.01..=5.0);
                     ui.end_row();
                     ui.label("Scanning offset").tip("Shifts every fill/image scan line along its travel direction (mm) to compensate for bidirectional ghosting. Positive moves towards the end of the line; lines and offset fills are unchanged. Preview shows the design.");
-                    ui.add(egui::DragValue::new(&mut self.settings.scan_offset).range(-20.0..=20.0).speed(0.01).suffix(" mm"));
+                    ui.vertical(|ui| {
+                        let so = &mut self.settings.scan_offsets;
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut so.enabled, "Use speed table").tip("Use a table of scanning offsets by layer speed instead of the single offset below");
+                            if so.enabled && so.rows.len() < er_job::SCAN_OFFSET_MAX_ROWS && ui.small_button("+ Add row").clicked() {
+                                let (speed, offset) = so.rows.last().map(|r| (r.speed + 100.0, r.offset)).unwrap_or((100.0, 0.2));
+                                so.rows.push(er_job::ScanOffsetRow { speed, offset });
+                            }
+                        });
+                        if so.enabled {
+                            let mut remove = None;
+                            egui::Grid::new("scan-offset-table").num_columns(3).spacing([6.0, 3.0]).show(ui, |ui| {
+                                ui.weak("Speed (mm/s)");
+                                ui.weak("Offset (mm)");
+                                ui.label("");
+                                ui.end_row();
+                                for (i, row) in so.rows.iter_mut().enumerate() {
+                                    ui.add(egui::DragValue::new(&mut row.speed).range(1.0..=100_000.0).speed(10.0));
+                                    ui.add(egui::DragValue::new(&mut row.offset).range(-20.0..=20.0).speed(0.01));
+                                    if ui.small_button("×").tip("Remove this row").clicked() {
+                                        remove = Some(i);
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                            if let Some(i) = remove {
+                                so.rows.remove(i);
+                            }
+                        } else {
+                            ui.add(egui::DragValue::new(&mut self.settings.scan_offset).range(-20.0..=20.0).speed(0.01).suffix(" mm"));
+                        }
+                    });
                     ui.end_row();
                     ui.label("Fill spacing").tip("Use each layer's own interval, or work it out from the spot: 25 % overlap means each line covers a quarter of the one before, so spacing is 75 % of the spot.");
                     ui.horizontal(|ui| {

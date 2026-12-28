@@ -40,8 +40,9 @@ them or by MeerK40t.
 Portions of the controller discovery probe (`crates/er-grbl/src/probe.rs`), FluidNC web-interface
 discovery and SD/flash job upload (`crates/er-grbl/src/fluid.rs`, `crates/etchray/src/{device,laser,app}.rs`),
 xTool D1 firmware handling
-(`crates/er-grbl/src/{gcode,probe,protocol,stream}.rs`), the scanning offset idea
-(`crates/er-job/src/lib.rs`, `crates/etchray/src/laser.rs`), work-offset-aware work-area checks
+(`crates/er-grbl/src/{gcode,probe,protocol,stream}.rs`), the scanning offset idea and its
+speed table plus LightBurn `ReverseIntervals` import
+(`crates/er-job/src/lib.rs`, `crates/er-io/src/lbdev.rs`, `crates/etchray/src/laser.rs`), work-offset-aware work-area checks
 and visibility-vs-output warnings (`crates/etchray/src/{laser,panels}.rs`), Ruida scan-layer
 encoding (`crates/er-ruida/src/job.rs`) and the keep-awake sleep inhibitor
 (`crates/etchray/src/keep_awake.rs`) follow KizamuBeam
