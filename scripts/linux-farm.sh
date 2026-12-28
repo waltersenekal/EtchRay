@@ -52,6 +52,7 @@ cp -R "$WEB"/. "$STAGE/web/"
 cp docs/farm-bundle-README.md "$STAGE/README.md"
 cp CHANGELOG.md LICENSE NOTICE "$STAGE/"
 cp docker/farm-bundle/Dockerfile docker/farm-bundle/compose.yaml docker/farm-bundle/compose.host.yaml "$STAGE/"
+cp docker/compose.published.yaml "$STAGE/"
 install -m 755 docker/farm-bundle/entrypoint.sh "$STAGE/entrypoint.sh"
 for doc in docs/farm-getting-started.md docs/farm-design.md; do
     [ -f "$doc" ] && cp "$doc" "$STAGE/docs/"
@@ -87,4 +88,4 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
     echo "SHA-256: $(shasum -a 256 "$TAR" | cut -d' ' -f1)"
 fi
-echo "Package: $NAME/etchrayd, web/, Dockerfile, compose.yaml, compose.host.yaml, entrypoint.sh, README.md, docs/farm-getting-started.md, CHANGELOG.md, LICENSE, NOTICE, BUILD-INFO.txt"
+echo "Package: $NAME/etchrayd, web/, Dockerfile, compose.yaml, compose.host.yaml, compose.published.yaml, entrypoint.sh, README.md, docs/farm-getting-started.md, CHANGELOG.md, LICENSE, NOTICE, BUILD-INFO.txt"

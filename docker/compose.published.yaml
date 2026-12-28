@@ -1,0 +1,50 @@
+# EtchRay Farm from the published Docker image, with no source checkout or local build.
+#
+#   curl -fsSLO https://raw.githubusercontent.com/waltersenekal/EtchRay/main/docker/compose.published.yaml
+#   docker compose -f compose.published.yaml up -d
+#   docker exec etchrayd-dev cat /data/admin-token
+#
+# The image is ghcr.io/waltersenekal/etchray-farm; it defaults to latest. Pin a release with
+#   ETCHRAY_FARM_VERSION=0.3.7 docker compose -f compose.published.yaml up -d
+#
+# Host networking is used so the daemon can reach Ethernet machines (Ruida controllers reply to
+# UDP 40200) and Caddy can bind the HTTP/HTTPS ports configured in the console. Linux only.
+name: etchray-farm
+
+services:
+  etchrayd:
+    image: ghcr.io/waltersenekal/etchray-farm:${ETCHRAY_FARM_VERSION:-latest}
+    container_name: etchrayd-dev
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - etchray-data:/data
+    environment:
+      RUST_LOG: info
+      ETCHRAY_UPSTREAM: 127.0.0.1:8788
+      # Set a fixed admin token instead of the generated one:
+      # ETCHRAY_TOKEN: change-me-before-exposing-this
+    healthcheck:
+      test: ["CMD", "etchrayd", "--healthcheck"]
+      interval: 20s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: etchray-caddy
+    restart: unless-stopped
+    depends_on:
+      - etchrayd
+    network_mode: host
+    volumes:
+      - etchray-data:/data
+    # Waits for the daemon to write the Caddyfile, then reloads it whenever it changes.
+    command:
+      - sh
+      - -c
+      - while [ ! -s /data/Caddyfile ]; do sleep 1; done; exec caddy run --config /data/Caddyfile --adapter caddyfile --watch
+
+volumes:
+  etchray-data:

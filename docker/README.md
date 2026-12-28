@@ -1,5 +1,22 @@
 # EtchRay Farm in Docker
 
+## Published image
+
+Releases publish `ghcr.io/waltersenekal/etchray-farm:<version>` (and `:latest`). To run that image
+without building from source:
+
+```sh
+docker compose -f docker/compose.published.yaml up -d
+docker exec etchrayd-dev cat /data/admin-token   # first start only
+```
+
+`docker/compose.published.yaml` uses host networking (Linux only) and includes Caddy. Pin a release
+with `ETCHRAY_FARM_VERSION=0.3.7`, or track `latest` by default.
+
+The rest of this file covers building and running the source checkout for development.
+
+## Building from the source checkout
+
 The image contains the server and the built web console. The first start writes
 `/data/config.toml` with no machines; add them under **Machines** in the console. The Python
 simulators in `simulator/` use `/tmp/etchray-grbl` (GRBL) and `127.0.0.1:50200` (Ruida).
