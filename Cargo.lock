@@ -1833,10 +1833,12 @@ name = "er-camera"
 version = "0.3.7"
 dependencies = [
  "er-geom",
+ "image",
  "nokhwa",
  "objc",
  "serde",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

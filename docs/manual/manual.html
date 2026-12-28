@@ -712,7 +712,7 @@
 
 <h2>Camera and placement</h2>
 <ul>
-  <li>The <b>Camera</b> tab shows a live overlay on the bed.</li>
+  <li>The <b>Camera</b> tab shows a live overlay on the bed. Choose <b>Local camera</b> for a USB/built-in camera, or <b>Network stream</b> and enter a URL: HTTP(S) MJPEG streams (<span class="code">multipart/x-mixed-replace</span>) and JPEG snapshot URLs work directly; RTSP/RTMP URLs use <span class="code">ffmpeg</span> when it is installed in PATH. Self-signed HTTPS certificates can be allowed for a trusted local camera.</li>
   <li>Align it with a four-point target or the built-in alignment target.</li>
   <li><b>Detect items</b> finds items on the bed and outlines them as slots for <b>Place on Each Slot</b>.</li>
   <li><b>Fine tuning</b> corrects a small residual offset, scale or rotation after alignment without redoing it. <b>Export profile…</b> and <b>Import profile…</b> carry the alignment and fine tuning to another computer as a validated JSON file (256 KiB limit).</li>

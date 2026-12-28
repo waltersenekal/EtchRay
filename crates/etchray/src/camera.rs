@@ -24,6 +24,15 @@ pub struct CameraSettings {
     /// Item detection: brightness difference from the bed (0–255) and smallest item (mm²).
     pub detect_threshold: u8,
     pub detect_min_area: f64,
+    /// Use a network camera URL instead of a local camera device.
+    #[serde(default)]
+    pub use_network: bool,
+    /// Network camera URL: HTTP(S) MJPEG/snapshot or RTSP/RTMP (via ffmpeg).
+    #[serde(default)]
+    pub network_url: String,
+    /// Allow a self-signed HTTPS certificate for a local network camera.
+    #[serde(default)]
+    pub network_allow_invalid_tls: bool,
     /// Residual offset, scale and rotation after the four-point alignment.
     #[serde(default)]
     pub fine_tune: FineTune,
@@ -31,7 +40,7 @@ pub struct CameraSettings {
 
 impl Default for CameraSettings {
     fn default() -> Self {
-        Self { index: None, alignment: None, opacity: 0.8, target_inset: 30.0, target_power: 15.0, target_speed: 100.0, detect_threshold: 40, detect_min_area: 100.0, fine_tune: FineTune::default() }
+        Self { index: None, alignment: None, opacity: 0.8, target_inset: 30.0, target_power: 15.0, target_speed: 100.0, detect_threshold: 40, detect_min_area: 100.0, fine_tune: FineTune::default(), use_network: false, network_url: String::new(), network_allow_invalid_tls: false }
     }
 }
 
@@ -145,31 +154,64 @@ impl CameraUi {
         let mut action = None;
         let effective_alignment = self.effective_alignment(bed);
         egui::CollapsingHeader::new("Camera").id_salt("camera").show(ui, |ui| {
+            let mut switched = false;
             ui.horizontal(|ui| {
-                let name = self.settings.index.and_then(|i| self.cameras.iter().find(|c| c.0 == i).map(|c| c.1.clone())).unwrap_or_else(|| match self.settings.index {
-                    Some(i) => format!("Camera {i}"),
-                    None => "(choose)".into(),
-                });
-                egui::ComboBox::from_id_salt("camera-pick").selected_text(name).show_ui(ui, |ui| {
-                    for (i, n) in &self.cameras {
-                        ui.selectable_value(&mut self.settings.index, Some(*i), n);
-                    }
-                    if self.cameras.is_empty() {
-                        ui.weak(if er_camera::available() { "Press ⟳ to look for cameras" } else { er_camera::UNAVAILABLE });
-                    }
-                });
-                if ui.small_button("⟳").tip("Look for cameras").clicked() {
-                    self.cameras = er_camera::list_cameras();
-                }
-                if self.stream.is_some() {
-                    if ui.button("Stop").clicked() {
-                        self.stream = None;
-                        self.texture = None;
-                    }
-                } else if ui.add_enabled(self.settings.index.is_some(), egui::Button::new("Start")).clicked() {
-                    self.stream = self.settings.index.map(CameraStream::start);
-                }
+                switched |= ui.radio_value(&mut self.settings.use_network, false, "Local camera").changed();
+                switched |= ui.radio_value(&mut self.settings.use_network, true, "Network stream").changed();
             });
+            if switched {
+                self.stream = None;
+                self.texture = None;
+            }
+            if self.settings.use_network {
+                ui.horizontal(|ui| {
+                    ui.label("URL");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings.network_url)
+                            .desired_width(260.0)
+                            .hint_text("http://192.168.1.50/video or rtsp://…"),
+                    );
+                    if self.stream.is_some() {
+                        if ui.button("Stop").clicked() {
+                            self.stream = None;
+                            self.texture = None;
+                        }
+                    } else if ui.add_enabled(!self.settings.network_url.trim().is_empty(), egui::Button::new("Start")).clicked() {
+                        self.texture = None;
+                        self.stream = Some(CameraStream::start_network(self.settings.network_url.trim(), self.settings.network_allow_invalid_tls));
+                    }
+                });
+                ui.checkbox(&mut self.settings.network_allow_invalid_tls, "Allow self-signed HTTPS certificates")
+                    .tip("Only for an HTTPS camera on a trusted local network; takes effect when the stream starts");
+                ui.weak("HTTP(S): MJPEG stream (multipart/x-mixed-replace) or JPEG snapshot URL. RTSP/RTMP uses ffmpeg when installed in PATH.");
+            } else {
+                ui.horizontal(|ui| {
+                    let name = self.settings.index.and_then(|i| self.cameras.iter().find(|c| c.0 == i).map(|c| c.1.clone())).unwrap_or_else(|| match self.settings.index {
+                        Some(i) => format!("Camera {i}"),
+                        None => "(choose)".into(),
+                    });
+                    egui::ComboBox::from_id_salt("camera-pick").selected_text(name).show_ui(ui, |ui| {
+                        for (i, n) in &self.cameras {
+                            ui.selectable_value(&mut self.settings.index, Some(*i), n);
+                        }
+                        if self.cameras.is_empty() {
+                            ui.weak(if er_camera::available() { "Press ⟳ to look for cameras" } else { er_camera::UNAVAILABLE });
+                        }
+                    });
+                    if ui.small_button("⟳").tip("Look for cameras").clicked() {
+                        self.cameras = er_camera::list_cameras();
+                    }
+                    if self.stream.is_some() {
+                        if ui.button("Stop").clicked() {
+                            self.stream = None;
+                            self.texture = None;
+                        }
+                    } else if ui.add_enabled(self.settings.index.is_some(), egui::Button::new("Start")).clicked() {
+                        self.texture = None;
+                        self.stream = self.settings.index.map(CameraStream::start);
+                    }
+                });
+            }
             if let Some(e) = self.stream.as_ref().and_then(CameraStream::error) {
                 ui.colored_label(Color32::from_rgb(200, 60, 40), format!("Camera error: {e}"));
             }

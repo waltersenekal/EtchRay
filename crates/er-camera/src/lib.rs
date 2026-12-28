@@ -2,6 +2,7 @@
 
 pub mod detect;
 pub mod homography;
+mod network;
 pub mod profile;
 
 pub use homography::Homography;
@@ -97,6 +98,27 @@ impl CameraStream {
             // A panic inside the camera library (see `open_camera`) ends only the camera.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| capture_loop(index, &l, &s)))
                 .unwrap_or_else(|_| Err("The camera stopped unexpectedly. Try starting it again, or another camera.".into()));
+            if let Err(msg) = result {
+                *e.lock().unwrap() = Some(msg);
+            }
+        });
+        if let Err(err) = spawned {
+            *error.lock().unwrap() = Some(err.to_string());
+        }
+        Self { latest, error, stop }
+    }
+
+    /// Opens a network camera: an HTTP(S) MJPEG stream or JPEG snapshot URL, or an RTSP/RTMP
+    /// stream through `ffmpeg` when it is installed.
+    pub fn start_network(url: &str, allow_invalid_tls: bool) -> Self {
+        let latest = Arc::new(Mutex::new(None));
+        let error = Arc::new(Mutex::new(None));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (l, e, s) = (latest.clone(), error.clone(), stop.clone());
+        let url = url.to_string();
+        let spawned = thread::Builder::new().name(CAMERA_THREAD.into()).spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| network::capture(&url, allow_invalid_tls, &l, &s)))
+                .unwrap_or_else(|_| Err("The network camera stopped unexpectedly. Try starting it again.".into()));
             if let Err(msg) = result {
                 *e.lock().unwrap() = Some(msg);
             }
