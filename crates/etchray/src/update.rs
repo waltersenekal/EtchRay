@@ -63,6 +63,8 @@ pub enum UpdateCheck {
 pub enum InstallMethod {
     /// Installed from the project's Debian package (`/usr/bin/etchray`).
     LinuxDeb { exe: PathBuf },
+    /// Running from a Flatpak sandbox; updates come from Flatpak/Flathub, not this program.
+    Flatpak { exe: PathBuf },
     /// Running from the AppImage file at this path.
     LinuxAppImage { appimage: PathBuf },
     /// Extracted from the portable Linux `.tar.gz`.
@@ -86,6 +88,7 @@ impl InstallMethod {
     pub fn label(&self) -> &'static str {
         match self {
             Self::LinuxDeb { .. } => "Debian package (apt/dpkg)",
+            Self::Flatpak { .. } => "Flatpak",
             Self::LinuxAppImage { .. } => "AppImage",
             Self::LinuxPortable { .. } => "portable Linux archive",
             Self::WindowsPortable { .. } => "portable Windows zip",
@@ -105,6 +108,9 @@ impl InstallMethod {
             }
             Self::MacApp { .. } => {
                 "Automatic updates aren't available for macOS builds yet. Download the latest release from GitHub.".into()
+            }
+            Self::Flatpak { .. } => {
+                "This is the Flatpak build. Install updates through Flatpak — your software centre, `flatpak update` for a configured remote, or a newer released .flatpak bundle.".into()
             }
             Self::LinuxDeb { .. } if !self.auto_update_supported() => {
                 "This is a Debian package, but pkexec isn't available to ask for administrator permission. Download the .deb from the release page and install it with apt.".into()
@@ -436,6 +442,9 @@ pub fn detect_install_method() -> InstallMethod {
     }
     #[cfg(target_os = "linux")]
     {
+        if crate::desktop::is_flatpak() {
+            return InstallMethod::Flatpak { exe };
+        }
         if let Some(appimage) = appimage_path() {
             return InstallMethod::LinuxAppImage { appimage };
         }
@@ -1347,6 +1356,11 @@ mod tests {
         assert_eq!(source.asset_name("0.4.0"), None);
         assert!(!source.auto_update_supported());
         assert!(!source.unsupported_reason().is_empty());
+        let flatpak = InstallMethod::Flatpak { exe: PathBuf::from("/app/bin/etchray") };
+        assert_eq!(flatpak.label(), "Flatpak");
+        assert_eq!(flatpak.asset_name("0.4.0"), None);
+        assert!(!flatpak.auto_update_supported());
+        assert!(flatpak.unsupported_reason().contains("Flatpak"));
     }
 
     #[test]

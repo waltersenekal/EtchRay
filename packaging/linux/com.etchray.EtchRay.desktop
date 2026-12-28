@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=EtchRay
+GenericName=Laser cutter software
+Comment=Design, prepare and run jobs on laser cutters and engravers
+Exec=etchray %f
+Icon=com.etchray.EtchRay
+Terminal=false
+Categories=Graphics;Engineering;
+Keywords=laser;lasercut;engrave;cut;svg;dxf;
+StartupNotify=true
+StartupWMClass=com.etchray.EtchRay

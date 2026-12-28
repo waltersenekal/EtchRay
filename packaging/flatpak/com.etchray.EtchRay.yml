@@ -1,0 +1,74 @@
+# Flatpak manifest for EtchRay.
+#
+# Build a local bundle from the current source tree with:
+#   sh scripts/linux-flatpak.sh
+#
+# The release workflow builds the same manifest from a clean checkout.
+# For a Flathub submission, keep the module below and replace the `type: dir`
+# source with the release archive/hash (or a git commit) from the tagged release;
+# Flathub's builders do not accept a directory source.
+app-id: com.etchray.EtchRay
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.llvm22
+command: etchray
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # USB serial (GRBL, Ruida, LaserPecker) and V4L2 cameras; Flatpak has no narrower device permission.
+  - --device=all
+  # Make user-installed fonts available to fontconfig/fontdb.
+  - --filesystem=xdg-data/fonts:ro
+modules:
+  - name: etchray
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin
+      env:
+        CARGO_HOME: /run/build/etchray/cargo
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
+    build-commands:
+      - cargo build --release --locked --offline -p etchray
+      - install -Dm755 target/release/etchray /app/bin/etchray
+      - |
+        for size in 16 24 32 48 64 128 256 512; do
+          install -Dm644 "assets/icons/icon-${size}.png" "/app/share/icons/hicolor/${size}x${size}/apps/com.etchray.EtchRay.png"
+        done
+      - install -Dm644 packaging/linux/com.etchray.EtchRay.desktop /app/share/applications/com.etchray.EtchRay.desktop
+      - |
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+        date=$(date -u +%Y-%m-%d)
+        mkdir -p /app/share/metainfo
+        sed -e "s/{{VERSION}}/${version}/g" -e "s/{{DATE}}/${date}/g" \
+          packaging/linux/com.etchray.EtchRay.metainfo.xml \
+          > /app/share/metainfo/com.etchray.EtchRay.metainfo.xml
+      - install -Dm644 README.md /app/share/doc/etchray/README.md
+      - install -Dm644 CHANGELOG.md /app/share/doc/etchray/CHANGELOG.md
+      - install -Dm644 LICENSE /app/share/doc/etchray/LICENSE
+      - install -Dm644 NOTICE /app/share/doc/etchray/NOTICE
+    sources:
+      - cargo-sources.json
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .github
+          - .idea
+          - .shots
+          - .untracked
+          - .vscode
+          - dist
+          - docs
+          - packaging/flatpak/cargo-sources.json
+          - packaging/flatpak/com.etchray.EtchRay.yml
+          - simulator
+          - site
+          - target
+          - test_files
+          - web
