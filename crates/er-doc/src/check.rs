@@ -16,6 +16,8 @@ pub enum Problem {
     Tiny,
     /// Shapes that are partly or wholly outside the work area.
     Outside,
+    /// Holes too small for the layer's kerf compensation (they close up when cut).
+    Kerf,
 }
 
 impl Problem {
@@ -25,6 +27,7 @@ impl Problem {
             Problem::Overlap => "shape(s) with lines on top of another shape's (shared edges): those lines are cut twice",
             Problem::Tiny => "tiny shape(s), smaller than 0.1 mm: usually left over from editing",
             Problem::Outside => "shape(s) outside the work area",
+            Problem::Kerf => "shape(s) with holes narrower than twice the layer's kerf compensation: those holes will close up when cut",
         }
     }
 }
@@ -88,6 +91,9 @@ pub fn check(doc: &Document, bed: (f64, f64)) -> Report {
     for id in overlapping(doc, &output_ids) {
         add(Problem::Overlap, id);
     }
+    for id in kerf_losses(doc, &output_ids) {
+        add(Problem::Kerf, id);
+    }
     found.sort_by_key(|(p, _)| *p);
     // Open and broken outlines are reported one at a time, so the interface can show each spot.
     let findings = found
@@ -96,6 +102,42 @@ pub fn check(doc: &Document, bed: (f64, f64)) -> Report {
         .filter(|finding| !doc.is_issue_ignored(&finding_key(finding.problem, &finding.shapes)))
         .collect();
     Report { findings, outlines: crate::outline::issues(doc) }
+}
+
+
+/// Shapes with a hole subpath narrower than twice the layer's kerf compensation. A positive
+/// kerf offset grows the part and pulls every hole in by `kerf` on each side, so a hole whose
+/// smallest dimension is at most `2 × kerf` disappears.
+fn kerf_losses(doc: &Document, ids: &Selection) -> Selection {
+    let mut out = Selection::new();
+    for s in doc.shapes.iter().filter(|s| ids.contains(&s.id) && !matches!(s.kind, ShapeKind::Image { .. })) {
+        let layer = &doc.layers[s.layer];
+        if layer.kerf <= 1e-9 || !matches!(layer.mode, LayerMode::Line | LayerMode::FillThenLine) || !s.is_closed() {
+            continue;
+        }
+        let rings: Vec<(Vec<Point>, er_geom::Rect)> = er_geom::flatten(&s.world_path(), 0.05)
+            .into_iter()
+            .filter(|l| l.closed && l.points.len() >= 3)
+            .filter_map(|l| {
+                let b = er_geom::bounds(&er_geom::polyline_path(&l.points, true))?;
+                Some((l.points, b))
+            })
+            .collect();
+        if rings.len() < 2 {
+            continue;
+        }
+        let paths: Vec<er_geom::BezPath> = rings.iter().map(|(p, _)| er_geom::polyline_path(p, true)).collect();
+        for (i, (pts, b)) in rings.iter().enumerate() {
+            // Depth by containment among the shape's rings; odd depth is a hole in the even-odd fill.
+            let probe = pts[0];
+            let depth = rings.iter().enumerate().filter(|(j, (_, other))| *j != i && other.width() * other.height() > b.width() * b.height() && er_geom::contains(&paths[*j], probe)).count();
+            if depth % 2 == 1 && b.width().min(b.height()) <= 2.0 * layer.kerf + 1e-9 {
+                out.insert(s.id);
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Shapes (among `ids`, on cutting layers) with a line on top of a line of another shape on the
@@ -211,6 +253,29 @@ mod tests {
         assert!(after.findings.is_empty());
         let loaded = Document::from_json(&doc.to_json().unwrap()).unwrap();
         assert!(check(&loaded, loaded.bed_size).findings.is_empty());
+    }
+
+    #[test]
+    fn holes_narrower_than_twice_the_kerf_are_reported() {
+        let mut doc = Document::default();
+        doc.layers[0].kerf = 0.15;
+        let outer = [Point::new(0.0, 0.0), Point::new(30.0, 0.0), Point::new(30.0, 30.0), Point::new(0.0, 30.0)];
+        let small = [Point::new(10.0, 10.0), Point::new(10.2, 10.0), Point::new(10.2, 10.2), Point::new(10.0, 10.2)];
+        let mut compound = polyline_path(&outer, true);
+        compound.extend(polyline_path(&small, true).elements().iter().copied());
+        doc.add_shape(ShapeKind::Path(compound), Affine::IDENTITY, 0);
+        let report = check(&doc, doc.bed_size);
+        assert!(report.findings.iter().any(|f| f.problem == Problem::Kerf), "{:?}", report.findings);
+
+        // A hole wider than 2 × kerf is fine.
+        let mut doc = Document::default();
+        doc.layers[0].kerf = 0.15;
+        let wide = [Point::new(10.0, 10.0), Point::new(12.0, 10.0), Point::new(12.0, 12.0), Point::new(10.0, 12.0)];
+        let mut compound = polyline_path(&outer, true);
+        compound.extend(polyline_path(&wide, true).elements().iter().copied());
+        doc.add_shape(ShapeKind::Path(compound), Affine::IDENTITY, 0);
+        let report = check(&doc, doc.bed_size);
+        assert!(!report.findings.iter().any(|f| f.problem == Problem::Kerf), "{:?}", report.findings);
     }
 
     #[test]

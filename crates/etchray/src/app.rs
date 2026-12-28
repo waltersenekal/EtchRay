@@ -3417,7 +3417,7 @@ impl EtchRayApp {
                 self.prune_selection();
                 self.status = format!("Deleted {n} shape(s)");
             }
-            Problem::Overlap | Problem::Outside => return,
+            Problem::Overlap | Problem::Outside | Problem::Kerf => return,
         }
         self.revision += 1;
     }

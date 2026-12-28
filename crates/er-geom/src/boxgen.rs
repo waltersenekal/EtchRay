@@ -100,11 +100,62 @@ fn rect_path_corner(w: f64, h: f64) -> BezPath {
     Affine::translate((w / 2.0, h / 2.0)) * rect_path(w, h, 0.0)
 }
 
+fn narrowest_finger(spec: &BoxSpec) -> f64 {
+    let t = spec.thickness;
+    let open = spec.style == BoxStyle::OpenTop;
+    let (w, d, h) = if spec.inside {
+        (spec.width + 2.0 * t, spec.depth + 2.0 * t, spec.height + if open { t } else { 2.0 * t })
+    } else {
+        (spec.width, spec.depth, spec.height)
+    };
+    [w, d, h]
+        .into_iter()
+        .map(|len| len / finger_count(len, spec.finger) as f64)
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Joint-fit notes for the box dialog: warnings before generating parts, or an empty list when
+/// the finger and kerf settings look reasonable.
+pub fn fit_notes(spec: &BoxSpec) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (name, v) in [("width", spec.width), ("depth", spec.depth), ("height", spec.height), ("thickness", spec.thickness), ("finger width", spec.finger)] {
+        if !v.is_finite() || v <= 0.0 {
+            notes.push(format!("{name} must be a positive finite number"));
+            return notes;
+        }
+    }
+    if !spec.kerf.is_finite() || spec.kerf < 0.0 {
+        notes.push("kerf must be zero or positive".into());
+        return notes;
+    }
+    let narrow = narrowest_finger(spec);
+    if spec.kerf <= 1e-9 {
+        notes.push("Kerf is 0: finger joints may be loose or too tight; measure the cut width on scrap and enter it here.".into());
+    } else if spec.kerf >= narrow {
+        notes.push(format!("Cut width (kerf {:.2} mm) is at least as wide as the narrowest finger ({:.2} mm): the joint slots would close up.", spec.kerf, narrow));
+    } else if spec.kerf > narrow / 4.0 {
+        notes.push(format!("Kerf ({:.2} mm) is large next to the narrowest finger ({:.2} mm); test the fit on scrap material.", spec.kerf, narrow));
+    }
+    if narrow < 3.0 {
+        notes.push(format!("Narrowest finger is only {:.1} mm wide; thin fingers may break easily.", narrow));
+    }
+    notes
+}
+
 /// The panels of a finger-jointed box.
 pub fn finger_box(spec: &BoxSpec) -> Result<Vec<Panel>, String> {
     let t = spec.thickness;
-    if t <= 0.0 {
-        return Err("material thickness must be more than 0".into());
+    for (name, v) in [("width", spec.width), ("depth", spec.depth), ("height", spec.height), ("material thickness", t), ("finger width", spec.finger)] {
+        if !v.is_finite() || v <= 0.0 {
+            return Err(format!("{name} must be a positive finite number"));
+        }
+    }
+    if !spec.kerf.is_finite() || spec.kerf < 0.0 {
+        return Err("kerf must be zero or positive".into());
+    }
+    let narrow = narrowest_finger(spec);
+    if spec.kerf >= narrow {
+        return Err(format!("cut width (kerf {:.2} mm) is at least as wide as the narrowest finger ({:.2} mm); the joints would close up", spec.kerf, narrow));
     }
     let open = spec.style == BoxStyle::OpenTop;
     let (w, d, h) = if spec.inside {
@@ -234,4 +285,33 @@ pub fn jigsaw(width: f64, height: f64, cols: usize, rows: usize, knob: f64, corn
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn box_fit_checks_kerf_against_the_narrowest_finger() {
+        let spec = BoxSpec { width: 100.0, depth: 80.0, height: 60.0, inside: true, thickness: 3.0, finger: 10.0, kerf: 0.1, style: BoxStyle::Closed };
+        assert_eq!(finger_box(&spec).unwrap().len(), 6);
+        assert!(fit_notes(&spec).is_empty(), "{:?}", fit_notes(&spec));
+
+        let mut no_kerf = spec;
+        no_kerf.kerf = 0.0;
+        assert!(fit_notes(&no_kerf).iter().any(|n| n.contains("Kerf is 0")));
+
+        let mut wide_kerf = spec;
+        wide_kerf.kerf = 6.0;
+        assert!(finger_box(&wide_kerf).is_ok());
+        assert!(fit_notes(&wide_kerf).iter().any(|n| n.contains("large next to")));
+
+        wide_kerf.kerf = 20.0;
+        assert!(finger_box(&wide_kerf).is_err());
+        assert!(fit_notes(&wide_kerf).iter().any(|n| n.contains("would close up")));
+
+        let mut nan = spec;
+        nan.width = f64::NAN;
+        assert!(finger_box(&nan).is_err());
+    }
 }

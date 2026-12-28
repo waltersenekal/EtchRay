@@ -586,7 +586,7 @@ impl CheckDialog {
                         let fix = match f.problem {
                             Problem::Duplicate => Some(("Delete copies", "Delete the extra copies, keeping one of each")),
                             Problem::Tiny => Some(("Delete", "Delete these shapes")),
-                            Problem::Overlap | Problem::Outside => None,
+                            Problem::Overlap | Problem::Outside | Problem::Kerf => None,
                         };
                         match fix {
                             Some((label, about)) => {
@@ -4082,6 +4082,9 @@ impl BoxDialog {
                             .tip("Width of the laser cut. Parts grow by half of it so joints are snug. Use a material test or a cut-and-measure to find it (often 0.05–0.2 mm).");
                         ui.end_row();
                     });
+                    for note in er_geom::boxgen::fit_notes(&self.spec) {
+                        ui.colored_label(ui.visuals().warn_fg_color, format!("⚠ {note}"));
+                    }
                 }
                 MakerTab::Puzzle => {
                     let p = &mut self.puzzle;

@@ -1779,6 +1779,7 @@ fn problem_name(p: er_doc::check::Problem) -> &'static str {
         Problem::Overlap => "overlap",
         Problem::Tiny => "tiny",
         Problem::Outside => "outside",
+        Problem::Kerf => "kerf",
     }
 }
 
