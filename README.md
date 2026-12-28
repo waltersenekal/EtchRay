@@ -26,7 +26,7 @@
 
 EtchRay is a desktop app for laser cutters and engravers. It covers the whole workflow in one window: draw or import a design, assign cut, fill and image settings by layer, preview the toolpath with a time estimate, then frame and run the job on the machine. It is free software under the GPL, with no accounts, paid tiers, telemetry or advertising, and anyone is welcome to use it and contribute to it.
 
-It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL, Marlin, Smoothieware, plus diode lasers like the LaserPecker LP2 Plus) and **galvo** fiber/UV/CO2 markers. It also opens **LightBurn** project files and device profiles, **RDWorks** projects and **LaserPecker Design Space** projects, so you can bring your existing work with you.
+It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL, xTool, Marlin, Smoothieware, plus diode lasers like the LaserPecker LP2 Plus) and **galvo** fiber/UV/CO2 markers. It also opens **LightBurn** project files and device profiles, **RDWorks** projects and **LaserPecker Design Space** projects, so you can bring your existing work with you.
 
 > [!WARNING]
 > EtchRay is in early development. Ruida over Ethernet has been run on real hardware (RDC6445G). The other drivers are tested against simulated controllers only. Lasers are dangerous: always supervise a running job, keep the lid closed, and keep a fire extinguisher nearby. See [Safety](#safety).
@@ -110,7 +110,7 @@ discarding changes while closing no longer recreates the recovery backup.
 
 - **A full design environment:** shapes, paths, node editing, text in any installed font, booleans, offsets, arrays, nesting, alignment, barcodes and QR codes, image tracing.
 - **Layer-based cut settings:** Line, Fill, Fill + Line and Image modes with speed, power, passes, intervals, dithering, kerf, tabs, lead-ins, overscan and cross-hatching.
-- **Several controller families:** Ruida (Ethernet/USB), GRBL / Marlin / Smoothieware / custom G-code (USB serial or network TCP), BJJCZ galvo boards (USB) and the LaserPecker 2 (USB).
+- **Several controller families:** Ruida (Ethernet/USB), GRBL / xTool / Marlin / Smoothieware / custom G-code (USB serial or network TCP), BJJCZ galvo boards (USB) and the LaserPecker 2 (USB).
 - **Machine profiles and discovery:** keep a list of lasers, switch between them, find controllers over USB or the network with **Find My Laser**, import LightBurn `.lbdev` device files and `.lbzip` exports (for example the ones LaserPecker publishes), and export your machines to EtchRay `.erdev` files to move them to another computer.
 - **EtchRay Farm release bundle:** an always-on server with a browser console that owns several lasers (GRBL including network and USB serial, Ruida over Ethernet or USB, galvo and LaserPecker 2), one queue per machine and a human Start gate, plus **Send to Farm** in the desktop to plan and queue a design. Queues, history and plans survive a restart, and the Linux release includes the farm server, web console and Docker/Caddy bundle. See [the getting-started guide](docs/farm-getting-started.md).
 - **Opens LightBurn files:** `.lbrn2` / `.lbrn` projects open with their layers, shapes, groups, images and editable text.
@@ -135,6 +135,7 @@ discarding changes while closing no longer recreates the recovery backup.
 |---|---|---|---|
 | **Ruida** RDC644x / 654x (incl. RDC6445G), RDC634XG, RDL9635 | Ethernet (UDP) or USB | Most CO2 laser cutters | ✅ Ethernet tested on hardware · USB untested |
 | **GRBL** 1.1 (M4 dynamic or M3 constant power) | USB serial | Diode lasers, hobby CNC lasers, LaserPecker LP2 Plus | ✅ Tested on hardware |
+| **xTool D1 family** | USB serial | xTool diode lasers (no `$J=`, idle-only status poll, `M2` motion) | ⚠️ Untested on hardware |
 | **Marlin** (laser feature) | USB serial | 3D-printer-based lasers | ⚠️ Untested on hardware |
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
@@ -428,7 +429,7 @@ USB Find My Laser, file import and the camera have been checked on all three. Ne
 
 ## Connecting your laser
 
-Open **Devices** in the Laser panel (or from the toolbar) and add your machine: **Find My Laser** asks **USB** or **Network**. USB finds lasers plugged in by USB (GRBL, Marlin, Smoothieware, Ruida and LaserPecker) and sets the port and baud rate, plus the work area for GRBL boards (from their `$130` and `$131` settings). Network scans the local subnet using the real netmask or an IP range, with a controller type list starting with **Other**, then **GRBL / G-code**, then **Ruida**; GRBL/Other accept a port list or an all-ports search with a warning. Only real replies are reported. **Create Manually** walks through controller, connection, size and origin step by step, with **Read from machine** to fetch the work area. Select the machine in the list, then click **Connect**. Set **Laser spot** to the focused beam's width: fill previews draw each scan line or contour at that width, so what you see is how wide the burn will be. **Fill spacing** chooses between each layer's interval and an overlap percentage worked out from the spot (25 % overlap = spacing of 75 % of the spot).
+Open **Devices** in the Laser panel (or from the toolbar) and add your machine: **Find My Laser** asks **USB** or **Network**. USB finds lasers plugged in by USB (GRBL, Marlin, Smoothieware, Ruida and LaserPecker) and sets the port and baud rate, plus the work area for GRBL boards (from their `$130` and `$131` settings). Network scans the local subnet using the real netmask or an IP range, with a controller type list starting with **Other**, then **GRBL / G-code**, then **Ruida**; GRBL/Other accept a port list or an all-ports search with a warning. Only real replies are reported. **Create Manually** walks through controller, connection, size and origin step by step, with **Read from machine** to fetch the work area. Select the machine in the list, then click **Connect**. Set **Laser spot** to the focused beam's width: fill previews draw each scan line or contour at that width, so what you see is how wide the burn will be. **Fill spacing** chooses between each layer's interval and an overlap percentage worked out from the spot (25 % overlap = spacing of 75 % of the spot). **Scanning offset** shifts each fill or image scan line along its travel direction (mm) to compensate for bidirectional ghosting; lines and offset fills are unchanged, and the preview shows the design.
 
 <details>
 <summary><b>Ruida (most CO2 lasers)</b></summary>
@@ -441,15 +442,15 @@ Open **Devices** in the Laser panel (or from the toolbar) and add your machine: 
 </details>
 
 <details>
-<summary><b>GRBL, Marlin, Smoothieware or custom G-code (diode lasers and hobby machines)</b></summary>
+<summary><b>GRBL, xTool, Marlin, Smoothieware or custom G-code (diode lasers and hobby machines)</b></summary>
 
-1. Choose **G-code**, then the firmware.
+1. Choose **G-code**, then the firmware (pick **xTool (USB)** for the D1 family).
 2. Pick the **serial port** and **baud rate** (usually 115200).
-3. Set the **full-power S value**: GRBL `$30` is usually 1000, Marlin uses 255, Smoothieware uses 1.
+3. Set the **full-power S value**: GRBL and xTool `$30` are usually 1000, Marlin uses 255, Smoothieware uses 1.
 4. Set the work area (or click **Read from machine** to take it from the controller's `$130` and `$131`) and the origin corner. Most of these machines home bottom-left.
 5. Optional: add start/end G-code, macros, M7 air assist, or turn DTR off if the board shouldn't reset when the port opens.
 
-For GRBL, make sure laser mode is enabled (`$32=1`) so the laser switches off during travel moves.
+For GRBL, make sure laser mode is enabled (`$32=1`) so the laser switches off during travel moves. xTool D1 boards ignore `$J=` jogs, poll position only while idle with a line `?`, and only run queued motion after `M2`; EtchRay's xTool firmware handles those quirks and does not read or write `$` settings on it.
 
 </details>
 
@@ -601,7 +602,7 @@ version rules and the repository settings it needs.
 
 ## Roadmap
 
-- [ ] Hardware validation of Ruida over USB, the G-code and galvo drivers, and the camera overlay
+- [ ] Hardware validation of Ruida over USB, the G-code (including xTool) and galvo drivers, and the camera overlay
 - [ ] Read and use speed limits and spot sizes from controllers other than GRBL (Ruida, galvo, LaserPecker), and improve the UX around capped speeds; needs testing on real machines. GRBL's X/Y max rates (`$110`/`$111`) already cap speed settings, but GRBL does not report the laser dot size, so it is entered by hand.
 - [x] Rotary attachments (roller and chuck)
 - [x] Box and living-hinge generator
@@ -638,6 +639,7 @@ EtchRay's controller support is built from publicly available documentation and 
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
+- [KizamuBeam](https://github.com/KizamuBeam/kizamubeam) (GPL-3.0-or-later): its discovery-probe safety rules, xTool D1 firmware handling and scanning-offset idea informed the corresponding EtchRay driver changes (see `NOTICE`); its xTool details credit [OpenBurn](https://github.com/SJLS27/openburn) (MIT).
 - Betaeta and [Lynxis](https://github.com/lynxis/laserusb): Newly protocol documentation and measurements used by MeerK40t.
 - [DeepSeek](https://www.deepseek.com/): AI coding assistant used by the maintainer during EtchRay development.
 - The EduTech Wiki's *Ruida* protocol page.

@@ -195,7 +195,7 @@
 <h2 id="open-devices">Open Devices</h2>
 <p>Click <b>Devices</b> at the top of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
 <ul>
-  <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers.</li>
+  <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, xTool, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers.</li>
   <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
   <li><b>Import…</b> loads a LightBurn <span class="code">.lbdev</span> / <span class="code">.lbzip</span> device file or an EtchRay <span class="code">.erdev</span> file. Older <span class="code">.bcdev</span> files still open.</li>
   <li><b>Edit</b>, <b>Duplicate</b>, <b>Remove</b>, <b>Export…</b>, <b>Export All…</b> and <b>Export Selected…</b> manage the list. Export Selected asks which machines to put in one file, for the farm or another computer.</li>
@@ -208,7 +208,7 @@
 
 <h2 id="find-my-laser-on-usb-or-the-network">Find My Laser on USB or the network</h2>
 <p><b>Find My Laser</b> opens with a choice: <b>USB</b> or <b>Network</b>. Network scans either the whole local subnet, using the computer's real netmask and excluding its own address, or an IP range you enter. Choose the controller type from <b>Other</b>, <b>GRBL / G-code</b> or <b>Ruida</b>. Ruida uses its fixed UDP port 50200; GRBL and Other accept a port list such as <span class="code">22,23,1024-1066</span>, or an all-ports search (1–65535) with a longer-search warning.</p>
-<p>Only devices that actually answer are listed: Ruida is identified by its card-ID query and GRBL, Marlin and Smoothieware by a real firmware reply. An unidentified service may appear as <b>Other</b>, but it cannot be added automatically. Selecting a found machine and pressing <b>Add Machine</b> creates the profile; a network G-code controller is stored with its host and TCP port and connects over TCP instead of a serial port.</p>
+<p>Only devices that actually answer are listed: Ruida is identified by its card-ID query and GRBL, xTool, Marlin and Smoothieware by a real firmware reply. An unidentified service may appear as <b>Other</b>, but it cannot be added automatically. Selecting a found machine and pressing <b>Add Machine</b> creates the profile; a network G-code controller is stored with its host and TCP port and connects over TCP instead of a serial port.</p>
 
 <figure class="figure-wide">
   <img src="assets/find-my-laser-network.png" alt="Find My Laser on the network page showing the local subnet, controller type and TCP port options">
@@ -226,10 +226,11 @@
 
 <h2 id="controller-notes">Controller notes</h2>
 
-<h3>GRBL, Marlin, Smoothieware and custom G-code</h3>
+<h3>GRBL, xTool, Marlin, Smoothieware and custom G-code</h3>
 <ul>
   <li>Pick the firmware, serial port and baud rate. 115200 is common. For a Wi-Fi or Ethernet serial bridge, choose <b>Connection → Network (TCP)</b> and enter the IP address and TCP port instead; a network controller found by <b>Find My Laser</b> is set up this way automatically.</li>
-  <li>Set the full-power S value: GRBL is usually <span class="code">1000</span> (<span class="code">$30</span>), Marlin <span class="code">255</span>, Smoothieware <span class="code">1</span>.</li>
+  <li>For the xTool D1 family over USB, pick <b>xTool (USB)</b>. EtchRay jogs and frames it with <span class="code">G1 … S0</span> and <span class="code">M2</span>, polls position only while idle, and does not read or write <span class="code">$</span> settings on it.</li>
+  <li>Set the full-power S value: GRBL and xTool are usually <span class="code">1000</span> (<span class="code">$30</span>), Marlin <span class="code">255</span>, Smoothieware <span class="code">1</span>.</li>
   <li>For GRBL, enable laser mode with <span class="code">$32=1</span> so the beam turns off during travel moves.</li>
   <li>Use <b>Read from machine</b> to fetch the work area from <span class="code">$130</span> and <span class="code">$131</span>.</li>
   <li>EtchRay reads the controller's maximum speeds from <span class="code">$110</span> and <span class="code">$111</span> where available, and caps layer and test-pattern speeds to them.</li>
@@ -298,7 +299,7 @@
 </div>
 
 <h2 id="laser-spot-fill-spacing-and-speed-caps">Laser spot, fill spacing and speed caps</h2>
-<p>Set <b>Laser spot</b> to the focused beam width. Fill previews use it to draw each scan line or contour at the real burn width. <b>Fill spacing</b> chooses between each layer's line interval and an overlap percentage derived from the spot (25% overlap means spacing is 75% of the spot).</p>
+<p>Set <b>Laser spot</b> to the focused beam width. Fill previews use it to draw each scan line or contour at the real burn width. <b>Fill spacing</b> chooses between each layer's line interval and an overlap percentage derived from the spot (25% overlap means spacing is 75% of the spot). <b>Scanning offset</b> shifts each fill or image scan line along its travel direction in millimetres to compensate for bidirectional ghosting; lines and offset fills are unchanged, and the preview shows the design.</p>
 <p>If a controller reports maximum speeds, the layer and test-pattern editors show the cap and keep requested values within it. A speed above the machine's limit is not a faster job; it is a command the controller may reject or clamp.</p>
 
 <h2 id="connection-quick-check">Connection quick check</h2>

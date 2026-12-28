@@ -332,6 +332,41 @@ impl Job {
         Job { layers, skipped: self.skipped.clone() }
     }
 
+    /// Shifts every raster scan span along its own direction of travel by `offset` mm (positive
+    /// moves it towards the end of the line), compensating for bidirectional scanning lag.
+    /// Only scan fills and images change; lines, offset fills and contour rings stay as designed.
+    /// Feature idea follows KizamuBeam's scanning offset (GPL-3.0-or-later; see NOTICE).
+    pub fn apply_scan_offset(&mut self, offset: f64) {
+        if offset.abs() < 1e-9 {
+            return;
+        }
+        for layer in &mut self.layers {
+            let raster = match layer.settings.mode {
+                LayerMode::Fill | LayerMode::FillThenLine => !layer.settings.offset_fill,
+                LayerMode::Image => true,
+                LayerMode::Line => false,
+            };
+            if !raster {
+                continue;
+            }
+            for path in &mut layer.paths {
+                // Raster spans are single straight segments; contour/edge rings have more points.
+                if path.is_off() || path.points.len() != 2 {
+                    continue;
+                }
+                let (a, b) = (path.points[0], path.points[1]);
+                let len = a.distance(b);
+                if len < 1e-9 {
+                    continue;
+                }
+                let dir = (b - a) / len;
+                let shift = er_geom::Vec2::new(dir.x * offset, dir.y * offset);
+                path.points[0] = a + shift;
+                path.points[1] = b + shift;
+            }
+        }
+    }
+
     /// Bounding box of all motion, including overscan (design mm): (min, max).
     pub fn bounds(&self) -> Option<(Point, Point)> {
         self.layers.iter().flat_map(|l| l.paths.iter().flat_map(|p| &p.points)).fold(None, |acc, p| match acc {
@@ -522,6 +557,40 @@ mod tests {
         let order = cut_order(&doc);
         assert_eq!(order.len(), 2);
         assert_eq!(order[0][0], Point::new(20.0, 0.0), "layer 02 cuts first after moving it to the top");
+    }
+
+    #[test]
+    fn scan_offset_moves_raster_spans_along_their_travel_direction_only() {
+        let fill = Layer { mode: LayerMode::Fill, ..Layer::new(0) };
+        let line = Layer { mode: LayerMode::Line, ..Layer::new(1) };
+        let offset_fill = Layer { mode: LayerMode::Fill, offset_fill: true, ..Layer::new(2) };
+        let mut job = Job {
+            layers: vec![
+                JobLayer {
+                    index: 0,
+                    settings: fill,
+                    paths: vec![
+                        JobPath::burn(vec![Point::new(10.0, 5.0), Point::new(20.0, 5.0)]),
+                        JobPath::burn(vec![Point::new(20.0, 8.0), Point::new(10.0, 8.0)]),
+                        JobPath::burn(vec![Point::new(10.0, 10.0), Point::new(10.0, 20.0)]),
+                        JobPath::burn(vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0), Point::new(5.0, 5.0)]),
+                        JobPath::off(vec![Point::new(5.0, 12.0), Point::new(10.0, 12.0)]),
+                    ],
+                },
+                JobLayer { index: 1, settings: line, paths: vec![JobPath::burn(vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)])] },
+                JobLayer { index: 2, settings: offset_fill, paths: vec![JobPath::burn(vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)])] },
+            ],
+            skipped: Vec::new(),
+        };
+        job.apply_scan_offset(0.5);
+        let p = &job.layers[0].paths;
+        assert_eq!(p[0].points, vec![Point::new(10.5, 5.0), Point::new(20.5, 5.0)]);
+        assert_eq!(p[1].points, vec![Point::new(19.5, 8.0), Point::new(9.5, 8.0)]);
+        assert_eq!(p[2].points, vec![Point::new(10.0, 10.5), Point::new(10.0, 20.5)]);
+        assert_eq!(p[3].points, vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0), Point::new(5.0, 5.0)]);
+        assert_eq!(p[4].points, vec![Point::new(5.0, 12.0), Point::new(10.0, 12.0)]);
+        assert_eq!(job.layers[1].paths[0].points, vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)]);
+        assert_eq!(job.layers[2].paths[0].points, vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)]);
     }
 
     #[test]

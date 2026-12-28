@@ -445,12 +445,21 @@ impl Worker {
         let result: Result<Option<MachineStatus>, String> = match &mut self.backend {
             None => return,
             Some(Backend::Ruida(c)) => c.state().map(|s| Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: format!("0x{:X}", s.status) })).map_err(|e| e.to_string()),
-            Some(Backend::Gcode { grbl, .. }) => {
+            Some(Backend::Gcode { grbl, options }) => {
                 // While streaming, the reply arrives through the stream pump; report the latest known state.
-                let asked = if grbl.is_streaming() { grbl.request_status() } else { grbl.query_status(Duration::from_millis(300)).map(|_| ()) };
+                let streaming = grbl.is_streaming();
+                let asked = if streaming { grbl.request_status() } else { grbl.query_status(Duration::from_millis(300)).map(|_| ()) };
+                let xtool_running = streaming && options.dialect.is_xtool();
                 asked.map_err(|e| e.to_string()).map(|()| {
                     let position = grbl.work_position_axes();
-                    grbl.last_status.as_ref().zip(position).map(|(s, p)| MachineStatus { x: p.x, y: p.y, z: p.z, a: p.a, state: s.state.clone() })
+                    grbl.last_status.as_ref().zip(position).map(|(s, p)| MachineStatus {
+                        x: p.x,
+                        y: p.y,
+                        z: p.z,
+                        a: p.a,
+                        // xTool has no live status during a job; it is running while streaming.
+                        state: if xtool_running { "Run".into() } else { s.state.clone() },
+                    })
                 })
             }
             Some(Backend::Galvo(g)) => g.controller.poll().map_err(|e| e.to_string()).map(|running| {
@@ -774,13 +783,24 @@ fn gcode_command(g: &mut Grbl, options: &mut GcodeOptions, cmd: DeviceCmd) -> Re
         }
         DeviceCmd::ReadSettings => {
             if !options.dialect.is_grbl() {
-                return Err("Machine settings can only be read from GRBL controllers".into());
+                return Err(if options.dialect.is_xtool() {
+                    "Reading $ settings is not known to work on xTool controllers".into()
+                } else {
+                    "Machine settings can only be read from GRBL controllers".into()
+                });
             }
             let (result, lines) = g.read_settings();
             let result = result.map_err(|e| format!("Couldn't read the settings: {e}. What the controller sent is in the Console tab."));
             return Ok(Some(DeviceEvent::Settings(result, lines)));
         }
         DeviceCmd::WriteSettings(list) => {
+            if !options.dialect.is_grbl() {
+                return Err(if options.dialect.is_xtool() {
+                    "Changing $ settings is not known to work on xTool controllers".into()
+                } else {
+                    "Machine settings can only be written to GRBL controllers".into()
+                });
+            }
             let mut written = 0;
             let mut error = None;
             for (id, value) in &list {

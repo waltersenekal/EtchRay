@@ -100,7 +100,7 @@ impl Grbl {
         let mut serial = serialport::new(port, baud).timeout(Duration::from_millis(20)).open().map_err(|e| GrblError::Io(e.into()))?;
         let _ = serial.write_data_terminal_ready(dtr);
         let mut grbl = Self::with_link(Box::new(serial)).with_dialect(dialect, custom);
-        if dialect.is_grbl() {
+        if dialect.grbl_like() {
             grbl.wait_for_banner(Duration::from_secs(3))?;
         } else {
             // Let the board finish its reset chatter, then check it acknowledges a harmless command.
@@ -125,7 +125,7 @@ impl Grbl {
         stream.set_read_timeout(Some(Duration::from_millis(30)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut grbl = Self::with_link(Box::new(stream)).with_dialect(dialect, custom);
-        if dialect.is_grbl() {
+        if dialect.grbl_like() {
             grbl.wait_for_banner(Duration::from_secs(2))?;
         } else {
             let until = Instant::now() + Duration::from_millis(2500);
@@ -161,7 +161,7 @@ impl Grbl {
 
     /// GRBL and Smoothieware answer the real-time `?` status query.
     fn has_realtime_status(&self) -> bool {
-        matches!(self.dialect, Dialect::Grbl | Dialect::GrblM3 | Dialect::Smoothieware)
+        self.dialect.has_realtime_status()
     }
 
     /// Waits for the banner; if none arrives (board didn't reset), checks it answers a status query.
@@ -193,8 +193,13 @@ impl Grbl {
             if text.trim().is_empty() {
                 continue;
             }
-            let r = parse_line(&text);
-            if let Response::Status(s) = &r {
+            let mut r = parse_line(&text);
+            if let Response::Status(s) = &mut r {
+                if s.state.is_empty() {
+                    // Stateless position reports (xTool) don't name the state; keep the last
+                    // known one, or Idle when polling before any state was reported.
+                    s.state = self.last_status.as_ref().map(|p| p.state.clone()).unwrap_or_else(|| "Idle".into());
+                }
                 if let Some(wco) = s.wco {
                     self.wco = wco;
                 }
@@ -212,7 +217,45 @@ impl Grbl {
     }
 
     /// Sends a status query and waits for the report. Dialects without `?` use `M114` (position only).
+    /// xTool is special: `?` goes out as a line only while idle, and its reply has no state word.
+    /// This sequencing follows KizamuBeam's xTool driver (GPL-3.0-or-later; see NOTICE).
     pub fn query_status(&mut self, timeout: Duration) -> Result<Status> {
+        if self.dialect.is_xtool() {
+            if self.is_streaming() {
+                return self.last_status.clone().ok_or(GrblError::Timeout("status"));
+            }
+            self.link.write_all(b"?\n")?;
+            self.link.flush()?;
+            let deadline = Instant::now() + timeout;
+            let mut found: Option<Status> = None;
+            let mut grace = Instant::now() + Duration::from_millis(150);
+            while Instant::now() < deadline {
+                for r in self.read_responses()? {
+                    match r {
+                        Response::Status(s) if found.is_none() => {
+                            grace = Instant::now() + Duration::from_millis(150);
+                            found = Some(s);
+                        }
+                        Response::Ok if found.is_some() => {
+                            // The poll's own `ok`, not an acknowledgement of a queued job line.
+                            return Ok(found.unwrap());
+                        }
+                        Response::Ok => {}
+                        Response::Error(code) => return Err(GrblError::Error { code, line: "?".into() }),
+                        Response::Alarm(code) => return Err(GrblError::Alarm(code)),
+                        _ => {}
+                    }
+                }
+                if found.is_some() && Instant::now() >= grace {
+                    break;
+                }
+            }
+            if let Some(s) = found {
+                self.last_status = Some(s.clone());
+                return Ok(s);
+            }
+            return Err(GrblError::Timeout("status"));
+        }
         if !self.has_realtime_status() {
             let lines = self.console("M114", timeout)?;
             let pos = lines.iter().find_map(|l| parse_m114(l)).ok_or(GrblError::Timeout("position"))?;
@@ -238,8 +281,16 @@ impl Grbl {
     }
 
     /// Asks for a status report without waiting; it arrives through [`Grbl::pump`] or [`Grbl::read_responses`].
+    /// xTool has no real-time status, and `?` corrupts a running job's line stream, so it is only
+    /// polled as a line while idle.
     pub fn request_status(&mut self) -> Result<()> {
-        if self.has_realtime_status() { self.realtime(STATUS_QUERY) } else { Ok(()) }
+        if self.has_realtime_status() {
+            self.realtime(STATUS_QUERY)
+        } else if self.dialect.is_xtool() && !self.is_streaming() {
+            self.query_status(Duration::from_millis(300)).map(|_| ())
+        } else {
+            Ok(())
+        }
     }
 
     /// Work position in machine coordinates, including Z and the fourth (A) axis when reported.
@@ -386,7 +437,7 @@ impl Grbl {
 
     pub fn home(&mut self) -> Result<()> {
         let cmd = match self.dialect {
-            Dialect::Grbl | Dialect::GrblM3 => "$H".to_string(),
+            Dialect::Grbl | Dialect::GrblM3 | Dialect::XTool => "$H".to_string(),
             Dialect::Smoothieware => "G28.2".to_string(),
             Dialect::Marlin => "G28".to_string(),
             Dialect::Custom => self.custom.home.clone(),
@@ -396,14 +447,30 @@ impl Grbl {
 
     pub fn unlock(&mut self) -> Result<()> {
         match self.dialect {
-            Dialect::Grbl | Dialect::GrblM3 => self.command("$X", Duration::from_secs(2)),
+            Dialect::Grbl | Dialect::GrblM3 | Dialect::XTool => self.command("$X", Duration::from_secs(2)),
             Dialect::Smoothieware => self.command("M999", Duration::from_secs(2)),
             Dialect::Marlin | Dialect::Custom => Ok(()),
         }
     }
 
+    /// xTool ignores `$J=`, needs motion queued as G1 with S0, and only runs it after M2.
+    fn xtool_move(&mut self, relative: bool, line: String) -> Result<()> {
+        if relative {
+            self.command("G91", Duration::from_secs(2))?;
+        } else {
+            self.command("G90", Duration::from_secs(2))?;
+        }
+        let moved = self.command(&line, Duration::from_secs(30));
+        let absolute = if relative { self.command("G90", Duration::from_secs(2)) } else { Ok(()) };
+        let ran = self.command("M2", Duration::from_secs(30));
+        moved.and(absolute).and(ran)
+    }
+
     /// Relative jog in mm at `feed` mm/min.
     pub fn jog_by(&mut self, dx: f64, dy: f64, feed: f64) -> Result<()> {
+        if self.dialect.is_xtool() {
+            return self.xtool_move(true, format!("G1 X{dx:.3} Y{dy:.3} F{feed:.0} S0"));
+        }
         if self.dialect.is_grbl() {
             return self.command(&format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F{feed:.0}"), Duration::from_secs(2));
         }
@@ -415,6 +482,9 @@ impl Grbl {
 
     /// Relative Z move in mm at `feed` mm/min, laser off.
     pub fn jog_z(&mut self, dz: f64, feed: f64) -> Result<()> {
+        if self.dialect.is_xtool() {
+            return self.xtool_move(true, format!("G1 Z{dz:.3} F{feed:.0} S0"));
+        }
         if self.dialect.is_grbl() {
             return self.command(&format!("$J=G91 G21 Z{dz:.3} F{feed:.0}"), Duration::from_secs(2));
         }
@@ -426,6 +496,9 @@ impl Grbl {
 
     /// Absolute move (work coordinates) in mm at `feed` mm/min, laser off.
     pub fn jog_to(&mut self, x: f64, y: f64, feed: f64) -> Result<()> {
+        if self.dialect.is_xtool() {
+            return self.xtool_move(false, format!("G1 X{x:.3} Y{y:.3} F{feed:.0} S0"));
+        }
         if self.dialect.is_grbl() {
             return self.command(&format!("$J=G90 G21 X{x:.3} Y{y:.3} F{feed:.0}"), Duration::from_secs(2));
         }
@@ -433,12 +506,13 @@ impl Grbl {
     }
 
     pub fn cancel_jog(&mut self) -> Result<()> {
+        // xTool has no $J= jog to cancel; its G1 move is a normal queued line.
         if self.dialect.is_grbl() { self.realtime(JOG_CANCEL) } else { Ok(()) }
     }
 
     /// GRBL: real-time feed hold. Others: stop sending lines (moves already queued still run).
     pub fn pause(&mut self) -> Result<()> {
-        if self.dialect.is_grbl() {
+        if self.dialect.grbl_like() {
             return self.realtime(FEED_HOLD);
         }
         self.held = true;
@@ -446,7 +520,7 @@ impl Grbl {
     }
 
     pub fn resume(&mut self) -> Result<()> {
-        if self.dialect.is_grbl() {
+        if self.dialect.grbl_like() {
             return self.realtime(CYCLE_START);
         }
         self.held = false;
@@ -454,14 +528,14 @@ impl Grbl {
     }
 
     /// Stops motion and the laser, and drops the rest of the job.
-    /// GRBL: feed hold then soft reset. Marlin: quick stop. Others: stop sending and turn the laser off.
+    /// GRBL/xTool: feed hold then soft reset. Marlin: quick stop. Others: stop sending and turn the laser off.
     pub fn stop(&mut self) -> Result<()> {
         self.queue.clear();
         self.in_flight.clear();
         self.total = 0;
         self.acked = 0;
         self.held = false;
-        if self.dialect.is_grbl() {
+        if self.dialect.grbl_like() {
             self.realtime(FEED_HOLD)?;
             std::thread::sleep(Duration::from_millis(100));
             return self.realtime(SOFT_RESET);
@@ -515,8 +589,8 @@ impl Grbl {
         if self.held {
             return Ok(StreamProgress { acked: self.acked, total: self.total });
         }
-        // GRBL: fill its serial buffer (character counting). Others: one line at a time, wait for ok.
-        let line_by_line = !self.dialect.is_grbl();
+        // GRBL and xTool: fill the serial buffer (character counting). Others: one line at a time, wait for ok.
+        let line_by_line = !self.dialect.grbl_like();
         let mut used: usize = self.in_flight.iter().map(|(n, _)| n).sum();
         let mut batch = String::new();
         while let Some(line) = self.queue.front() {
@@ -543,4 +617,115 @@ fn parse_m114(line: &str) -> Option<Position> {
     let head = line.split("Count").next()?;
     let field = |name: &str| head.split_whitespace().find_map(|t| t.strip_prefix(name)).and_then(|v| v.parse::<f64>().ok());
     Some(Position { x: field("X:")?, y: field("Y:")?, z: field("Z:").unwrap_or(0.0), a: field("A:") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Fake {
+        written: Arc<Mutex<Vec<u8>>>,
+        reply: Arc<Mutex<VecDeque<u8>>>,
+        auto_ok: bool,
+    }
+
+    impl Fake {
+        fn push(&self, bytes: &[u8]) {
+            self.reply.lock().unwrap().extend(bytes);
+        }
+        fn written(&self) -> String {
+            String::from_utf8_lossy(&self.written.lock().unwrap()).into_owned()
+        }
+        fn clear(&self) {
+            self.written.lock().unwrap().clear();
+        }
+    }
+
+    impl Read for Fake {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let mut r = self.reply.lock().unwrap();
+            if r.is_empty() {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "empty"));
+            }
+            let n = buf.len().min(r.len());
+            for b in buf.iter_mut().take(n) {
+                *b = r.pop_front().unwrap();
+            }
+            Ok(n)
+        }
+    }
+
+    impl Write for Fake {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.written.lock().unwrap().extend_from_slice(buf);
+            if self.auto_ok && buf.ends_with(b"\n") {
+                self.reply.lock().unwrap().extend(b"ok\n");
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn xtool(fake: &Fake) -> Grbl {
+        Grbl::with_link(Box::new(fake.clone())).with_dialect(Dialect::XTool, CustomGcode::default())
+    }
+
+    #[test]
+    fn xtool_status_polls_as_a_line_and_its_ok_is_not_mistaken_for_job_progress() {
+        let fake = Fake::default();
+        fake.push(b"<MPos:1.000,2.000,0.000,0.000>\r\nok\r\nok:IDLE\r\n");
+        let mut g = xtool(&fake);
+        let st = g.query_status(Duration::from_millis(300)).expect("status");
+        assert_eq!(st.state, "Idle");
+        assert_eq!(st.mpos, Some(Position { x: 1.0, y: 2.0, z: 0.0, a: Some(0.0) }));
+        assert_eq!(fake.written(), "?\n", "status query is a line, never a bare real-time ?");
+        fake.clear();
+        g.start_stream(vec!["G1 X1 S100".into()]);
+        g.pump().unwrap();
+        assert_eq!(fake.written(), "G1 X1 S100\n");
+        assert_eq!(g.acked, 0, "the poll's ok must not acknowledge the queued job line");
+    }
+
+    #[test]
+    fn xtool_jogs_with_g1_s0_and_m2_instead_of_dollar_j() {
+        for (jog, expected) in [
+            (Box::new(|g: &mut Grbl| g.jog_by(10.0, 5.0, 600.0)) as Box<dyn Fn(&mut Grbl) -> Result<()>>,
+             "G91\nG1 X10.000 Y5.000 F600 S0\nG90\nM2\n"),
+            (Box::new(|g: &mut Grbl| g.jog_to(10.0, 20.0, 600.0)), "G90\nG1 X10.000 Y20.000 F600 S0\nM2\n"),
+            (Box::new(|g: &mut Grbl| g.jog_z(1.0, 300.0)), "G91\nG1 Z1.000 F300 S0\nG90\nM2\n"),
+        ] {
+            let fake = Fake { auto_ok: true, ..Default::default() };
+            let mut g = xtool(&fake);
+            jog(&mut g).expect("jog");
+            assert_eq!(fake.written(), expected);
+            assert!(!fake.written().contains("$J"));
+        }
+    }
+
+    #[test]
+    fn xtool_jobs_stream_with_character_counting_and_pause_stop_use_realtime_bytes() {
+        let fake = Fake::default();
+        let mut g = xtool(&fake);
+        g.start_stream(vec!["G1 X1 S100".into(), "M5".into(), "M2".into()]);
+        g.pump().unwrap();
+        assert_eq!(fake.written(), "G1 X1 S100\nM5\nM2\n", "all lines fit the buffer and are sent together");
+        assert!(g.is_streaming());
+        g.request_status().unwrap();
+        assert_eq!(fake.written(), "G1 X1 S100\nM5\nM2\n", "no ? poll while a job is streaming");
+        fake.push(b"ok\nok\nok\n");
+        let p = g.pump().unwrap();
+        assert!(p.done());
+        assert_eq!(p.acked, 3);
+        fake.clear();
+        g.pause().unwrap();
+        g.resume().unwrap();
+        assert_eq!(fake.written(), "!~");
+        fake.clear();
+        g.stop().unwrap();
+        assert_eq!(fake.written(), "!\x18");
+    }
 }

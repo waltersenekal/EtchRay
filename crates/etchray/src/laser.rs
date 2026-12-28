@@ -38,7 +38,7 @@ impl ControllerKind {
     pub fn label(self) -> &'static str {
         match self {
             ControllerKind::Ruida => "Ruida (DSP)",
-            ControllerKind::Grbl => "G-code (GRBL, Marlin, Smoothieware…)",
+            ControllerKind::Grbl => "G-code (GRBL, xTool, Marlin, Smoothieware…)",
             ControllerKind::Galvo => "Galvo (BJJCZ / EZCad2 board)",
             ControllerKind::K40 => "K40 / Lihuiyu M2/M3 Nano",
             ControllerKind::Moshi => "Moshiboard (MS10105)",
@@ -141,6 +141,10 @@ pub struct LaserSettings {
     /// GRBL doesn't report a dot size (there is no `$` setting for it), so this is entered by hand;
     /// check the lens/diode spec. TODO(ux): try to read it from controllers that do report it.
     pub spot_size: f64,
+    /// Bidirectional scanning offset in mm: shifts each fill/image scan line along its travel
+    /// direction to compensate for scan lag. Lines and offset fills are not changed.
+    #[serde(default)]
+    pub scan_offset: f64,
     /// How fill line spacing is chosen: each layer's interval, or the spot size and overlap.
     pub fill_spacing: FillSpacing,
     /// Overlap between fill lines, percent (used with [`FillSpacing::Overlap`]): 25 % means each
@@ -600,7 +604,10 @@ impl DeviceProfile {
             }
         } else {
             s.controller = ControllerKind::Grbl;
-            s.dialect = if driver.contains("grbl-m3") {
+            let display = d.name.to_ascii_lowercase();
+            s.dialect = if driver.contains("xtool") || display.contains("xtool") {
+                Dialect::XTool
+            } else if driver.contains("grbl-m3") {
                 Dialect::GrblM3
             } else if driver.starts_with("grbl") {
                 Dialect::Grbl
@@ -677,6 +684,7 @@ impl Default for LaserSettings {
             frame_power: 1.0,
             bed: (600.0, 400.0),
             spot_size: 0.1,
+            scan_offset: 0.0,
             fill_spacing: FillSpacing::Interval,
             fill_overlap: 25.0,
             start_gcode: String::new(),
@@ -1230,9 +1238,16 @@ impl Laser {
         Ok(())
     }
 
+    /// The job as it is sent to the machine: rotary clipping plus scanning offset.
+    fn output_job(&self, job: &Job) -> Job {
+        let mut job = self.rotary_clipped(job);
+        job.apply_scan_offset(self.settings.scan_offset);
+        job
+    }
+
     /// The job as G-code for the selected dialect (for File > Save G-code).
     pub fn gcode(&self, job: &Job, bed: (f64, f64)) -> Result<String, String> {
-        let job = self.rotary_clipped(job);
+        let job = self.output_job(job);
         self.check_placed(&job, bed)?;
         let layers = crate::device::to_gcode_layers(to_machine_job(&job, self.job_mapper(&job, bed)?));
         let mut text = er_grbl::generate(&layers, &self.gcode_options()).join("\n");
@@ -1338,7 +1353,7 @@ impl Laser {
 
     /// Traces the job's bounding box with the laser off.
     pub fn frame(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
-        let job = self.rotary_clipped(job);
+        let job = self.output_job(job);
         self.check_placed(&job, bed)?;
         let (min, max) = self.frame_machine_bounds(&job, bed)?;
         if self.settings.controller == ControllerKind::Grbl {
@@ -1405,7 +1420,7 @@ impl Laser {
     }
 
     fn start_inner(&self, job: &Job, bed: (f64, f64), title: &str, return_to_start: bool, approved: bool) -> Result<bool, String> {
-        let mut job = self.rotary_clipped(job);
+        let mut job = self.output_job(job);
         self.check_placed(&job, bed)?;
         let placement = self.job_placement(&job, bed)?;
         if return_to_start
@@ -2122,6 +2137,11 @@ impl Laser {
                                     self.settings.s_max = dialect.default_s_max();
                                 }
                                 ui.end_row();
+                                if self.settings.dialect.is_xtool() {
+                                    ui.label("");
+                                    ui.weak("xTool D1 family over USB: jogs and framing use G1 S0 with M2, position is polled only while idle, and $ settings are not read or written.");
+                                    ui.end_row();
+                                }
                                 ui.label("Connection");
                                 ui.horizontal(|ui| {
                                     ui.radio_value(&mut self.settings.network, false, "USB serial");
@@ -2265,6 +2285,9 @@ impl Laser {
                 egui::Grid::new("device-grid-2").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                     ui.label("Laser spot").tip("The focused beam's width, in mm. Fill previews draw each scan line or contour this wide, so what you see is how wide the burn will be.");
                     units.drag(ui, &mut self.settings.spot_size, 0.01..=5.0);
+                    ui.end_row();
+                    ui.label("Scanning offset").tip("Shifts every fill/image scan line along its travel direction (mm) to compensate for bidirectional ghosting. Positive moves towards the end of the line; lines and offset fills are unchanged. Preview shows the design.");
+                    ui.add(egui::DragValue::new(&mut self.settings.scan_offset).range(-20.0..=20.0).speed(0.01).suffix(" mm"));
                     ui.end_row();
                     ui.label("Fill spacing").tip("Use each layer's own interval, or work it out from the spot: 25 % overlap means each line covers a quarter of the one before, so spacing is 75 % of the spot.");
                     ui.horizontal(|ui| {

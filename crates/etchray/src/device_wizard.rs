@@ -15,11 +15,12 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// The controllers offered in the wizard: a family, the G-code flavour, and a short description.
-const CHOICES: [(ControllerKind, Dialect, &str, &str); 11] = [
+const CHOICES: [(ControllerKind, Dialect, &str, &str); 12] = [
     (ControllerKind::Grbl, Dialect::Grbl, "GRBL", "Most diode lasers and hobby CNC boards (GRBL 1.1 or later, laser mode)"),
     (ControllerKind::Grbl, Dialect::GrblM3, "GRBL-M3", "GRBL boards without variable-power laser mode, or older GRBL"),
     (ControllerKind::Grbl, Dialect::Marlin, "Marlin", "3D-printer style boards running Marlin firmware"),
     (ControllerKind::Grbl, Dialect::Smoothieware, "Smoothieware", "Smoothieboard and other boards running Smoothieware"),
+    (ControllerKind::Grbl, Dialect::XTool, "xTool (USB)", "xTool D1 family diode lasers over USB: no $J= jogs, status polled only while idle, motion runs after M2"),
     (ControllerKind::Grbl, Dialect::Custom, "Custom G-code", "Any other G-code controller: you set the commands"),
     (ControllerKind::Ruida, Dialect::Grbl, "Ruida", "CO₂ lasers with a Ruida DSP controller (RDC644x, 654x, 634x…), over Ethernet or USB"),
     (ControllerKind::Galvo, Dialect::Grbl, "Galvo (BJJCZ / BSL board)", "Fiber, UV and CO₂ galvo markers with a BJJCZ/EZCad2 or BSL/DBK2JP USB board"),
@@ -236,6 +237,7 @@ impl Wizard {
                         ControllerKind::Galvo => "The size of the square the lens can mark, as printed on the lens (e.g. 110 mm).",
                         ControllerKind::Ruida => "Width × height the head can travel. A Ruida reports its own size when it connects.",
                         ControllerKind::Grbl if self.settings.dialect.is_grbl() => "Width × height the head can travel. Read from the controller ($130 × $131), or type it.",
+                        ControllerKind::Grbl if self.settings.dialect.is_xtool() => "Width × height the head can travel. xTool does not report $ settings reliably, so type it.",
                         ControllerKind::Grbl => "Width × height the head can travel.",
                         ControllerKind::K40 => "The K40's usable area is usually about 300 × 200 mm; enter the size you want jobs checked against.",
                         ControllerKind::Moshi => "The Moshiboard's common bed is about 330 × 210 mm; enter the size you want jobs checked against.",
@@ -1263,7 +1265,7 @@ fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found>
             bed: f.bed,
             addable: true,
         }),
-        NetKind::Other => probe_tcp_banner(host, port).and_then(|text| {
+        NetKind::Other => {
             let some = |dialect, info, bed, addable| {
                 Some(Found {
                     port: format!("{host}:{port} (TCP)"),
@@ -1279,14 +1281,21 @@ fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found>
                     addable,
                 })
             };
-            if let Some((dialect, info)) = er_grbl::probe::identify(&text) {
-                some(dialect, info, None, true)
-            } else {
-                let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("service responded");
-                let snippet: String = line.chars().take(80).collect();
-                some(Dialect::Grbl, format!("Other service: {snippet}"), None, false)
+            // First use the safe GRBL probe (only `?` while a controller is busy, never a reset);
+            // only if that finds no controller ask a generic service for its banner.
+            if let Some(f) = er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)) {
+                return some(f.dialect, f.info, f.bed, true);
             }
-        }),
+            probe_tcp_banner(host, port).and_then(|text| {
+                if let Some((dialect, info)) = er_grbl::probe::identify(&text) {
+                    some(dialect, info, None, true)
+                } else {
+                    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("service responded");
+                    let snippet: String = line.chars().take(80).collect();
+                    some(Dialect::Grbl, format!("Other service: {snippet}"), None, false)
+                }
+            })
+        }
         NetKind::Ruida => None,
     }
 }
