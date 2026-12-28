@@ -1,5 +1,6 @@
 //! Camera panel, 4-point alignment, and the overlay drawn under the design.
 
+use crate::tips::Tip;
 use er_camera::{CameraStream, Frame, Homography};
 use er_doc::Layer;
 use er_geom::Point;
@@ -141,7 +142,7 @@ impl CameraUi {
                         ui.weak(if er_camera::available() { "Press ⟳ to look for cameras" } else { er_camera::UNAVAILABLE });
                     }
                 });
-                if ui.small_button("⟳").on_hover_text("Look for cameras").clicked() {
+                if ui.small_button("⟳").tip("Look for cameras").clicked() {
                     self.cameras = er_camera::list_cameras();
                 }
                 if self.stream.is_some() {
@@ -176,7 +177,7 @@ impl CameraUi {
             }
             ui.horizontal(|ui| {
                 ui.add_enabled(self.settings.alignment.is_some(), egui::Checkbox::new(&mut self.show_overlay, "Show on bed"))
-                    .on_disabled_hover_text("Align the camera first, so the picture can be laid over the bed in the right place");
+                    .disabled_tip("Align the camera first, so the picture can be laid over the bed in the right place");
                 ui.add(egui::Slider::new(&mut self.settings.opacity, 0.1..=1.0).text("opacity"));
             });
             match self.settings.alignment {
@@ -190,11 +191,11 @@ impl CameraUi {
                 ui.add(speed.edit(&mut self.settings.target_speed, 1.0..=1000.0));
             });
             ui.horizontal(|ui| {
-                if ui.add_enabled(connected, egui::Button::new("1. Mark target")).on_hover_text("Burns a rectangle with corner crosses onto scrap material covering the bed").clicked() {
+                if ui.add_enabled(connected, egui::Button::new("1. Mark target")).tip("Burns a rectangle with corner crosses onto scrap material covering the bed").clicked() {
                     action = Some(CameraAction::MarkTarget(self.target_job(bed)));
                 }
                 let frame = self.stream.as_ref().and_then(CameraStream::latest);
-                if ui.add_enabled(frame.is_some(), egui::Button::new("2. Align…")).on_hover_text("Click the four target corners in the camera image").clicked() {
+                if ui.add_enabled(frame.is_some(), egui::Button::new("2. Align…")).tip("Click the four target corners in the camera image").clicked() {
                     let f = frame.expect("enabled only with a frame");
                     let texture = ui.ctx().load_texture("camera-align", egui::ColorImage::from_rgb([f.width, f.height], &f.rgb), egui::TextureOptions::LINEAR);
                     self.aligning = Some(Aligning { frame: f, texture, clicks: Vec::new() });
@@ -208,14 +209,14 @@ impl CameraUi {
                 let frame = self.stream.as_ref().and_then(CameraStream::latest);
                 let ready = frame.is_some() && self.settings.alignment.is_some();
                 let hint = "Finds items laid on the bed and outlines each on tool layer Tool1, as slots for Arrange > Place on Each Slot";
-                if ui.add_enabled(ready, egui::Button::new("Detect items")).on_hover_text(hint).on_disabled_hover_text("Start the camera and align it first").clicked()
+                if ui.add_enabled(ready, egui::Button::new("Detect items")).tip(hint).disabled_tip("Start the camera and align it first").clicked()
                     && let (Some(f), Some(to_image)) = (frame, self.settings.alignment.and_then(|a| a.inverse()))
                 {
                     let options = er_camera::detect::DetectOptions { resolution: 1.0, threshold: self.settings.detect_threshold, min_area: self.settings.detect_min_area };
                     action = Some(CameraAction::Detected(er_camera::detect::detect_items(&f, &to_image, bed, &options)));
                 }
-                ui.add(egui::DragValue::new(&mut self.settings.detect_threshold).range(5..=200).prefix("contrast ")).on_hover_text("How different from the bed an item must look; raise it if shadows or bed marks are picked up");
-                ui.add(egui::DragValue::new(&mut self.settings.detect_min_area).range(4.0..=100_000.0).speed(5.0).prefix("min ").suffix(" mm²")).on_hover_text("Ignore anything smaller than this");
+                ui.add(egui::DragValue::new(&mut self.settings.detect_threshold).range(5..=200).prefix("contrast ")).tip("How different from the bed an item must look; raise it if shadows or bed marks are picked up");
+                ui.add(egui::DragValue::new(&mut self.settings.detect_min_area).range(4.0..=100_000.0).speed(5.0).prefix("min ").suffix(" mm²")).tip("Ignore anything smaller than this");
             });
         });
         action

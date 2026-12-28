@@ -2,6 +2,7 @@
 //! another. Each copy is a separate run, so you can load fresh material in between; the design
 //! open in the editor isn't touched.
 
+use crate::tips::Tip;
 use er_doc::Document;
 use eframe::egui::{self, RichText};
 
@@ -87,10 +88,10 @@ impl ProductionQueue {
             ui.weak("Designs to burn one after another, each as many times as you need. Each copy is its own run, so you can load fresh material in between.");
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button("Add This Design").on_hover_text("A copy of the design as it is now").clicked() {
+                if ui.button("Add This Design").tip("A copy of the design as it is now").clicked() {
                     action = Some(QueueAction::AddCurrent);
                 }
-                if ui.button("Add Files…").on_hover_text("EtchRay projects (.etchray)").clicked() {
+                if ui.button("Add Files…").tip("EtchRay projects (.etchray)").clicked() {
                     action = Some(QueueAction::AddFiles);
                 }
             });
@@ -116,13 +117,13 @@ impl ProductionQueue {
                         ui.label(format!("{} / {}", item.done.min(item.copies), item.copies));
                         ui.horizontal(|ui| {
                             ui.add_enabled_ui(!busy, |ui| {
-                                if ui.add_enabled(i > 0, egui::Button::new("⏶").small()).on_hover_text("Earlier").clicked() {
+                                if ui.add_enabled(i > 0, egui::Button::new("⏶").small()).tip("Earlier").clicked() {
                                     swap = Some((i, i - 1));
                                 }
-                                if ui.add_enabled(i + 1 < count, egui::Button::new("⏷").small()).on_hover_text("Later").clicked() {
+                                if ui.add_enabled(i + 1 < count, egui::Button::new("⏷").small()).tip("Later").clicked() {
                                     swap = Some((i, i + 1));
                                 }
-                                if ui.small_button("🗙").on_hover_text("Remove from the queue").clicked() {
+                                if ui.small_button("🗙").tip("Remove from the queue").clicked() {
                                     remove = Some(i);
                                 }
                             });
@@ -144,17 +145,17 @@ impl ProductionQueue {
                 let next = self.next();
                 let can = connected && !busy && next.is_some();
                 let tip = if !connected { "Connect to the laser first" } else if busy { "Wait for the current piece to finish" } else { "Nothing left to burn" };
-                if ui.add_enabled(can, egui::Button::new(RichText::new("Burn Next").strong())).on_disabled_hover_text(tip).clicked()
+                if ui.add_enabled(can, egui::Button::new(RichText::new("Burn Next").strong())).disabled_tip(tip).clicked()
                     && let Some(n) = next
                 {
                     action = Some(QueueAction::Run(n));
                 }
-                if ui.add_enabled(can, egui::Button::new("Frame Next")).on_hover_text("Trace the next design's outline with the laser off, to check the material is in place").on_disabled_hover_text(tip).clicked()
+                if ui.add_enabled(can, egui::Button::new("Frame Next")).tip("Trace the next design's outline with the laser off, to check the material is in place").disabled_tip(tip).clicked()
                     && let Some(n) = next
                 {
                     action = Some(QueueAction::Frame(n));
                 }
-                if ui.add_enabled(!busy && self.items.iter().any(|i| i.done > 0), egui::Button::new("Start Over")).on_hover_text("Set every design back to none burned").clicked() {
+                if ui.add_enabled(!busy && self.items.iter().any(|i| i.done > 0), egui::Button::new("Start Over")).tip("Set every design back to none burned").clicked() {
                     self.items.iter_mut().for_each(|i| i.done = 0);
                     self.status.clear();
                 }

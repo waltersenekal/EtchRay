@@ -1,5 +1,6 @@
 //! Modal-style tool windows: text, arrays, offset, material test and job preview.
 
+use crate::tips::Tip;
 use std::collections::BTreeSet;
 
 use er_doc::{Layer, LayerMode};
@@ -85,7 +86,7 @@ impl TextDialog {
         }
         let label = |i: usize| format!("{}{}", chars[i], chars[i + 1]);
         ui.horizontal(|ui| {
-            ui.label("Space between").on_hover_text("Pair kerning: adjust the gap between two particular letters");
+            ui.label("Space between").tip("Pair kerning: adjust the gap between two particular letters");
             egui::ComboBox::from_id_salt("kern-pair").selected_text(label(self.kern_at)).width(60.0).height(240.0).show_ui(ui, |ui| {
                 for &i in &pairs {
                     let adjusted = self.style.kerning.iter().any(|(k, d)| *k == i && *d != 0.0);
@@ -101,7 +102,7 @@ impl TextDialog {
                     self.style.kerning.push((at, gap));
                 }
             }
-            if !self.style.kerning.is_empty() && ui.small_button("Reset all").on_hover_text("Remove every pair adjustment").clicked() {
+            if !self.style.kerning.is_empty() && ui.small_button("Reset all").tip("Remove every pair adjustment").clicked() {
                 self.style.kerning.clear();
             }
         });
@@ -134,7 +135,7 @@ impl TextDialog {
                                 let pts: Vec<egui::Pos2> = line.iter().map(|p| rect.min + egui::vec2(p.x, p.y) * (CELL - 8.0) + egui::vec2(4.0, 4.0)).collect();
                                 ui.painter().add(egui::Shape::line(pts, egui::Stroke::new(1.0, ink)));
                             }
-                            if r.on_hover_text(format!("{c}  U+{:04X}", c as u32)).clicked() {
+                            if r.tip(format!("{c}  U+{:04X}", c as u32)).clicked() {
                                 self.text.push(c);
                             }
                         }
@@ -225,8 +226,8 @@ impl TextDialog {
         ui.horizontal(|ui| {
             ui.label("Shape");
             ui.selectable_value(&mut chosen, Kind::Straight, "Straight");
-            ui.selectable_value(&mut chosen, Kind::Top, "◠ Arc over").on_hover_text("Around the top of a circle, reading clockwise");
-            ui.selectable_value(&mut chosen, Kind::Bottom, "◡ Arc under").on_hover_text("Along the bottom of a circle, letters upright");
+            ui.selectable_value(&mut chosen, Kind::Top, "◠ Arc over").tip("Around the top of a circle, reading clockwise");
+            ui.selectable_value(&mut chosen, Kind::Bottom, "◡ Arc under").tip("Along the bottom of a circle, letters upright");
             if kind == Kind::Path {
                 ui.selectable_value(&mut chosen, Kind::Path, "Along path");
             }
@@ -304,8 +305,8 @@ impl TraceDialog {
             egui::Grid::new("trace").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                 ui.label("Make");
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut s.kind, TraceKind::Outline, "Outlines").on_hover_text("Closed outlines round the dark areas, to cut or fill");
-                    ui.radio_value(&mut s.kind, TraceKind::CentreLine, "Centre lines").on_hover_text("One stroke along the middle of each line: line art engraved once instead of outlined");
+                    ui.radio_value(&mut s.kind, TraceKind::Outline, "Outlines").tip("Closed outlines round the dark areas, to cut or fill");
+                    ui.radio_value(&mut s.kind, TraceKind::CentreLine, "Centre lines").tip("One stroke along the middle of each line: line art engraved once instead of outlined");
                 });
                 ui.end_row();
                 ui.label("Trace");
@@ -314,20 +315,20 @@ impl TraceDialog {
                         s.subject = false;
                         s.threshold = 0.5;
                     }
-                    if ui.radio(s.subject, "Object on a plain background").on_hover_text("For a photo of a real thing: the background is found from the picture's edges and left out").clicked() && !s.subject {
+                    if ui.radio(s.subject, "Object on a plain background").tip("For a photo of a real thing: the background is found from the picture's edges and left out").clicked() && !s.subject {
                         s.subject = true;
                         s.threshold = 0.15;
                     }
                 });
                 ui.end_row();
                 if s.subject {
-                    ui.label("Background tolerance").on_hover_text("How different from the background the object must be. Raise it if shadows or texture are traced as part of the object.");
+                    ui.label("Background tolerance").tip("How different from the background the object must be. Raise it if shadows or texture are traced as part of the object.");
                     ui.add(egui::Slider::new(&mut s.threshold, 0.02..=0.6));
                 } else {
-                    ui.label("Threshold").on_hover_text("Pixels darker than this are traced");
+                    ui.label("Threshold").tip("Pixels darker than this are traced");
                     ui.horizontal(|ui| {
                         ui.add(egui::Slider::new(&mut s.threshold, 0.05..=0.95));
-                        if ui.button("Auto").on_hover_text("The level that best splits this picture into dark and light").clicked()
+                        if ui.button("Auto").tip("The level that best splits this picture into dark and light").clicked()
                             && let Ok(t) = er_job::auto_threshold(shape)
                         {
                             s.threshold = t;
@@ -336,17 +337,17 @@ impl TraceDialog {
                 }
                 ui.end_row();
                 ui.label("Curves");
-                ui.checkbox(&mut s.smooth, "Smooth curves").on_hover_text("Smooth curves with sharp corners kept. Off: straight lines along the pixels (for pixel art).");
+                ui.checkbox(&mut s.smooth, "Smooth curves").tip("Smooth curves with sharp corners kept. Off: straight lines along the pixels (for pixel art).");
                 ui.end_row();
                 ui.label("Accuracy");
-                ui.add(egui::Slider::new(&mut s.tolerance, 0.01..=2.0).logarithmic(true).suffix(" mm")).on_hover_text("How far the lines may stray from the picture: larger is smoother, with fewer points");
+                ui.add(egui::Slider::new(&mut s.tolerance, 0.01..=2.0).logarithmic(true).suffix(" mm")).tip("How far the lines may stray from the picture: larger is smoother, with fewer points");
                 ui.end_row();
                 ui.label("Ignore smaller than");
                 ui.add(egui::Slider::new(&mut s.min_area, 0.0..=50.0).suffix(" mm²"));
                 ui.end_row();
                 if s.kind == TraceKind::Outline {
                     ui.label("");
-                    ui.checkbox(&mut s.outer_only, "Outside edges only").on_hover_text("Leave out holes: just the outer shape, e.g. for a cut line round a picture");
+                    ui.checkbox(&mut s.outer_only, "Outside edges only").tip("Leave out holes: just the outer shape, e.g. for a cut line round a picture");
                     ui.end_row();
                 }
             });
@@ -416,8 +417,8 @@ impl NestDialog {
         let mut out = None;
         window(ctx, "Nest selected shapes").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.true_shape, true, "True shape").on_hover_text("Packs by the real outlines: parts tuck into each other's curves and notches, and small parts go inside holes");
-                ui.radio_value(&mut self.true_shape, false, "Bounding box").on_hover_text("Rows of rectangles: fastest, but wastes material around odd shapes");
+                ui.radio_value(&mut self.true_shape, true, "True shape").tip("Packs by the real outlines: parts tuck into each other's curves and notches, and small parts go inside holes");
+                ui.radio_value(&mut self.true_shape, false, "Bounding box").tip("Rows of rectangles: fastest, but wastes material around odd shapes");
             });
             ui.weak(if self.true_shape { "Largest parts first, each as high and far left as it fits. Groups stay together." } else { "Packs the selection into the work area in rows, largest first (by bounding box)." });
             egui::Grid::new("nest").num_columns(2).show(ui, |ui| {
@@ -435,7 +436,7 @@ impl NestDialog {
                         }
                     })
                     .response
-                    .on_hover_text("Smaller steps find tighter fits but take longer");
+                    .tip("Smaller steps find tighter fits but take longer");
                     ui.end_row();
                     ui.label("Precision");
                     ui.horizontal(|ui| {
@@ -587,7 +588,7 @@ impl CheckDialog {
                         };
                         match fix {
                             Some((label, about)) => {
-                                if ui.button(label).on_hover_text(about).clicked() {
+                                if ui.button(label).tip(about).clicked() {
                                     out = Some(CheckAction::Fix(f.problem, f.shapes.clone()));
                                 }
                             }
@@ -595,7 +596,7 @@ impl CheckDialog {
                                 ui.label("");
                             }
                         }
-                        if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                        if ui.button("Ignore").tip("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
                             out = Some(CheckAction::IgnoreFinding(f.problem, f.shapes.clone()));
                         }
                         ui.end_row();
@@ -632,18 +633,18 @@ impl CheckDialog {
                     egui::Label::new(egui::RichText::new(format!("\u{26a0} Layer {}: {}", er_doc::layer_label(issue.layer), issue.hint)).color(Color32::from_rgb(200, 80, 50)))
                         .sense(egui::Sense::click()),
                 )
-                .on_hover_text(format!("{}\n\nDouble-click to zoom in on this spot.", issue.message));
+                .tip(format!("{}\n\nDouble-click to zoom in on this spot.", issue.message));
             let show = hint.double_clicked();
             ui.horizontal(|ui| {
-                if ui.button("Show").on_hover_text("Zoom in on this spot and select the shapes").clicked() {
+                if ui.button("Show").tip("Zoom in on this spot and select the shapes").clicked() {
                     out = Some(CheckAction::ShowOutline(Box::new(issue.clone())));
                 }
                 if let Some(label) = issue.fix_label()
-                    && ui.button(format!("Fix: {label}")).on_hover_text("Repair the highlighted outline").clicked()
+                    && ui.button(format!("Fix: {label}")).tip("Repair the highlighted outline").clicked()
                 {
                     out = Some(CheckAction::FixOutline(Box::new(issue.clone())));
                 }
-                if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                if ui.button("Ignore").tip("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
                     out = Some(CheckAction::IgnoreOutline(Box::new(issue.clone())));
                 }
             });
@@ -1132,7 +1133,7 @@ impl MaterialTest {
                 ui.label("Fill interval");
                 match self.fill_interval {
                     Some(interval) => {
-                        ui.label(format!("{interval:.3} mm")).on_hover_text("From the machine's spot size and overlap");
+                        ui.label(format!("{interval:.3} mm")).tip("From the machine's spot size and overlap");
                         ui.weak("from spot & overlap");
                     }
                     None => {
@@ -1284,7 +1285,7 @@ impl SectionsDialog {
                     for k in 0..plan.count {
                         let (y0, y1) = plan.band(k);
                         ui.label(if self.done.contains(&k) { format!("{} (sent)", k + 1) } else { format!("{}", k + 1) });
-                        ui.label(format!("{:.1} – {:.1} mm", y0, y1.min(b.y))).on_hover_text("The part of the design in this section, measured down from the top of the bed");
+                        ui.label(format!("{:.1} – {:.1} mm", y0, y1.min(b.y))).tip("The part of the design in this section, measured down from the top of the bed");
                         if ui.button("Preview").clicked() {
                             out = Some(SectionAction::Preview(k));
                         }
@@ -1519,7 +1520,7 @@ impl Preview {
                     format_duration(self.stats.seconds)
                 ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut self.fill_window, "Fill window").on_hover_text("Make the preview fill the whole EtchRay window");
+                    ui.checkbox(&mut self.fill_window, "Fill window").tip("Make the preview fill the whole EtchRay window");
                 });
             });
             if !self.job.skipped.is_empty() {
@@ -1530,13 +1531,13 @@ impl Preview {
             let mut scrubbing = false;
             ui.horizontal(|ui| {
                 let play = if self.playing { "⏸ Pause" } else { "▶ Play" };
-                if ui.button(play).on_hover_text("Simulate the job: the head moves along the job as the laser would").clicked() {
+                if ui.button(play).tip("Simulate the job: the head moves along the job as the laser would").clicked() {
                     if !self.playing && self.progress >= 1.0 {
                         self.progress = 0.0;
                     }
                     self.playing = !self.playing;
                 }
-                if ui.button("■ Stop").on_hover_text("Stop and go back to the start").clicked() {
+                if ui.button("■ Stop").tip("Stop and go back to the start").clicked() {
                     self.playing = false;
                     self.progress = 0.0;
                 }
@@ -1549,12 +1550,12 @@ impl Preview {
                     for s in PLAY_SPEEDS {
                         ui.selectable_value(&mut self.play_speed, s, format!("{s}×"));
                     }
-                }).response.on_hover_text("Simulation speed");
+                }).response.tip("Simulation speed");
                 ui.monospace(format!("{} / {}", format_clock(self.progress as f64 * self.stats.seconds), format_clock(self.stats.seconds)));
             });
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.realistic, false, "Lines");
-                ui.selectable_value(&mut self.realistic, true, "Realistic").on_hover_text("The job burned into a material; darkness follows each layer's power, speed and passes");
+                ui.selectable_value(&mut self.realistic, true, "Realistic").tip("The job burned into a material; darkness follows each layer's power, speed and passes");
                 if self.realistic {
                     egui::ComboBox::from_id_salt("preview-material").selected_text(self.material.label()).show_ui(ui, |ui| {
                         for m in er_job::render::Material::ALL {
@@ -1615,7 +1616,7 @@ impl Preview {
                 self.draw_lines(ui, rect, area, scrubbing, &moment, now);
             }
             ui.horizontal(|ui| {
-                if ui.button("Fit view").on_hover_text("Show the whole job (or double-click the picture)").clicked() {
+                if ui.button("Fit view").tip("Show the whole job (or double-click the picture)").clicked() {
                     self.view = PreviewView::default();
                     self.rotary_turn = 0.0;
                 }
@@ -2145,7 +2146,7 @@ impl BoxDialog {
                         ui.end_row();
                         ui.label("Module");
                         ui.add(egui::DragValue::new(&mut g.module).range(0.3..=20.0).speed(0.05).suffix(" mm"))
-                            .on_hover_text("Tooth size: pitch diameter ÷ teeth. Gears must share a module to mesh.");
+                            .tip("Tooth size: pitch diameter ÷ teeth. Gears must share a module to mesh.");
                         ui.end_row();
                         ui.label("Pressure angle");
                         ui.add(egui::DragValue::new(&mut g.pressure_angle).range(14.5..=30.0).speed(0.1).suffix("°"));
@@ -2157,7 +2158,7 @@ impl BoxDialog {
                         });
                         ui.end_row();
                         ui.label("Second gear teeth");
-                        ui.add(egui::DragValue::new(&mut self.gear2_teeth).range(0..=300)).on_hover_text("0 for just one gear");
+                        ui.add(egui::DragValue::new(&mut self.gear2_teeth).range(0..=300)).tip("0 for just one gear");
                         ui.end_row();
                     });
                     let g = self.gear;
@@ -2200,12 +2201,12 @@ impl BoxDialog {
                         });
                         ui.end_row();
                         ui.label("Text height (max)");
-                        mm(ui, &mut s.text_height, 2.0..=500.0).on_hover_text("The text shrinks if it wouldn't fit");
+                        mm(ui, &mut s.text_height, 2.0..=500.0).tip("The text shrinks if it wouldn't fit");
                         ui.end_row();
                         ui.label("Border inset / width");
                         ui.horizontal(|ui| {
                             mm(ui, &mut s.border_inset, 0.0..=100.0);
-                            mm(ui, &mut s.border_width, 0.0..=50.0).on_hover_text("0 for no border");
+                            mm(ui, &mut s.border_width, 0.0..=50.0).tip("0 for no border");
                         });
                         ui.end_row();
                         ui.label("Mounting holes");
@@ -2254,11 +2255,11 @@ impl BoxDialog {
                         mm(ui, &mut s.thickness, 0.5..=30.0);
                         ui.end_row();
                         ui.label("Finger width");
-                        mm(ui, &mut s.finger, 2.0..=200.0).on_hover_text("Adjusted per edge so every edge has a whole, odd number of fingers");
+                        mm(ui, &mut s.finger, 2.0..=200.0).tip("Adjusted per edge so every edge has a whole, odd number of fingers");
                         ui.end_row();
                         ui.label("Kerf");
                         ui.add(egui::DragValue::new(&mut s.kerf).range(0.0..=1.0).speed(0.005).suffix(" mm"))
-                            .on_hover_text("Width of the laser cut. Parts grow by half of it so joints are snug. Use a material test or a cut-and-measure to find it (often 0.05–0.2 mm).");
+                            .tip("Width of the laser cut. Parts grow by half of it so joints are snug. Use a material test or a cut-and-measure to find it (often 0.05–0.2 mm).");
                         ui.end_row();
                     });
                 }
@@ -2290,7 +2291,7 @@ impl BoxDialog {
                         ui.end_row();
                         ui.label("Layout");
                         ui.horizontal(|ui| {
-                            if ui.button("Shuffle").on_hover_text("A different arrangement of knobs").clicked() {
+                            if ui.button("Shuffle").tip("A different arrangement of knobs").clicked() {
                                 p.seed = p.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 1;
                             }
                             ui.weak(format!("#{}", p.seed % 10_000));
@@ -2314,7 +2315,7 @@ impl BoxDialog {
                         mm(ui, &mut self.hinge_bridge, 0.5..=50.0);
                         ui.end_row();
                         ui.label("Line spacing");
-                        mm(ui, &mut self.hinge_spacing, 0.3..=50.0).on_hover_text("Closer lines bend more easily but are weaker");
+                        mm(ui, &mut self.hinge_spacing, 0.3..=50.0).tip("Closer lines bend more easily but are weaker");
                         ui.end_row();
                     });
                     ui.weak("Cuts run up and down; the material bends left–right. Place the pattern over the part of a panel that should flex.");
@@ -2405,7 +2406,7 @@ impl ShapeEditDialog {
                 }
                 ShapeEdit::Simplify { tolerance, smooth } => {
                     ui.add(egui::Slider::new(tolerance, 0.01..=5.0).logarithmic(true).suffix(" mm").text("Tolerance"))
-                        .on_hover_text("Points closer than this to a straight line are removed");
+                        .tip("Points closer than this to a straight line are removed");
                     ui.checkbox(smooth, "Smooth into curves");
                 }
             }

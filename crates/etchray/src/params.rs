@@ -1,5 +1,6 @@
 //! The Parameters & Constraints window, and keeping the design to its constraints.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use er_doc::constraints::{self, Anchor, Axis, Constraint, ConstraintKind, Param};
 use eframe::egui;
@@ -76,7 +77,7 @@ impl EtchRayApp {
                         Some(v) => ui.label(format!("= {v:.3}")),
                         None => ui.colored_label(ui.visuals().error_fg_color, "?"),
                     };
-                    if ui.small_button("🗙").on_hover_text("Remove").clicked() {
+                    if ui.small_button("🗙").tip("Remove").clicked() {
                         changes.push(Change::RemoveParam(i));
                     }
                     ui.end_row();
@@ -91,7 +92,7 @@ impl EtchRayApp {
             let doc_snapshot = self.doc.clone();
             egui::Grid::new("constraints").num_columns(4).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
                 for (i, c) in self.doc.params.constraints.iter_mut().enumerate() {
-                    ui.checkbox(&mut c.enabled, "").on_hover_text("On / off");
+                    ui.checkbox(&mut c.enabled, "").tip("On / off");
                     ui.vertical(|ui| {
                         ui.label(c.describe(&doc_snapshot));
                         ui.horizontal(|ui| match &mut c.kind {
@@ -117,7 +118,7 @@ impl EtchRayApp {
                             Err(e) => ui.colored_label(ui.visuals().error_fg_color, e),
                         };
                     });
-                    if ui.small_button("🗙").on_hover_text("Remove this constraint").clicked() {
+                    if ui.small_button("🗙").tip("Remove this constraint").clicked() {
                         changes.push(Change::RemoveConstraint(i));
                     }
                     ui.end_row();
@@ -131,14 +132,14 @@ impl EtchRayApp {
                 let one = units.len() == 1;
                 let two = units.len() == 2;
                 for (label, axis) in [("Lock width", Axis::X), ("Lock height", Axis::Y)] {
-                    if ui.add_enabled(one, egui::Button::new(label)).on_disabled_hover_text("Select one shape or group").clicked() {
+                    if ui.add_enabled(one, egui::Button::new(label)).disabled_tip("Select one shape or group").clicked() {
                         let kind = ConstraintKind::Size { shape: units[0], axis, anchor: Anchor::Start };
                         changes.push(Change::Add(kind.clone(), units_measure(&self.doc, &kind)));
                     }
                 }
                 for (label, axis) in [("Lock distance across", Axis::X), ("Lock distance down", Axis::Y)] {
                     let tip = "Select two shapes or groups: the larger is the reference, the smaller moves";
-                    if ui.add_enabled(two, egui::Button::new(label)).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+                    if ui.add_enabled(two, egui::Button::new(label)).tip(tip).disabled_tip(tip).clicked() {
                         let kind = ConstraintKind::Distance { axis, from: units[0], from_anchor: Anchor::Start, to: units[1], to_anchor: Anchor::Start };
                         changes.push(Change::Add(kind.clone(), units_measure(&self.doc, &kind)));
                     }
