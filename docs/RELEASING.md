@@ -14,7 +14,7 @@ remain in the repository for local builds and future CI use.
 ## The branching model
 
 ```
-your branch  ──►  release/V0_3_6  ──►  main  ──►  tag + build + release
+your branch  ──►  release/V0_3_7  ──►  main  ──►  tag + build + release
                (work accumulates)     (the release)      (automatic)
 ```
 
@@ -37,7 +37,7 @@ release pull request.
 
 ### Pull requests into a release branch
 
-**No automation.** A pull request into `release/V0_3_6` only adds commits to that branch; nothing
+**No automation.** A pull request into `release/V0_3_7` only adds commits to that branch; nothing
 builds, tests or publishes. Review it and run the checks yourself before merging:
 
 ```bash
@@ -57,7 +57,7 @@ The push to `main` starts `.github/workflows/release.yml`, which:
 1. reads the version from `Cargo.toml` — the release pull request already bumped it;
 2. tags the merged commit `v<version>`, and **fails if that tag already exists** on a fresh run,
    which catches a forgotten version bump;
-3. builds and packages Windows and Linux;
+3. builds and packages Windows and Linux (including a single-file Flatpak bundle);
 4. publishes a GitHub release with the archives and `SHA256SUMS.txt`.
 
 The workflow never commits to `main`. It only pushes the tag, and tags are not covered by the
@@ -94,8 +94,8 @@ The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cove
 always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
 (<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
 
-**The branch name should match the bump.** A `patch` bump on `release/V0_3_6` publishes
-`0.3.6`; a `minor` bump would publish `0.4.0` under the `0.3.6` name, so rename the branch or use
+**The branch name should match the bump.** A `patch` bump on `release/V0_3_7` publishes
+`0.3.7`; a `minor` bump would publish `0.4.0` under the `0.3.7` name, so rename the branch or use
 the matching bump.
 
 ## After the release
@@ -144,10 +144,13 @@ Each release contains:
 | `EtchRay-<version>-linux-x86_64.tar.gz` | `etchray`, manual PDF, README, changelog, licence, notices, build info |
 | `EtchRay-<version>-linux-x86_64.deb` | Debian/Ubuntu package: `/usr/bin/etchray`, application-menu entry, desktop shortcut for the installing user, icons and documentation |
 | `EtchRay-<version>-linux-x86_64.AppImage` | Portable AppImage with desktop file, icons and documentation |
+| `EtchRay-<version>-linux-x86_64.flatpak` | Single-file Flatpak bundle built from `packaging/flatpak/com.etchray.EtchRay.yml` (Freedesktop 26.08 runtime); install with `flatpak install --user ./EtchRay-<version>-linux-x86_64.flatpak` |
 | `EtchRayFarm-<version>-linux-x86_64.tar.gz` | EtchRay Farm server, built web console, Docker/Caddy files, setup docs, README, changelog, licence and notices |
 | `SHA256SUMS.txt` | checksums for the archives |
 
 The Windows installer is compiled in the release workflow with Inno Setup (`scripts/windows-installer.py` wrapping the Windows zip) and is listed in `SHA256SUMS.txt` with the other assets.
+
+The Flatpak bundle is built in a separate Ubuntu 24.04 job from `packaging/flatpak/com.etchray.EtchRay.yml` using the Freedesktop 26.08 runtime/SDK with the `rust-stable` and `llvm22` extensions. Its Rust dependencies are vendored in `packaging/flatpak/cargo-sources.json`; if `Cargo.lock` changes, regenerate that file with `flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json` before the release (and before submitting the manifest to Flathub).
 
 Windows binaries are not code-signed, so Windows SmartScreen may ask for confirmation the first
 time. This is expected for an unsigned build. macOS is not attached to releases for now: build

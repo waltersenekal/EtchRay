@@ -7,7 +7,7 @@ Linux PC, either directly or with Docker Compose.
 
 - `etchrayd` — the EtchRay Farm server
 - `web/` — the built browser console, served automatically by `etchrayd`
-- `Dockerfile`, `compose.yaml`, `compose.host.yaml`, `entrypoint.sh` — optional Docker setup (the daemon plus Caddy for HTTP/HTTPS)
+- `Dockerfile`, `compose.yaml`, `compose.host.yaml`, `compose.published.yaml`, `entrypoint.sh` — optional Docker setup (the daemon plus Caddy for HTTP/HTTPS)
 - `docs/farm-getting-started.md` — full setup guide (machines, USB devices, Caddy, backups)
 - `README.md`, `CHANGELOG.md`, `LICENSE`, `NOTICE`, `BUILD-INFO.txt`
 
@@ -23,7 +23,7 @@ The server looks for `web/` beside `etchrayd` automatically. On the first start 
 address with a one-time setup token and also writes the token to `./etchray-data/admin-token`:
 
 ```text
-EtchRay Farm 0.3.6
+EtchRay Farm 0.3.7
   address   http://127.0.0.1:8788/?token=...
 ```
 
@@ -43,8 +43,22 @@ installation.
 
 ## Option 2: run with Docker Compose (recommended)
 
-Requirements: Linux with Docker Engine and Docker Compose v2.24 or newer. Run these commands from
-the unpacked bundle folder:
+Requirements: Linux with Docker Engine and Docker Compose v2.24 or newer.
+
+Every release publishes the farm image to GitHub Container Registry
+(`ghcr.io/waltersenekal/etchray-farm`, tagged with the version and `latest`). To pull that image
+instead of building locally, run these commands from the unpacked bundle folder:
+
+```sh
+docker compose -f compose.published.yaml up -d
+docker compose -f compose.published.yaml ps
+docker exec etchrayd-dev cat /data/admin-token
+```
+
+`compose.published.yaml` uses host networking already. Set `ETCHRAY_FARM_VERSION=0.3.7` to pin a
+release instead of `latest`.
+
+To build the image from the bundle's own `etchrayd` and `web/` files instead, run:
 
 ```sh
 docker compose up -d --build

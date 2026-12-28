@@ -1,5 +1,6 @@
 //! Toolbar icons, drawn with simple vector strokes (EtchRay's own designs).
 
+use crate::tips::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui};
 use std::f32::consts::{PI, TAU};
 
@@ -99,7 +100,7 @@ pub fn button(ui: &mut Ui, icon: Icon, size: f32, selected: bool, enabled: bool,
     ui.painter().rect_filled(rect, 3.0, bg);
     let ink = if enabled { visuals.strong_text_color() } else { visuals.weak_text_color().gamma_multiply(0.5) };
     paint(ui.painter(), rect.shrink(size * 0.16), icon, ink, visuals.selection.stroke.color);
-    response.on_hover_text(tooltip)
+    response.tip(tooltip)
 }
 
 fn pts(r: Rect, list: &[(f32, f32)]) -> Vec<Pos2> {

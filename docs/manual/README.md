@@ -29,7 +29,7 @@ screenshots change.
 
 ## Screenshots
 
-The screenshots are from the real EtchRay app, not mocked up. They show EtchRay 0.3.6 with a GRBL
+The screenshots are from the real EtchRay app, not mocked up. They show EtchRay 0.3.7 with a GRBL
 machine (Falcon A1) and `assets/demo-sign.svg`. `docs/IMAGE-GUIDE.md` is the complete index of
 what each screenshot and image contains, where it is used and how to recapture it — read it before
 rechecking images. If you change a dialog or the UI/version, update the matching image in `assets/`
@@ -37,8 +37,8 @@ rechecking images. If you change a dialog or the UI/version, update the matching
 then rebuild the PDF and website manual and run `python3 scripts/check-docs.py`.
 
 The current set covers the annotated workspace, main window, tabbed Settings (General tab with
-origin, fonts and updates), Devices, Find My Laser on the network, Art panel, Cut Settings, Test
-patterns, Preview, Rotary workspace/preview and About.
+origin, fonts and updates), Devices, Find My Laser on the network, Art panel, Cut Settings,
+Material Test, Preview, Rotary workspace/preview and About.
 
 ## Website
 

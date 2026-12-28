@@ -17,7 +17,7 @@ mod line;
 mod raster;
 pub mod render;
 
-pub use raster::{adjustments, auto_threshold, burn_preview, dither_image, fill_paths, photo_lines, scanlines, trace_image, trace_image_with, TraceKind, TraceSettings};
+pub use raster::{adjustments, auto_threshold, burn_preview, dither_image, fill_paths, image_paths, photo_lines, scanlines, trace_image, trace_image_with, TraceKind, TraceSettings};
 
 use er_doc::{DitherMode, Document, Layer, LayerMode, Shape, ShapeKind};
 use er_geom::{Point, Rect};

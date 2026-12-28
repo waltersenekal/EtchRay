@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EtchRay 0.3.6 User Manual</title>
+<title>EtchRay 0.3.7 User Manual</title>
 <meta name="description" content="The complete EtchRay user manual: install, add your laser, design, layers, rotary, preview, origin, fonts, files and safety.">
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="manual.css">
@@ -28,7 +28,7 @@
   <aside class="sidebar" aria-label="Manual contents">
     <div class="sidebar-head">
       <strong>User manual</strong>
-      <span>EtchRay 0.3.6</span>
+      <span>EtchRay 0.3.7</span>
       <a class="pdf-link" href="EtchRay-User-Manual.pdf">Download PDF</a>
     </div>
     <nav class="toc">
@@ -38,7 +38,7 @@
 <div class="toc-chapter"><a class="chapter" href="#machines">4. Add and connect your laser</a><a class="sub" href="#open-devices">Open Devices</a><a class="sub" href="#find-my-laser-on-usb-or-the-network">Find My Laser on USB or the network</a><a class="sub" href="#connect">Connect</a><a class="sub" href="#controller-notes">Controller notes</a><a class="sub" href="#machine-settings-grbl">Machine Settings (GRBL)</a><a class="sub" href="#laser-spot-fill-spacing-and-speed-caps">Laser spot, fill spacing and speed caps</a><a class="sub" href="#connection-quick-check">Connection quick check</a></div>
 <div class="toc-chapter"><a class="chapter" href="#designs">5. Create, import and save a design</a><a class="sub" href="#start-a-project">Start a project</a><a class="sub" href="#draw">Draw</a><a class="sub" href="#the-art-tab">The Art tab</a><a class="sub" href="#import-formats">Import formats</a><a class="sub" href="#fonts-and-portability">Fonts and portability</a><a class="sub" href="#save-and-recover">Save and recover</a></div>
 <div class="toc-chapter"><a class="chapter" href="#editing">6. Edit and arrange</a><a class="sub" href="#select-and-transform">Select and transform</a><a class="sub" href="#repair-outlines">Repair outlines</a><a class="sub" href="#node-editing-and-path-tools">Node editing and path tools</a><a class="sub" href="#arrange-and-repeat">Arrange and repeat</a><a class="sub" href="#live-effects-and-parameters">Live effects and parameters</a><a class="sub" href="#groups-layers-and-the-clipboard">Groups, layers and the clipboard</a><a class="sub" href="#snapping-and-guides">Snapping and guides</a><a class="sub" href="#shape-builder-blend-and-clip">Shape Builder, blend and clip</a><a class="sub" href="#the-history-tab">The History tab</a></div>
-<div class="toc-chapter"><a class="chapter" href="#layers">7. Layers and cut settings</a><a class="sub" href="#the-layer-list">The layer list</a><a class="sub" href="#modes">Modes</a><a class="sub" href="#working-with-layers">Working with layers</a><a class="sub" href="#hidden-tool-layers">Hidden tool layers</a><a class="sub" href="#cut-settings-editor">Cut Settings editor</a><a class="sub" href="#material-library-and-test-patterns">Material Library and test patterns</a><a class="sub" href="#fixing-fill-warnings">Fixing fill warnings</a><a class="sub" href="#adding-a-material-and-its-recipes">Adding a material and its recipes</a><a class="sub" href="#getting-useful-test-results">Getting useful test results</a></div>
+<div class="toc-chapter"><a class="chapter" href="#layers">7. Layers and cut settings</a><a class="sub" href="#the-layer-list">The layer list</a><a class="sub" href="#modes">Modes</a><a class="sub" href="#working-with-layers">Working with layers</a><a class="sub" href="#hidden-tool-layers">Hidden tool layers</a><a class="sub" href="#cut-settings-editor">Cut Settings editor</a><a class="sub" href="#material-test">Material Library and test patterns</a><a class="sub" href="#fixing-fill-warnings">Fixing fill warnings</a><a class="sub" href="#adding-a-material-and-its-recipes">Adding a material and its recipes</a><a class="sub" href="#getting-useful-test-results">Getting useful test results</a></div>
 <div class="toc-chapter"><a class="chapter" href="#preview">8. Preview before you burn</a><a class="sub" href="#rotary-preview">Rotary preview</a><a class="sub" href="#what-the-preview-shows">What the preview shows</a><a class="sub" href="#controls">Controls</a><a class="sub" href="#check-design">Check Design</a><a class="sub" href="#reading-the-numbers">Reading the numbers</a><a class="sub" href="#when-the-preview-looks-wrong">When the preview looks wrong</a></div>
 <div class="toc-chapter"><a class="chapter" href="#run">9. Run a job</a><a class="sub" href="#rotary">Rotary work area and alignment guides</a><a class="sub" href="#while-a-job-runs">While a job runs</a><a class="sub" href="#before-you-press-start">Before you press Start</a><a class="sub" href="#frame-and-start">Frame and start</a><a class="sub" href="#send-the-design-to-a-farm-instead">Send the design to a farm instead</a><a class="sub" href="#useful-running-options">Useful running options</a></div>
 <div class="toc-chapter"><a class="chapter" href="#tools">10. Tools and extras</a><a class="sub" href="#makers-and-boxes">Makers and boxes</a><a class="sub" href="#art-and-text">Art and text</a><a class="sub" href="#images-and-tracing">Images and tracing</a><a class="sub" href="#shop-tools">Shop tools</a><a class="sub" href="#camera-and-placement">Camera and placement</a><a class="sub" href="#remote-monitoring">Remote monitoring</a><a class="sub" href="#mcp-server-ai-assistants">MCP server (AI assistants)</a><a class="sub" href="#share-to-device">Share to Device</a><a class="sub" href="#farm-server">Farm server</a><a class="sub" href="#macros-and-custom-commands">Macros and custom commands</a><a class="sub" href="#symmetry">Symmetry</a><a class="sub" href="#three-quick-recipes">Three quick recipes</a></div>
@@ -47,12 +47,12 @@
 <div class="toc-chapter"><a class="chapter" href="#safety">13. Safety</a><a class="sub" href="#before-every-job">Before every job</a><a class="sub" href="#materials">Materials</a><a class="sub" href="#electrical-and-mechanical">Electrical and mechanical</a><a class="sub" href="#if-a-fire-starts">If a fire starts</a></div>
 <div class="toc-chapter"><a class="chapter" href="#license">14. Licence, credits and source</a><a class="sub" href="#etchray">EtchRay</a><a class="sub" href="#this-build">This build</a><a class="sub" href="#boxes-py">boxes.py</a><a class="sub" href="#development-assistance">Development assistance</a><a class="sub" href="#third-party-software">Third-party software</a></div>
 <div class="toc-chapter"><a class="chapter" href="#farm">Appendix A. EtchRay Farm server</a><a class="sub" href="#what-it-is-for">What it is for</a><a class="sub" href="#setting-it-up">Setting it up</a><a class="sub" href="#using-it-from-the-desktop">Using it from the desktop</a><a class="sub" href="#the-console">The console</a></div>
-<div class="toc-chapter"><a class="chapter" href="#changes">Appendix: recent changes</a><a class="sub" href="#added">Added</a><a class="sub" href="#changed">Changed</a><a class="sub" href="#fixed">Fixed</a><a class="sub" href="#still-included-from-0-3-5">Still included from 0.3.5</a></div>
+<div class="toc-chapter"><a class="chapter" href="#changes">Appendix: recent changes</a><a class="sub" href="#added">Added</a><a class="sub" href="#changed">Changed</a><a class="sub" href="#fixed">Fixed</a><a class="sub" href="#still-included-from-0-3-6">Still included from 0.3.6</a></div>
     </nav>
   </aside>
   <main class="docs-content">
     <div class="manual-banner">
-      <span>EtchRay 0.3.6 · User manual</span>
+      <span>EtchRay 0.3.7 · User manual</span>
       <a href="EtchRay-User-Manual.pdf">PDF version</a>
     </div>
     <h1 id="welcome">1. Welcome to EtchRay</h1>
@@ -137,17 +137,17 @@
 
 <figure class="figure-wide">
   <img src="assets/workspace-annotated.png" alt="Annotated EtchRay workspace with numbered regions">
-  <figcaption><b>The main window.</b> (1) menu bar, (2) toolbar and properties bar, (3) drawing tools, (4) canvas and rulers, (5) Cuts/Layers panel, (6) Laser panel, (7) ribbon tabs, (8) status bar.</figcaption>
+  <figcaption><b>The main window.</b> (1) menu bar, (2) toolbar and edit bar, (3) drawing tools, (4) canvas and rulers, (5) Layers panel, (6) Laser panel, (7) ribbon tabs, (8) status bar.</figcaption>
 </figure>
 
 <h2 id="the-regions">The regions</h2>
 <ul class="two-col">
   <li><b>1. Menu bar</b> — project, edit, arrange, tool and laser commands. Unavailable commands are greyed out.</li>
-  <li><b>2. Toolbar and properties</b> — common actions plus exact position, size, rotation, font and alignment fields.</li>
+  <li><b>2. Toolbar and edit bar</b> — common actions plus exact position, size, scale, rotation and anchor fields.</li>
   <li><b>3. Drawing tools</b> — select, node edit, line, rectangle, ellipse, polygon, star, text, measure and repair tools.</li>
   <li><b>4. Canvas</b> — the real-size work area with grid and rulers.</li>
-  <li><b>5. Cuts/Layers</b> — the layer list and the selected layer's mode, speed, power and interval.</li>
-  <li><b>6. Laser</b> — connection, Start, Pause, Stop, Frame, Home, machine selection and preview.</li>
+  <li><b>5. Layers</b> — the layer list and the selected layer's mode, speed, power and interval.</li>
+  <li><b>6. Laser</b> — connection, job placement, run controls, framing and preview.</li>
   <li><b>7. Ribbon tabs</b> — switch the lower panel between Laser, Library, Art, Shape, Variables, Camera and History.</li>
   <li><b>8. Status bar</b> — cursor position, messages, file name, bed size, zoom and design warnings.</li>
 </ul>
@@ -193,7 +193,7 @@
 <p class="lead">A machine profile remembers the controller, port or address, work area, origin, speed limits and macros. Add each physical laser once, then switch profiles from the Laser panel.</p>
 
 <h2 id="open-devices">Open Devices</h2>
-<p>Click <b>Devices</b> at the bottom of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
+<p>Click <b>Devices</b> at the top of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
 <ul>
   <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers.</li>
   <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
@@ -337,7 +337,7 @@
 
 <h2 id="draw">Draw</h2>
 <p>Pick a tool from the left strip or use its shortcut: <span class="kbd">R</span> rectangle, <span class="kbd">E</span> ellipse, <span class="kbd">P</span> polygon, <span class="kbd">S</span> star, <span class="kbd">T</span> text, <span class="kbd">L</span> line/path, <span class="kbd">N</span> node edit, <span class="kbd">M</span> measure. Hold <span class="kbd">Shift</span> while dragging a rectangle or ellipse for a square or circle.</p>
-<p>Text uses any installed font, with bold, italic, alignment, letter and line spacing. <b>EtchRay Single Line</b> is a built-in stroke font for quick engraving. Text can be welded, split into individual letters, placed on a path, or turned into a monogram.</p>
+<p>Text uses any installed font, with bold, italic, alignment, letter and line spacing, edited in the <b>Shape</b> tab when text is selected (or for new text while the Text tool is active). <b>EtchRay Single Line</b> is a built-in stroke font for quick engraving. Text can be welded, split into individual letters, placed on a path, or turned into a monogram.</p>
 
 <h2 id="the-art-tab">The Art tab</h2>
 <p>The Art tab is a library of ready-made shapes and templates: coasters, tags, keychains, plaques, more than a hundred shapes in ten groups, repeating borders and product outlines. Set the size, then click a shape to place it on the bed.</p>
@@ -383,7 +383,7 @@
 <ul>
   <li>Click to select; <span class="kbd">Shift</span>+click to add or remove; drag a box to select.</li>
   <li>Drag to move. Use the arrow keys to nudge 1&nbsp;mm, <span class="kbd">Shift</span> for 10&nbsp;mm, <span class="kbd">Ctrl</span> for 0.1&nbsp;mm.</li>
-  <li>Type exact X, Y, width, height and rotation in the properties bar. Lock the aspect ratio when resizing.</li>
+  <li>Type exact X, Y, width, height and rotation in the edit bar. Lock the aspect ratio when resizing.</li>
   <li>Use the corner handles to resize and the rotate handle to turn. <span class="kbd">Shift</span> rotates in 15° steps.</li>
   <li>Lock a shape against moving, resizing or rotating when it must stay put.</li>
 </ul>
@@ -439,7 +439,7 @@
 <p class="lead">Every shape belongs to a colour layer. The layer decides how the machine treats that shape: cut along the outline, fill the inside, do both, or engrave a picture.</p>
 
 <h2 id="the-layer-list">The layer list</h2>
-<p>The top-right <b>Cuts / Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer. Reorder layers by dragging the handle <b>⠿</b> onto another layer, or right-click a layer and choose <b>Move layer up</b> or <b>Move layer down</b>: the list order is the processing order, top to bottom, so the top layer cuts first. The palette, Move to Layer menu and Cut Order follow the same order, and the order is saved in the project. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
+<p>The top-right <b>Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer. Reorder layers by dragging the handle <b>⠿</b> onto another layer, or right-click a layer and choose <b>Move layer up</b> or <b>Move layer down</b>: the list order is the processing order, top to bottom, so the top layer cuts first. The palette, Move to Layer menu and Cut Order follow the same order, and the order is saved in the project. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
 
 <h2 id="modes">Modes</h2>
 <table class="compact">
@@ -499,12 +499,13 @@
   <p>There are no universal speed and power numbers. Two “3&nbsp;mm plywood” sheets can need very different settings. Start with a test pattern on scrap of the same material, and record what works.</p>
 </div>
 
-<h2 id="material-library-and-test-patterns">Material Library and test patterns</h2>
-<p>The <b>Library</b> tab keeps a library of materials, for example <span class="code">MDF 3 mm</span>, <span class="code">MDF 16 mm</span>, <span class="code">Glass</span> and <span class="code">Aluminium</span>. Each material can carry four recipes: <b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> and <b>Image</b>. A material may opt out of any recipe; that mode then uses the settings from the <b>Default</b> material, which is always first in the list and can be edited like any other material. The <b>Import…</b> and <b>Export…</b> buttons move materials to and from a JSON file, and <b>Add</b> asks for a name and opens the material editor. Double-click a material to make it active (a single click does not); right-click it for <b>Edit</b>, <b>Copy</b> and <b>Delete</b>. The <b>Tools → Material Test</b> window makes a speed × power grid, line-interval squares, a focus ramp and a kerf strip. The speed × power grid always fills its squares, because an outline pass at a different speed would measure the wrong thing.</p>
+<h2 id="material-test">Material Library and test patterns</h2>
+<p>The <b>Library</b> tab keeps a library of materials, for example <span class="code">MDF 3 mm</span>, <span class="code">MDF 16 mm</span>, <span class="code">Glass</span> and <span class="code">Aluminium</span>. Each material can carry four recipes: <b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> and <b>Image</b>. A material may opt out of any recipe; that mode then uses the settings from the <b>Default</b> material, which is always first in the list and can be edited like any other material. The <b>Import…</b> and <b>Export…</b> buttons move materials to and from a JSON file, and <b>Add</b> asks for a name and opens the material editor. Double-click a material to make it active (a single click does not); right-click it for <b>Edit</b>, <b>Copy</b> and <b>Delete</b>. The <b>Tools → Material Test</b> window is a LightBurn-style test grid with <b>Cut Test</b> and <b>Engrave Test</b> tabs. Pick <b>Speed</b>, <b>Power</b>, <b>Passes</b> or <b>Interval</b> independently for the horizontal and vertical sweeps, choose the number of steps, and edit the fixed values for the remaining parameters. Cut Test cuts each cell out with the <b>Line</b> recipe. Engrave Test uses the <b>Fill (scan line)</b>, <b>Fill (contour)</b> or <b>Image</b> recipe. Both tabs offer Square, Heart, Skull, Alien, Diamond and Circle shapes, a heading, labels and axis names whose marking intensity and speed are set under <b>Text &amp; marks</b>, and <b>Add border</b> to leave off, mark, or cut out a border around the whole test (cells, heading, labels and axes). The <b>Preview</b> follows every change without a separate Preview button; Frame and Start send the pattern. Speeds still obey the machine cap. Each tab keeps its own list of saved tests, starting with <b>Default</b>, chosen from the <b>Test</b> dropdown: <b>Save as…</b> stores the current settings under any name, and <b>Rename…</b>, <b>Delete</b>, <b>Export…</b> (the selected test), <b>Export all…</b> and <b>Import…</b> (one saved test or a full collection) manage them. The last used tab and test are reopened next time, and <b>Settings → Backup → Export settings</b> includes the saved material tests.</p>
+<p>The pre-LightBurn test patterns are still available under <b>Tools → Material Test Old</b>: a speed × power grid, line-interval squares, a focus ramp and a kerf strip.</p>
 
-<figure class="figure-half">
-  <img src="assets/test-patterns-dialog.png" alt="The Test patterns window with speed and power, line interval, focus and kerf tabs">
-  <figcaption><b>Test patterns.</b> Cut a test on scrap, label it, and keep it with the material. The speed × power grid can include a heading and a border, and its speeds obey the machine cap.</figcaption>
+<figure>
+  <img src="assets/test-patterns-dialog.png" alt="The Material Test window on Engrave Test showing the saved test dropdown and buttons, a skull contour grid with a preview, labels, axis names and a marked border around the whole test">
+  <figcaption><b>Material Test.</b> Engrave Test on Skull shapes with the Fill (contour) recipe, a marked border around the whole test, a heading and labels and axes. Saved Cut and Engrave tests are chosen from the Test dropdown, with Save as…, Rename…, Delete, Export, Export all and Import alongside.</figcaption>
 </figure>
 
 <h2 id="fixing-fill-warnings">Fixing fill warnings</h2>
@@ -517,14 +518,14 @@
   <li>The material editor opens. Pick a mode tab (<b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> or <b>Image</b>).</li>
   <li>A new material starts with a copy of the Default recipe. Change its speed, power, passes and interval, or tick <b>Use the Default material for this mode</b> to fall back to the Default recipe for that mode.</li>
   <li>Repeat for the modes the material needs, then click <b>OK</b>. Modes that are not configured keep using the Default recipe.</li>
-  <li>To use a material, pick it from the drop-down in the <b>Cuts / Layers</b> heading (or select it in the Library). It applies that material's recipe to every cutting layer straight away, each according to its own mode, and new layers start with the material's Line recipe. Changing a layer's <b>Mode</b> applies the recipe for the chosen mode (Line, Fill scan, Fill contour, the fill-plus-line combinations, or Image).</li>
+  <li>To use a material, pick it from the drop-down in the <b>Layers</b> heading (or select it in the Library). It applies that material's recipe to every cutting layer straight away, each according to its own mode, and new layers start with the material's Line recipe. Changing a layer's <b>Mode</b> applies the recipe for the chosen mode (Line, Fill scan, Fill contour, the fill-plus-line combinations, or Image).</li>
   <li>Right-click a material to <b>Edit</b>, <b>Copy</b> or <b>Delete</b> it. Copy asks for a new name before opening the editor with the original's recipes.</li>
 </ol>
 
 <h2 id="getting-useful-test-results">Getting useful test results</h2>
 <ul>
   <li>Use the same material, thickness and focus as the real job.</li>
-  <li>Label each square with its power and speed before removing it from the machine.</li>
+  <li>Label each cell with its power and speed before removing it from the machine.</li>
   <li>Record the result: cut through, engraved, charred or untouched. A photo is easier than memory.</li>
   <li>Keep the test piece with the material; the next sheet may be different.</li>
 </ul>
@@ -587,7 +588,7 @@
 
 <h2 id="when-the-preview-looks-wrong">When the preview looks wrong</h2>
 <ul>
-  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Cut Selected Graphics</b>, and whether the shapes are on a hidden layer.</li>
+  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Burn selected shapes only</b>, and whether the shapes are on a hidden layer.</li>
   <li>Open shapes on a Fill layer: the preview explains it. Repair them before running the job.</li>
   <li>A huge estimate: check the interval, passes and whether a large area is being filled unnecessarily.</li>
   <li>Travel lines everywhere: turn off <b>Show travel</b> for a cleaner view, or fix the cut order.</li>
@@ -642,7 +643,7 @@
 
 <h2 id="useful-running-options">Useful running options</h2>
 <ul>
-  <li><b>Cut Selected Graphics</b> sends only the selection; leave it off to send the whole design.</li>
+  <li><b>Burn selected shapes only</b> sends only the selection; leave it off to send the whole design.</li>
   <li><b>Run in Sections</b> splits a design taller than the bed into bands and moves each band to the top for a pass-through machine.</li>
   <li><b>Production Queue</b> runs several designs in order, with a number of copies for each.</li>
   <li><b>Rotary Setup</b> wraps a job around a cylinder on a roller or chuck. It is not available for galvos.</li>
@@ -937,7 +938,7 @@
     <pre>tar xzf EtchRayFarm-&lt;version&gt;-linux-x86_64.tar.gz
 cd EtchRayFarm-&lt;version&gt;-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
-    From a source checkout of <span class="code">release/V0_3_6</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
+    From a source checkout of <span class="code">release/V0_3_7</span>, use <span class="code">docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build</span> instead. The bundle includes Caddy for HTTP/HTTPS.
   </li>
   <li>Read the first-start token with <span class="code">docker exec etchrayd-dev cat /data/admin-token</span> and open <span class="code">http://&lt;farm-pc&gt;/</span> (or <span class="code">:8788</span>). Paste the token and create the admin account. The token is disabled from then on.</li>
   <li>Add machines under <b>Machines</b>: Ruida by IP (one address per Ethernet controller) or over USB, GRBL by its serial path <i>inside the container</i> or network host and port, the LaserPecker 2 by serial path, a K40/Lihuiyu M2 Nano (USB), and a galvo board by its lens size and source (pass <span class="code">/dev/bus/usb</span> to the container). Choose the machine's <b>origin corner</b> so built jobs are mapped to the machine's own coordinates. Choose the GRBL dialect and, if the board uses a different <span class="code">$30</span>, its full-power S value. Or import an <span class="code">.erdev</span> file from the desktop and answer the questions it asks.</li>
@@ -964,39 +965,36 @@ docker compose -f compose.yaml -f compose.host.yaml up -d --build</pre>
 
 <div class="callout note">
   <span class="label">Farm status</span>
-  <p>The farm is included in EtchRay 0.3.6 as the Linux server release bundle. Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
+  <p>The farm is included in EtchRay 0.3.7 as the Linux server release bundle and a published Docker image (<span class="code">ghcr.io/waltersenekal/etchray-farm</span>). Queues, history and plans are stored in SQLite in the server's data volume and survive a restart; an interrupted cut comes back as a failed job whose bed must be cleared before the next Start. A restart signs browser sessions out; sign in again. Editing a machine's settings while the server is stopped drops that machine's queued jobs (they were built for the old bed or origin); plan them again. Cameras, notifications and scheduled jobs are not there yet. Report what you find, with the logs listed in the getting-started document.</p>
 </div>
 
 <h1 id="changes">Appendix: recent changes</h1>
 
-<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay 0.3.6 include:</p>
+<p class="lead">The full history is in <span class="code">CHANGELOG.md</span> in the source tree. Recent user-visible changes in EtchRay 0.3.7 include:</p>
 
 <h2 id="added">Added</h2>
 <ul>
-  <li><b>MCP servers:</b> an optional local Model Context Protocol server in the desktop app (Settings → MCP) with token authentication, tool discovery, per-tool toggles, design tools, PNG previews and machine tools gated by the risk agreement and per-action approval for starting or resuming a laser job. The farm daemon serves MCP at <span class="code">POST /mcp</span> with console settings, tool toggles, role checks and audit logging.</li>
-  <li><b>Layer reordering:</b> drag layers by the <b>⠿</b> handle or use <b>Move layer up/down</b> in the right-click menu. The list order is the cut order from top to bottom, and the custom order is saved in projects.</li>
-  <li><b>Outline warnings and Ignore:</b> open cut lines and curves are no longer errors; near-closed gaps and unjoined outlines are reported with Fix, Show and Ignore. Ignored warnings are saved with the project and undoable; Start warns about pending warnings and asks whether to continue.</li>
-  <li><b>Tabbed Settings:</b> General, Appearance, Backup, Remote, Farm and MCP tabs in a window anchored at its top-left so tabs grow or shrink it down and right.</li>
-  <li><b>Extend tool</b> and <b>Break Apart</b> / <b>Offset</b> in the canvas context menu; double-click a compound path to pick one component.</li>
-  <li><b>Self-install updates and Windows installer:</b> update checks can install the same package format EtchRay was installed from, including the Windows installer.</li>
+  <li><b>LightBurn-style Material Test:</b> <b>Tools → Material Test</b> now has <b>Cut Test</b> and <b>Engrave Test</b> tabs with independent horizontal and vertical sweeps over Speed, Power, Passes and Interval, editable fixed values and a live preview. Choose Square, Heart, Skull, Alien, Diamond or Circle cells; Engrave Test supports Fill (scan line), Fill (contour) and Image engraving. Heading, labels and axis names have their own marking intensity and speed, and <b>Add border</b> can leave off, mark or cut out a border around the whole test. Each tab keeps saved <b>Default</b> and named presets with Save as, Rename, Delete, Export, Export all and Import; the last used test reopens next time and saved tests are included in settings export/import. The older patterns remain under <b>Tools → Material Test Old</b>.</li>
+  <li><b>Flatpak release bundle:</b> releases include <span class="code">EtchRay-&lt;version&gt;-linux-x86_64.flatpak</span> built from the Freedesktop 26.08 runtime, with network, Wayland/X11, DRI and device access for USB serial lasers, cameras and Ethernet controllers plus read-only user fonts. The app ID is now <span class="code">com.etchray.EtchRay</span>, and Flatpak builds update through Flatpak rather than replacing their own files.</li>
+  <li><b>EtchRay Farm Docker image:</b> every release publishes <span class="code">ghcr.io/waltersenekal/etchray-farm:&lt;version&gt;</span> and <span class="code">:latest</span>; <span class="code">docker/compose.published.yaml</span> runs the pulled image with host networking and Caddy.</li>
 </ul>
 
 <h2 id="changed">Changed</h2>
 <ul>
-  <li>Preview clips jobs to the work area and simulates from the machine's start position; canvas zoom goes further in; Trim previews only the piece it will remove.</li>
-  <li>Dependencies and the Rust toolchain were updated; release checks guard version-bearing screenshots against stale versions.</li>
-  <li>README, manual, release notes and website updated for 0.3.6, including the new MCP setup, layer ordering, outline warnings and settings tabs.</li>
+  <li>Text options moved from the top bar into the <b>Shape</b> tab when text is selected or the Text tool is active. The <b>Laser</b> panel is ordered by task — connection, job placement, run controls, framing and preview — and labels are clearer (<b>Position X/Y</b>, <b>Burn selected shapes only</b>, <b>Layers</b>).</li>
+  <li>Tooltips are offset from the mouse pointer so they no longer cover the cursor or the hovered control.</li>
+  <li>README, manual, release notes and website updated for 0.3.7, including the Flatpak bundle and published farm image.</li>
 </ul>
 
 <h2 id="fixed">Fixed</h2>
 <ul>
-  <li>Framing paths are aligned and motion commands enforce speed limits.</li>
-  <li>Trim recognizes near-touching and tangent contacts; SVG/DXF imports drop tiny corner spikes; thin-line selection no longer resizes unexpectedly.</li>
-  <li>Overlapping open lines that form a closed outline can be repaired with <b>Join and close</b>.</li>
+  <li>Windows shows monochrome symbol fonts correctly instead of missing-glyph boxes for UI icons, including the jog panel Home button.</li>
+  <li>Discarding changes while closing no longer recreates the recovery backup.</li>
 </ul>
 
-<h2 id="still-included-from-0-3-5">Still included from 0.3.5</h2>
+<h2 id="still-included-from-0-3-6">Still included from 0.3.6</h2>
 <ul>
+  <li>Desktop and farm MCP servers, reorderable layers, outline warnings with Ignore and pre-start checks, tabbed Settings, self-install updates, the Windows installer and the EtchRay Farm release bundle remain included.</li>
   <li>Local macOS build instructions remain current while prebuilt macOS downloads are paused; Windows and Linux releases include the EtchRay Farm bundle and the Windows installer.</li>
   <li>Moshiboard MS10105, NewlyDraw / Newly and K40 / Lihuiyu M3 Nano hardware-PWM support from 0.3.4 remain included; these drivers still need real-hardware validation.</li>
 </ul>

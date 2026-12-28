@@ -1,5 +1,6 @@
 //! The top icon toolbar and the left tool strip.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use crate::canvas::Tool;
 use crate::commands::Command;
@@ -200,15 +201,15 @@ impl EtchRayApp {
             if self.canvas.tool == Tool::Eraser {
                 ui.vertical_centered(|ui| {
                     let c = &mut self.canvas;
-                    ui.selectable_value(&mut c.eraser_by_colour, false, "Brush").on_hover_text("Drag over a picture to rub it out");
-                    ui.selectable_value(&mut c.eraser_by_colour, true, "Colour").on_hover_text("Click an area of one colour (a background, say) to clear it");
+                    ui.selectable_value(&mut c.eraser_by_colour, false, "Brush").tip("Drag over a picture to rub it out");
+                    ui.selectable_value(&mut c.eraser_by_colour, true, "Colour").tip("Click an area of one colour (a background, say) to clear it");
                     if c.eraser_by_colour {
                         ui.small("Tolerance");
                         let mut pct = c.eraser_tolerance * 100.0;
-                        if ui.add_sized(field, egui::DragValue::new(&mut pct).range(0.0..=100.0).speed(0.5).suffix("%")).on_hover_text("How different a colour may be and still be cleared").changed() {
+                        if ui.add_sized(field, egui::DragValue::new(&mut pct).range(0.0..=100.0).speed(0.5).suffix("%")).tip("How different a colour may be and still be cleared").changed() {
                             c.eraser_tolerance = pct / 100.0;
                         }
-                        ui.checkbox(&mut c.eraser_everywhere, "All").on_hover_text("Clear that colour everywhere in the picture, not just the area touching the click");
+                        ui.checkbox(&mut c.eraser_everywhere, "All").tip("Clear that colour everywhere in the picture, not just the area touching the click");
                     } else {
                         ui.small("Brush (mm)");
                         ui.add_sized(field, egui::DragValue::new(&mut c.eraser_mm).range(0.2..=100.0).speed(0.1));
@@ -232,7 +233,7 @@ impl EtchRayApp {
                 let k = u.mm_per_unit();
                 let mut v = self.corner_radius / k;
                 let drag = egui::DragValue::new(&mut v).range(0.0..=500.0 / k).speed(0.1 / k).fixed_decimals(u.decimals());
-                if ui.add_sized(field, drag).on_hover_text("Corner radius used by Round Corners").changed() {
+                if ui.add_sized(field, drag).tip("Corner radius used by Round Corners").changed() {
                     self.corner_radius = v * k;
                 }
             });

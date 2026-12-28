@@ -1,6 +1,8 @@
-//! The numeric edit bar: position, size, scale, rotation and anchor point of the selection,
-//! plus text options when text is selected.
+//! The numeric edit bar: position, size, scale, rotation and anchor point of the selection.
+//! Text options live in the Shape panel (`text_panel`) when text is selected or the Text tool
+//! is active.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use crate::canvas::Tool;
 use crate::icons::{self, Icon};
@@ -62,10 +64,10 @@ impl EtchRayApp {
                     let (mut x, mut y) = if enabled { axes.to_machine(anchor) } else { (0.0, 0.0) };
                     let mut moved = false;
                     egui::Grid::new("pos").num_columns(2).spacing([4.0, ROW_GAP]).show(ui, |ui| {
-                        ui.label("XPos");
+                        ui.label("Position X");
                         moved |= u.spin(ui, &mut x, -10000.0..=10000.0, FIELD);
                         ui.end_row();
-                        ui.label("YPos");
+                        ui.label("Position Y");
                         moved |= u.spin(ui, &mut y, -10000.0..=10000.0, FIELD);
                         ui.end_row();
                     });
@@ -139,7 +141,7 @@ impl EtchRayApp {
                         let stroke = if r.hovered() { ink } else { ink.gamma_multiply(0.6) };
                         ui.painter().circle_stroke(cell.center(), 3.5, egui::Stroke::new(1.0, stroke));
                     }
-                    if r.on_hover_text("XPos/YPos, resizing and rotation use this point of the selection").clicked() {
+                    if r.tip("Position X/Y, resizing and rotation use this point of the selection").clicked() {
                         self.prefs.anchor = i;
                     }
                 }
@@ -152,7 +154,7 @@ impl EtchRayApp {
                     let r = ui
                         .add_enabled_ui(enabled, |ui| ui.add_sized([56.0, h], field))
                         .inner
-                        .on_hover_text("Type an angle and press Enter to turn the selection (positive = anticlockwise)");
+                        .tip("Type an angle and press Enter to turn the selection (positive = anticlockwise)");
                     let apply = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if apply && self.rotate_field != 0.0 {
                         // Positive = counter-clockwise on screen, like the Y-up angle convention.
@@ -166,7 +168,7 @@ impl EtchRayApp {
                     Units::Millimetres => "mm",
                     Units::Inches => "in",
                 };
-                if ui.add(egui::Button::new(units_label).min_size(egui::vec2(34.0, 22.0))).on_hover_text("Switch between millimetres and inches").clicked() {
+                if ui.add(egui::Button::new(units_label).min_size(egui::vec2(34.0, 22.0))).tip("Switch between millimetres and inches").clicked() {
                     self.prefs.units = if u == Units::Millimetres { Units::Inches } else { Units::Millimetres };
                 }
             });
@@ -174,15 +176,14 @@ impl EtchRayApp {
             group_top(ui, |ui| {
                 egui::Grid::new("handle-ops").num_columns(2).spacing([8.0, ROW_GAP]).show(ui, |ui| {
                     let p = &mut self.prefs;
-                    ui.checkbox(&mut p.allow_move, "Move").on_hover_text("Dragging the selection moves it");
-                    ui.checkbox(&mut p.allow_size, "Size").on_hover_text("The corner and side handles resize");
+                    ui.checkbox(&mut p.allow_move, "Move").tip("Dragging the selection moves it");
+                    ui.checkbox(&mut p.allow_size, "Size").tip("The corner and side handles resize");
                     ui.end_row();
-                    ui.checkbox(&mut p.allow_rotate, "Rotate").on_hover_text("The rotate handles turn the selection");
-                    ui.checkbox(&mut p.allow_shear, "Shear").on_hover_text("The shear handles slant the selection");
+                    ui.checkbox(&mut p.allow_rotate, "Rotate").tip("The rotate handles turn the selection");
+                    ui.checkbox(&mut p.allow_shear, "Shear").tip("The shear handles slant the selection");
                     ui.end_row();
                 });
             });
-            self.text_bar(ui);
         });
     }
 
@@ -222,62 +223,64 @@ impl EtchRayApp {
         }
     }
 
-    fn text_bar(&mut self, ui: &mut egui::Ui) {
+    /// Text settings in the Shape panel: shown when text is selected (one or more shapes) or the
+    /// Text tool is active, in which case they set the defaults for new text.
+    pub(crate) fn text_panel(&mut self, ui: &mut egui::Ui) {
         let (has_text, mut p) = self.current_text();
         let active = has_text || self.canvas.tool == Tool::Text;
+        if !active {
+            return;
+        }
         let before = p.clone();
-        group_top(ui, |ui| {
-            if !active {
-                ui.disable();
-            }
-            {
-                egui::Grid::new("text-bar").num_columns(8).spacing([4.0, ROW_GAP]).show(ui, |ui| {
-                    // Row 1: font, size, letter spacing, horizontal alignment.
-                    ui.label("Font");
-                    egui::ComboBox::from_id_salt("bar-font").selected_text(&p.0).width(210.0).height(400.0).show_ui(ui, |ui| {
-                        for family in self.fonts.families() {
-                            ui.selectable_value(&mut p.0, family.clone(), family);
-                        }
-                    });
-                    ui.label("Height");
-                    self.prefs.units.spin(ui, &mut p.1, 0.5..=500.0, 70.0);
-                    ui.label("HSpace").on_hover_text("Extra space between letters");
-                    crate::units::spin(ui, &mut p.4.letter_spacing, -10.0..=50.0, 0.1, 0.05, 2, " mm", 60.0);
-                    ui.label("Align X").on_hover_text("Line alignment, and which side stays put when the text changes");
-                    egui::ComboBox::from_id_salt("bar-align").selected_text(match p.4.align {
-                        TextAlign::Left => "Left",
-                        TextAlign::Center => "Middle",
-                        TextAlign::Right => "Right",
-                    }).width(72.0).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut p.4.align, TextAlign::Left, "Left");
-                        ui.selectable_value(&mut p.4.align, TextAlign::Center, "Middle");
-                        ui.selectable_value(&mut p.4.align, TextAlign::Right, "Right");
-                    });
-                    ui.end_row();
-                    // Row 2: style switches, line spacing, vertical alignment.
-                    ui.label("");
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut p.2, "Bold");
-                        ui.checkbox(&mut p.3, "Italic");
-                        ui.checkbox(&mut p.4.upper_case, "Upper Case");
-                    });
-                    ui.label("");
-                    ui.checkbox(&mut p.4.weld, "Welded").on_hover_text("Join overlapping letters into one outline (script fonts)");
-                    ui.label("VSpace").on_hover_text("Line spacing, as a multiple of the font's normal spacing");
-                    crate::units::spin(ui, &mut p.4.line_spacing, 0.3..=5.0, 0.1, 0.01, 2, "×", 60.0);
-                    ui.label("Align Y").on_hover_text("Which edge stays put when the text changes (lines added, size changed)");
-                    egui::ComboBox::from_id_salt("bar-valign").selected_text(match p.4.valign {
-                        TextVAlign::Top => "Top",
-                        TextVAlign::Middle => "Middle",
-                        TextVAlign::Bottom => "Bottom",
-                    }).width(72.0).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut p.4.valign, TextVAlign::Top, "Top");
-                        ui.selectable_value(&mut p.4.valign, TextVAlign::Middle, "Middle");
-                        ui.selectable_value(&mut p.4.valign, TextVAlign::Bottom, "Bottom");
-                    });
-                    ui.end_row();
-                });
-            }
+        egui::Grid::new("text-panel").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+            ui.label("Font");
+            egui::ComboBox::from_id_salt("panel-font").selected_text(&p.0).width(200.0).height(400.0).show_ui(ui, |ui| {
+                for family in self.fonts.families() {
+                    ui.selectable_value(&mut p.0, family.clone(), family);
+                }
+            });
+            ui.end_row();
+            ui.label("Height");
+            self.prefs.units.spin(ui, &mut p.1, 0.5..=500.0, 70.0);
+            ui.end_row();
+            ui.label("Letter spacing").tip("Extra space between letters");
+            crate::units::spin(ui, &mut p.4.letter_spacing, -10.0..=50.0, 0.1, 0.05, 2, " mm", 70.0);
+            ui.end_row();
+            ui.label("Line spacing").tip("Line spacing, as a multiple of the font's normal spacing");
+            crate::units::spin(ui, &mut p.4.line_spacing, 0.3..=5.0, 0.1, 0.01, 2, "×", 70.0);
+            ui.end_row();
+            ui.label("Align X").tip("Line alignment, and which side stays put when the text changes");
+            egui::ComboBox::from_id_salt("panel-align").selected_text(match p.4.align {
+                TextAlign::Left => "Left",
+                TextAlign::Center => "Middle",
+                TextAlign::Right => "Right",
+            }).width(72.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut p.4.align, TextAlign::Left, "Left");
+                ui.selectable_value(&mut p.4.align, TextAlign::Center, "Middle");
+                ui.selectable_value(&mut p.4.align, TextAlign::Right, "Right");
+            });
+            ui.end_row();
+            ui.label("Align Y").tip("Which edge stays put when the text changes (lines added, size changed)");
+            egui::ComboBox::from_id_salt("panel-valign").selected_text(match p.4.valign {
+                TextVAlign::Top => "Top",
+                TextVAlign::Middle => "Middle",
+                TextVAlign::Bottom => "Bottom",
+            }).width(72.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut p.4.valign, TextVAlign::Top, "Top");
+                ui.selectable_value(&mut p.4.valign, TextVAlign::Middle, "Middle");
+                ui.selectable_value(&mut p.4.valign, TextVAlign::Bottom, "Bottom");
+            });
+            ui.end_row();
+            ui.label("Style");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut p.2, "Bold");
+                ui.checkbox(&mut p.3, "Italic");
+                ui.checkbox(&mut p.4.upper_case, "Upper Case");
+            });
+            ui.end_row();
+            ui.label("");
+            ui.checkbox(&mut p.4.weld, "Welded").tip("Join overlapping letters into one outline (script fonts)");
+            ui.end_row();
         });
         if p != before {
             let now = ui.input(|i| i.time);

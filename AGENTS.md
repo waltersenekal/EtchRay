@@ -22,6 +22,9 @@ is a fetch-only remote whose push URL is a disabled sentinel — that is intenti
 - Keep the BurnCraft credit and GPL notices intact in every file you touch.
 - Do not commit working notes or planning documents unless asked. This file is meant to be
   committed; if you change it, say so.
+- Release announcement drafts for GitHub Discussions (Announcements) are written as Markdown in
+  `.untracked/` and are **not** committed. Only the repository release notes and PR notes under
+  `docs/release-notes/` and `docs/pr-notes/` belong in the tree.
 
 ## Challenge a request that is wrong
 
@@ -55,7 +58,7 @@ still be a mistake. You **must** say so before implementing it. Silence is not c
   and include the issue number when there is one (for example `bug/#12_import_done_button` or
   `feature/#10_find_ethernet_device`).
 - `main` is the stable line. Pull requests target the **current release branch** (currently
-  `release/V0_3_3`), never `main`. There is always exactly one open release branch; only a
+  `release/V0_3_7`), never `main`. There is always exactly one open release branch; only a
   maintainer merges it into `main`, at release time.
 - **Always branch from the current `release/V*` branch**, never from `main` or an older feature
   branch. The work is merged back into that release branch, and the next branch is cut from the
