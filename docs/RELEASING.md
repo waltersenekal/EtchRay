@@ -14,7 +14,7 @@ remain in the repository for local builds and future CI use.
 ## The branching model
 
 ```
-your branch  ──►  release/V0_3_6  ──►  main  ──►  tag + build + release
+your branch  ──►  release/V0_3_7  ──►  main  ──►  tag + build + release
                (work accumulates)     (the release)      (automatic)
 ```
 
@@ -37,7 +37,7 @@ release pull request.
 
 ### Pull requests into a release branch
 
-**No automation.** A pull request into `release/V0_3_6` only adds commits to that branch; nothing
+**No automation.** A pull request into `release/V0_3_7` only adds commits to that branch; nothing
 builds, tests or publishes. Review it and run the checks yourself before merging:
 
 ```bash
@@ -94,8 +94,8 @@ The manual uses `{{VERSION}}` placeholders filled from `Cargo.toml`, so its cove
 always match the release. `sh scripts/build-manual.sh` needs WeasyPrint
 (<https://weasyprint.org/>); a throwaway virtualenv is the least surprising way to get it.
 
-**The branch name should match the bump.** A `patch` bump on `release/V0_3_6` publishes
-`0.3.6`; a `minor` bump would publish `0.4.0` under the `0.3.6` name, so rename the branch or use
+**The branch name should match the bump.** A `patch` bump on `release/V0_3_7` publishes
+`0.3.7`; a `minor` bump would publish `0.4.0` under the `0.3.7` name, so rename the branch or use
 the matching bump.
 
 ## After the release

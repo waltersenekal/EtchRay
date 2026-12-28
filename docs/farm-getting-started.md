@@ -1,6 +1,6 @@
 # EtchRay Farm — getting started
 
-**Status: included in EtchRay 0.3.6.** The farm server, browser console and Docker/Caddy setup ship
+**Status: included in EtchRay 0.3.7.** The farm server, browser console and Docker/Caddy setup ship
 in the `EtchRayFarm-<version>-linux-x86_64.tar.gz` release bundle together with the desktop app.
 Expect rough edges, and please send feedback (see [Feedback](#feedback) at the end).
 
@@ -54,12 +54,12 @@ ETCHRAY_FARM_VERSION=0.3.7 docker compose -f compose.published.yaml up -d
 
 ### Option B: release bundle
 
-Download `EtchRayFarm-0.3.6-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
+Download `EtchRayFarm-0.3.7-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
 the bundled stack:
 
 ```sh
-tar xzf EtchRayFarm-0.3.6-linux-x86_64.tar.gz
-cd EtchRayFarm-0.3.6-linux-x86_64
+tar xzf EtchRayFarm-0.3.7-linux-x86_64.tar.gz
+cd EtchRayFarm-0.3.7-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build
 ```
 
@@ -71,7 +71,7 @@ pulls the published image instead of building the bundled binaries.
 From a source checkout of the current release branch:
 
 ```sh
-git clone -b release/V0_3_6 https://github.com/waltersenekal/EtchRay.git etchray
+git clone -b release/V0_3_7 https://github.com/waltersenekal/EtchRay.git etchray
 cd etchray
 docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build
 ```

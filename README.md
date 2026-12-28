@@ -63,53 +63,46 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 
 ## New in this release
 
-### MCP servers for AI assistants
+### LightBurn-style Material Test
 
-EtchRay 0.3.6 adds an optional **Model Context Protocol** server to both the desktop app and the
-EtchRay Farm daemon. In the desktop app, open **Settings → MCP**, enable the local server at
-`http://127.0.0.1:8789/mcp`, copy its token, and connect an AI client such as OpenCode or Claude
-with the token as `Authorization: Bearer <token>`. Design tools create and edit shapes, text,
-layers and plans, run Design Check and return rendered PNG previews. Machine tools stay hidden
-until you tick **Work directly with your machines**; starting or resuming a laser job still asks
-for approval in an EtchRay window, while laser-off moving, homing, framing and connecting do not.
-Each tool can be toggled, and recent activity is shown in the settings tab.
+EtchRay 0.3.7 rebuilds **Tools → Material Test** as a LightBurn-style test grid with **Cut Test**
+and **Engrave Test** tabs. Pick **Speed**, **Power**, **Passes** or **Interval** independently for
+the horizontal and vertical sweeps, choose the number of steps, and set the fixed values for the
+remaining parameters. Cells can be Square, Heart, Skull, Alien, Diamond or Circle; Cut Test cuts
+each cell out with the Line recipe, and Engrave Test uses Fill (scan line), Fill (contour) or
+Image engraving. Heading, labels and axis names have their own marking intensity and speed, and
+**Add border** can leave off, mark or cut out a border around the whole test. The Preview updates
+with every change.
 
-The farm daemon serves MCP at `POST /mcp` using its existing API tokens, roles and audit trail.
-Admins enable machine control and choose which tools are offered under **Settings** in the farm
-console; starting or resuming a job still obeys each machine's start authority and service lock.
-
-### Reorderable layers
-
-Drag a layer by its handle in the **Layers** panel, or right-click and choose **Move layer
-up** / **Move layer down**. The list is the processing order: the top layer cuts first. Jobs, Cut
-Order, the palette, the Move to Layer menu and MCP layer listing all follow the same order, and
-the custom order is saved in the `.etchray` project.
-
-### Clearer outline warnings and tabbed Settings
-
-Open lines and curves on **Line** layers are valid cut or score strokes and are no longer reported
-as broken outlines. EtchRay still warns about outlines that look closed but stop short of meeting
-(the gap is small compared with the path, or separate lines stop within 2 mm), and about closed
-outlines that are not joined. Every warning now has **Ignore** (saved with the project and
-undoable), and **Start** lists pending warnings and asks whether to continue before firing.
-
-The Settings window is split into **General**, **Appearance**, **Backup**, **Remote**, **Farm**
-and **MCP** tabs, anchored at the top-left so switching tabs only grows or shrinks the window down
-and right. See [Settings tabs and origin](docs/manual/manual.html#origin).
+Each tab keeps saved **Default** and named presets: Save as…, Rename…, Delete, Export…,
+Export all… and Import…; the last used test reopens next time, and saved tests are included in
+Settings → Backup → Export settings. The older speed × power, line-interval, focus and kerf
+patterns remain under **Tools → Material Test Old**. See [Material Test](docs/manual/manual.html#material-test).
 
 <p align="center">
-  <img src="assets/screenshots/settings-origin-fonts.png" alt="Tabbed EtchRay Settings window showing the General tab with units, machine origin, embedded fonts and startup updates" width="60%">
+  <img src="docs/manual/assets/test-patterns-dialog.png" alt="The Material Test window on Engrave Test showing the saved test dropdown, a skull contour grid with preview, labels, axis names and a marked border" width="70%">
 </p>
 
-### Self-install updates and Windows installer
+### Text settings in the Shape tab and a clearer Laser panel
 
-Update checks can install the new version the same way EtchRay was installed: an AppImage is saved
-alongside the old one, a portable executable or Windows zip is replaced in place, a Debian package
-is installed with apt, and the Windows installer runs silently when EtchRay restarts. Downloads
-are verified against the release's `SHA256SUMS.txt` first. Releases now also publish the Inno Setup
-`EtchRay-<version>-windows-x86_64-setup.exe`. The Flatpak build is updated through Flatpak itself
-(your software centre, a configured remote, or installing a newer `.flatpak` bundle), not by
-EtchRay replacing its own files.
+Text options — font, height, letter and line spacing, alignment, bold, italic, upper case and
+welded — moved out of the top bar into the **Shape** tab whenever text is selected or the Text
+tool is active. The **Laser** panel is now ordered by task: connection, job placement, run
+controls, framing and preview. Labels are clearer too: **Position X/Y**, **Burn selected shapes
+only** and the **Layers** panel. Tooltips are also offset from the mouse pointer so they no longer
+cover the cursor or the control you are hovering.
+
+### Flatpak bundle, Farm Docker image and Windows icon fix
+
+Linux releases now include a single-file Flatpak bundle,
+`EtchRay-<version>-linux-x86_64.flatpak`, built from the Freedesktop 26.08 runtime with access
+for USB serial lasers, cameras, network controllers and user fonts. Flatpak builds update through
+Flatpak itself rather than replacing their own files, and the app ID is now
+`com.etchray.EtchRay`. The EtchRay Farm server is also published as a Docker image at
+`ghcr.io/waltersenekal/etchray-farm` (see [GitHub Packages](https://github.com/waltersenekal?tab=packages&repo_name=EtchRay));
+`docker/compose.published.yaml` runs the pulled image with host networking and Caddy. On Windows,
+monochrome symbol fonts are bundled so UI icons no longer depend on system font fallback, and
+discarding changes while closing no longer recreates the recovery backup.
 
 ---
 
@@ -592,12 +585,12 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_6`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_7`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_6`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_7`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
 release-branch pull request beforehand, so no automation commits to `main`. Prebuilt macOS
