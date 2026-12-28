@@ -259,7 +259,7 @@ impl ToolDialog {
             ToolDialog::Tiles { spec, gap, area, bed } => {
                 use er_geom::tiles::Joint;
                 window(ctx, "Split into tiles").show(ctx, |ui| {
-                    ui.weak("Cuts a design that's bigger than the bed into tiles that lock together.\nEach tile is grouped; move one onto the bed and use Cut Selected Graphics.");
+                    ui.weak("Cuts a design that's bigger than the bed into tiles that lock together.\nEach tile is grouped; move one onto the bed and use Burn selected shapes only.");
                     row(ui, "Tiles", |ui| {
                         ui.add(egui::DragValue::new(&mut spec.cols).range(1..=20));
                         ui.label("across ×");

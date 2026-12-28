@@ -145,17 +145,17 @@
 
 <figure class="figure-wide">
   <img src="assets/workspace-annotated.png" alt="Annotated EtchRay workspace with numbered regions">
-  <figcaption><b>The main window.</b> (1) menu bar, (2) toolbar and properties bar, (3) drawing tools, (4) canvas and rulers, (5) Cuts/Layers panel, (6) Laser panel, (7) ribbon tabs, (8) status bar.</figcaption>
+  <figcaption><b>The main window.</b> (1) menu bar, (2) toolbar and edit bar, (3) drawing tools, (4) canvas and rulers, (5) Layers panel, (6) Laser panel, (7) ribbon tabs, (8) status bar.</figcaption>
 </figure>
 
 <h2>The regions</h2>
 <ul class="two-col">
   <li><b>1. Menu bar</b> — project, edit, arrange, tool and laser commands. Unavailable commands are greyed out.</li>
-  <li><b>2. Toolbar and properties</b> — common actions plus exact position, size, rotation, font and alignment fields.</li>
+  <li><b>2. Toolbar and edit bar</b> — common actions plus exact position, size, scale, rotation and anchor fields.</li>
   <li><b>3. Drawing tools</b> — select, node edit, line, rectangle, ellipse, polygon, star, text, measure and repair tools.</li>
   <li><b>4. Canvas</b> — the real-size work area with grid and rulers.</li>
-  <li><b>5. Cuts/Layers</b> — the layer list and the selected layer's mode, speed, power and interval.</li>
-  <li><b>6. Laser</b> — connection, Start, Pause, Stop, Frame, Home, machine selection and preview.</li>
+  <li><b>5. Layers</b> — the layer list and the selected layer's mode, speed, power and interval.</li>
+  <li><b>6. Laser</b> — connection, job placement, run controls, framing and preview.</li>
   <li><b>7. Ribbon tabs</b> — switch the lower panel between Laser, Library, Art, Shape, Variables, Camera and History.</li>
   <li><b>8. Status bar</b> — cursor position, messages, file name, bed size, zoom and design warnings.</li>
 </ul>
@@ -201,7 +201,7 @@
 <p class="lead">A machine profile remembers the controller, port or address, work area, origin, speed limits and macros. Add each physical laser once, then switch profiles from the Laser panel.</p>
 
 <h2>Open Devices</h2>
-<p>Click <b>Devices</b> at the bottom of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
+<p>Click <b>Devices</b> at the top of the Laser panel, or let the first-run window open automatically. The window lists saved machines and has these buttons:</p>
 <ul>
   <li><b>Find My Laser</b> asks whether the laser is connected by <b>USB</b> or over the <b>network</b>. USB scans serial ports for GRBL, Marlin, Smoothieware, Ruida and LaserPecker devices. Network scans the local subnet or an IP range for Ruida and network G-code controllers.</li>
   <li><b>Create Manually</b> walks through controller, connection, size and origin for a machine that is not detected.</li>
@@ -345,7 +345,7 @@
 
 <h2>Draw</h2>
 <p>Pick a tool from the left strip or use its shortcut: <span class="kbd">R</span> rectangle, <span class="kbd">E</span> ellipse, <span class="kbd">P</span> polygon, <span class="kbd">S</span> star, <span class="kbd">T</span> text, <span class="kbd">L</span> line/path, <span class="kbd">N</span> node edit, <span class="kbd">M</span> measure. Hold <span class="kbd">Shift</span> while dragging a rectangle or ellipse for a square or circle.</p>
-<p>Text uses any installed font, with bold, italic, alignment, letter and line spacing. <b>EtchRay Single Line</b> is a built-in stroke font for quick engraving. Text can be welded, split into individual letters, placed on a path, or turned into a monogram.</p>
+<p>Text uses any installed font, with bold, italic, alignment, letter and line spacing, edited in the <b>Shape</b> tab when text is selected (or for new text while the Text tool is active). <b>EtchRay Single Line</b> is a built-in stroke font for quick engraving. Text can be welded, split into individual letters, placed on a path, or turned into a monogram.</p>
 
 <h2>The Art tab</h2>
 <p>The Art tab is a library of ready-made shapes and templates: coasters, tags, keychains, plaques, more than a hundred shapes in ten groups, repeating borders and product outlines. Set the size, then click a shape to place it on the bed.</p>
@@ -391,7 +391,7 @@
 <ul>
   <li>Click to select; <span class="kbd">Shift</span>+click to add or remove; drag a box to select.</li>
   <li>Drag to move. Use the arrow keys to nudge 1&nbsp;mm, <span class="kbd">Shift</span> for 10&nbsp;mm, <span class="kbd">Ctrl</span> for 0.1&nbsp;mm.</li>
-  <li>Type exact X, Y, width, height and rotation in the properties bar. Lock the aspect ratio when resizing.</li>
+  <li>Type exact X, Y, width, height and rotation in the edit bar. Lock the aspect ratio when resizing.</li>
   <li>Use the corner handles to resize and the rotate handle to turn. <span class="kbd">Shift</span> rotates in 15° steps.</li>
   <li>Lock a shape against moving, resizing or rotating when it must stay put.</li>
 </ul>
@@ -447,7 +447,7 @@
 <p class="lead">Every shape belongs to a colour layer. The layer decides how the machine treats that shape: cut along the outline, fill the inside, do both, or engrave a picture.</p>
 
 <h2>The layer list</h2>
-<p>The top-right <b>Cuts / Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer. Reorder layers by dragging the handle <b>⠿</b> onto another layer, or right-click a layer and choose <b>Move layer up</b> or <b>Move layer down</b>: the list order is the processing order, top to bottom, so the top layer cuts first. The palette, Move to Layer menu and Cut Order follow the same order, and the order is saved in the project. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
+<p>The top-right <b>Layers</b> panel lists the layers in the design. The number and colour identify each one; the row shows its mode, speed/power, output, show and air state. Click a layer to edit it. Use <b>+</b> to add a layer. Reorder layers by dragging the handle <b>⠿</b> onto another layer, or right-click a layer and choose <b>Move layer up</b> or <b>Move layer down</b>: the list order is the processing order, top to bottom, so the top layer cuts first. The palette, Move to Layer menu and Cut Order follow the same order, and the order is saved in the project. Up to 255 colour layers are supported; hidden tool layers (dimensions, jig slots, detected items) are never sent to the laser.</p>
 
 <h2>Modes</h2>
 <table class="compact">
@@ -526,7 +526,7 @@
   <li>The material editor opens. Pick a mode tab (<b>Line</b>, <b>Fill (scan line)</b>, <b>Fill (contour)</b> or <b>Image</b>).</li>
   <li>A new material starts with a copy of the Default recipe. Change its speed, power, passes and interval, or tick <b>Use the Default material for this mode</b> to fall back to the Default recipe for that mode.</li>
   <li>Repeat for the modes the material needs, then click <b>OK</b>. Modes that are not configured keep using the Default recipe.</li>
-  <li>To use a material, pick it from the drop-down in the <b>Cuts / Layers</b> heading (or select it in the Library). It applies that material's recipe to every cutting layer straight away, each according to its own mode, and new layers start with the material's Line recipe. Changing a layer's <b>Mode</b> applies the recipe for the chosen mode (Line, Fill scan, Fill contour, the fill-plus-line combinations, or Image).</li>
+  <li>To use a material, pick it from the drop-down in the <b>Layers</b> heading (or select it in the Library). It applies that material's recipe to every cutting layer straight away, each according to its own mode, and new layers start with the material's Line recipe. Changing a layer's <b>Mode</b> applies the recipe for the chosen mode (Line, Fill scan, Fill contour, the fill-plus-line combinations, or Image).</li>
   <li>Right-click a material to <b>Edit</b>, <b>Copy</b> or <b>Delete</b> it. Copy asks for a new name before opening the editor with the original's recipes.</li>
 </ol>
 
@@ -596,7 +596,7 @@
 
 <h2>When the preview looks wrong</h2>
 <ul>
-  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Cut Selected Graphics</b>, and whether the shapes are on a hidden layer.</li>
+  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Burn selected shapes only</b>, and whether the shapes are on a hidden layer.</li>
   <li>Open shapes on a Fill layer: the preview explains it. Repair them before running the job.</li>
   <li>A huge estimate: check the interval, passes and whether a large area is being filled unnecessarily.</li>
   <li>Travel lines everywhere: turn off <b>Show travel</b> for a cleaner view, or fix the cut order.</li>
@@ -651,7 +651,7 @@
 
 <h2>Useful running options</h2>
 <ul>
-  <li><b>Cut Selected Graphics</b> sends only the selection; leave it off to send the whole design.</li>
+  <li><b>Burn selected shapes only</b> sends only the selection; leave it off to send the whole design.</li>
   <li><b>Run in Sections</b> splits a design taller than the bed into bands and moves each band to the top for a pass-through machine.</li>
   <li><b>Production Queue</b> runs several designs in order, with a number of copies for each.</li>
   <li><b>Rotary Setup</b> wraps a job around a cylinder on a roller or chuck. It is not available for galvos.</li>

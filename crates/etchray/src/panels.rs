@@ -1,7 +1,8 @@
-//! Right-hand panels (Cuts / Layers and Laser sections), the colour palette, and the Cut Settings Editor.
+//! Right-hand panels (Layers and Laser sections), the colour palette, and the Cut Settings Editor.
 
 use crate::tips::Tip;
 use crate::app::EtchRayApp;
+use crate::canvas::Tool;
 use crate::icons::Icon;
 use er_doc::{DitherMode, ImageAdjust, Layer, LayerMode, ShapeKind};
 use eframe::egui::{self, Color32};
@@ -476,7 +477,7 @@ fn section_header(ui: &mut egui::Ui, title: &str) {
     ui.painter().text(rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(13.0), Color32::WHITE);
 }
 
-/// The section bar with a material drop-down on the right, used by the Cuts / Layers heading.
+/// The section bar with a material drop-down on the right, used by the Layers heading.
 /// Returns whether the user picked a material (also when it is the one already selected).
 fn section_header_material(ui: &mut egui::Ui, title: &str, materials: &[String], selected: &mut usize) -> bool {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
@@ -619,7 +620,7 @@ impl EtchRayApp {
     }
 
     /// Makes `index` the active material and applies its recipe for the current layer's mode to
-    /// that layer, so choosing a material updates the settings shown in Cuts / Layers.
+    /// that layer, so choosing a material updates the settings shown in Layers.
     pub(crate) fn set_active_material(&mut self, index: usize) {
         let Some(material) = self.library.get(index) else { return };
         let name = material.name.clone();
@@ -754,7 +755,7 @@ impl EtchRayApp {
         }
     }
 
-    /// The right-hand side: Cuts / Layers on top, Laser below, each with tabs.
+    /// The right-hand side: Layers on top, Laser below, each with tabs.
     pub(crate) fn right_panels(&mut self, ui: &mut egui::Ui, bed: (f64, f64)) -> (Option<crate::laser::LaserAction>, Option<crate::camera::CameraAction>) {
         let (mut laser, mut camera) = (None, None);
         // The ribbon down the right edge picks what the two panels show: the top group the upper
@@ -762,7 +763,7 @@ impl EtchRayApp {
         egui::Panel::right("ribbon").resizable(false).exact_size(64.0).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             let top_group = [
-                (CutsTab::Layers, Icon::Layers, "Layers", "Cuts / Layers: the layer list and settings"),
+                (CutsTab::Layers, Icon::Layers, "Layers", "Layers: the layer list and settings"),
                 (CutsTab::Move, Icon::Move, "Move", "Move the laser head"),
                 (CutsTab::Console, Icon::Console, "Console", "Send commands and see the controller's replies"),
                 (CutsTab::Tips, Icon::Tips, "Tips", "How to use the current tool"),
@@ -825,7 +826,7 @@ impl EtchRayApp {
         egui::Panel::right("panels").default_size(420.0).min_size(330.0).show(ui, |ui| {
             let half = (ui.available_height() - 30.0) / 2.0;
             let cuts_title = match self.cuts_tab {
-                CutsTab::Layers => "Cuts / Layers",
+                CutsTab::Layers => "Layers",
                 CutsTab::Move => "Move",
                 CutsTab::Console => "Console",
                 CutsTab::Tips => "Tips",
@@ -1365,8 +1366,13 @@ impl EtchRayApp {
 
     pub(crate) fn properties_panel(&mut self, ui: &mut egui::Ui) {
         let count = self.selection.len();
+        let text_selected = self.doc.shapes.iter().any(|s| self.selection.contains(&s.id) && matches!(s.kind, ShapeKind::Text { .. }));
+        let text_tool = self.canvas.tool == Tool::Text;
         if count == 0 {
-            ui.weak("Nothing selected");
+            ui.weak(if text_tool { "New text defaults" } else { "Nothing selected" });
+            if text_tool {
+                self.text_panel(ui);
+            }
             return;
         }
         let single = if count == 1 { self.doc.shape(*self.selection.iter().next().unwrap()).cloned() } else { None };
@@ -1375,6 +1381,14 @@ impl EtchRayApp {
             Some(s) => format!("{} on layer {}{}", s.kind.type_name(), er_doc::layer_label(s.layer), if locked { " (locked)" } else { "" }),
             None => format!("{count} shapes{}", if locked { " (some locked)" } else { "" }),
         });
+        if text_selected || text_tool {
+            ui.separator();
+            if !text_selected {
+                ui.weak("New text defaults");
+            }
+            self.text_panel(ui);
+            ui.separator();
+        }
         let Some(shape) = single else { return };
         let u = self.prefs.units;
         let now = ui.input(|i| i.time);
@@ -1426,8 +1440,8 @@ impl EtchRayApp {
                     }
                 });
             }
-            ShapeKind::Text { ref text, ref font, .. } => {
-                ui.label(format!("\"{}\" in {font}", text.lines().next().unwrap_or_default()));
+            ShapeKind::Text { ref text, .. } => {
+                ui.label(format!("\"{}\"", text.lines().next().unwrap_or_default()));
                 if ui.button("Edit text…").clicked() {
                     self.open_text_dialog(Some(shape.id), er_geom::Point::ORIGIN);
                 }
