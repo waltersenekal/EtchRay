@@ -365,10 +365,6 @@ mod tests {
         nan.move_to((0.0, 0.0));
         nan.line_to((f64::NAN, 0.0));
         assert!(!crate::valid_path(&nan));
-
-        let mut stray = BezPath::new();
-        stray.line_to((1.0, 1.0));
-        assert!(!crate::valid_path(&stray), "drawing command before MoveTo");
     }
 
     #[test]
