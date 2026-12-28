@@ -3233,6 +3233,12 @@ pub struct Preview {
     rotary_turn: f32,
     /// The rotary surface texture: (progress key, realistic, material, show travel, texture).
     rotary_tex: Option<(u32, bool, er_job::render::Material, bool, egui::TextureHandle)>,
+    /// Show the bed and job as a tilted 3D slab.
+    view_3d: bool,
+    /// 3D orbit: yaw and tilt in radians.
+    orbit: (f32, f32),
+    /// Full-bed texture for the 3D view: (progress key, realistic, material, show travel, texture).
+    view_3d_tex: Option<(u32, bool, er_job::render::Material, bool, egui::TextureHandle)>,
     /// Zoom and pan of the picture: zoom is relative to the fitted view (1 = fit), pan in screen points.
     view: PreviewView,
     /// When the picture was last drawn (UI time) and how long that took (s), to keep playback
@@ -3266,6 +3272,9 @@ impl Preview {
             rotary: None,
             rotary_turn: 0.0,
             rotary_tex: None,
+            view_3d: false,
+            orbit: (-0.5, 0.95),
+            view_3d_tex: None,
             view: PreviewView::default(),
             drawn_at: f64::NEG_INFINITY,
             draw_cost: 0.0,
@@ -3385,6 +3394,10 @@ impl Preview {
                 } else {
                     ui.checkbox(&mut self.show_travel, "Show travel");
                 }
+                if self.rotary.is_none() {
+                    ui.separator();
+                    ui.checkbox(&mut self.view_3d, "3D view").tip("Tilt the bed and job in 3D; drag to orbit and scroll to zoom");
+                }
                 ui.separator();
                 ui.label(self.status(&moment, speed));
             });
@@ -3404,12 +3417,17 @@ impl Preview {
             // dragging moves the picture.
             let left = response.dragged_by(egui::PointerButton::Primary);
             let right = response.dragged_by(egui::PointerButton::Secondary);
-            if left && self.rotary.is_some() {
+            if left && self.rotary.is_none() && self.view_3d {
+                let delta = response.drag_delta();
+                self.orbit.0 -= delta.x * 0.01;
+                self.orbit.1 = (self.orbit.1 + delta.y * 0.01).clamp(0.15, 1.45);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if left && self.rotary.is_some() {
                 let delta = response.drag_delta();
                 let d = if delta.x.abs() > delta.y.abs() { delta.x } else { delta.y };
                 self.rotary_turn -= d * 0.012;
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            } else if right || (left && self.rotary.is_none()) || response.dragged_by(egui::PointerButton::Middle) {
+            } else if right || (left && self.rotary.is_none() && !self.view_3d) || response.dragged_by(egui::PointerButton::Middle) {
                 self.view.pan += response.drag_delta();
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             } else if response.hovered() {
@@ -3427,9 +3445,12 @@ impl Preview {
             if response.double_clicked() {
                 self.view = PreviewView::default();
                 self.rotary_turn = 0.0;
+                self.orbit = (-0.5, 0.95);
             }
             if self.rotary.is_some() {
                 self.draw_rotary(ui, rect, scrubbing, &moment, now);
+            } else if self.view_3d {
+                self.draw_3d(ui, rect, area, scrubbing, &moment, now);
             } else if self.realistic {
                 self.draw_realistic(ui, rect, area, scrubbing, &moment, now);
             } else {
@@ -3439,9 +3460,12 @@ impl Preview {
                 if ui.button("Fit view").tip("Show the whole job (or double-click the picture)").clicked() {
                     self.view = PreviewView::default();
                     self.rotary_turn = 0.0;
+                    self.orbit = (-0.5, 0.95);
                 }
                 if self.rotary.is_some() {
                     ui.weak("Scroll to zoom · left-drag to turn the cylinder · right-drag to move");
+                } else if self.view_3d {
+                    ui.weak("Scroll to zoom · drag to orbit · double-click to reset");
                 } else {
                     ui.weak("Scroll to zoom · drag to move");
                 }
@@ -3470,6 +3494,90 @@ impl Preview {
         let what = if m.along.is_some() { "cutting" } else { "moving" };
         let s = &layer.settings;
         format!("Layer {} {what} · {} · {:.0}%", er_doc::layer_label(layer.index), speed.format(s.speed), s.max_power)
+    }
+
+    /// The bed and job as a tilted slab in 3D, textured with the line or realistic rendering.
+    fn draw_3d(&mut self, ui: &egui::Ui, rect: egui::Rect, area: (f64, f64), scrubbing: bool, moment: &er_job::Moment, now: f64) {
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, Color32::from_gray(24));
+        let content = er_geom::Rect::new(0.0, 0.0, area.0, area.1);
+        let key = self.key();
+        let stale = self.view_3d_tex.as_ref().is_none_or(|(k, r, m, t, _)| *k != key || *r != self.realistic || *m != self.material || *t != self.show_travel);
+        if stale && (!scrubbing || self.view_3d_tex.is_none()) && self.may_draw(now) {
+            let started = std::time::Instant::now();
+            let k = (1200.0 / area.0.max(area.1).max(1.0)).clamp(0.05, 8.0);
+            let pic = if self.realistic {
+                er_job::render::render(&self.job, content, k, self.material, moment)
+            } else {
+                er_job::render::render_lines(&self.job, content, k, moment, self.show_travel, self.start)
+            };
+            let image = egui::ColorImage::from_rgb([pic.width, pic.height], &pic.rgb);
+            let tex = ui.ctx().load_texture("preview-3d", image, egui::TextureOptions::LINEAR);
+            self.view_3d_tex = Some((key, self.realistic, self.material, self.show_travel, tex));
+            (self.drawn_at, self.draw_cost) = (now, started.elapsed().as_secs_f64());
+        }
+        let Some((_, _, _, _, tex)) = &self.view_3d_tex else { return };
+        let tex_id = tex.id();
+        let (w, h) = (area.0 as f32, area.1 as f32);
+        let (yaw, tilt) = self.orbit;
+        let zoom = self.view.zoom.clamp(0.05, 40.0);
+        let base = (rect.width().min(rect.height()) * 0.75 / w.max(h).max(1.0)).max(0.001) * zoom;
+        let centre = rect.center();
+        let (cy, sy) = yaw.sin_cos();
+        let (ct, st) = tilt.sin_cos();
+        let project = |x: f32, y: f32, z: f32| -> egui::Pos2 {
+            let (rx, ry) = (x * cy - y * sy, x * sy + y * cy);
+            let depth = ry * st + z * ct;
+            let persp = 1.0 / (1.0 + depth / 1600.0);
+            centre + egui::vec2(rx * base * persp, (ry * ct - z * st) * base * persp)
+        };
+        let corner = |x: f32, y: f32, z: f32| project(x - w / 2.0, y - h / 2.0, z);
+        // A thin material slab: bottom face and side walls first, then the textured top face.
+        let depth = 2.0f32;
+        let top = [corner(0.0, 0.0, 0.0), corner(w, 0.0, 0.0), corner(w, h, 0.0), corner(0.0, h, 0.0)];
+        let bottom = [corner(0.0, 0.0, -depth), corner(w, 0.0, -depth), corner(w, h, -depth), corner(0.0, h, -depth)];
+        let side = Color32::from_rgb(92, 70, 52);
+        let edge = egui::Stroke::new(1.0, Color32::from_black_alpha(110));
+        painter.add(egui::Shape::convex_polygon(bottom.to_vec(), Color32::from_rgb(48, 37, 28), egui::Stroke::NONE));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            painter.add(egui::Shape::convex_polygon(vec![bottom[i], bottom[j], top[j], top[i]], side, edge));
+        }
+        let n = 10usize;
+        let mut mesh = egui::Mesh::with_texture(tex_id);
+        let mut index = vec![None; (n + 1) * (n + 1)];
+        for j in 0..=n {
+            for i in 0..=n {
+                let u = i as f32 / n as f32;
+                let v = j as f32 / n as f32;
+                index[j * (n + 1) + i] = Some(mesh.vertices.len() as u32);
+                mesh.vertices.push(egui::epaint::Vertex { pos: corner(u * w, v * h, 0.0), uv: egui::pos2(u, v), color: Color32::WHITE });
+            }
+        }
+        for j in 0..n {
+            for i in 0..n {
+                let at = |di: usize, dj: usize| index[(j + dj) * (n + 1) + i + di];
+                if let (Some(a), Some(b), Some(c), Some(d)) = (at(0, 0), at(1, 0), at(1, 1), at(0, 1)) {
+                    mesh.add_triangle(a, b, c);
+                    mesh.add_triangle(a, c, d);
+                }
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        let border = egui::Stroke::new(1.5, Color32::from_gray(220));
+        for i in 0..4 {
+            painter.line_segment([top[i], top[(i + 1) % 4]], border);
+        }
+        if self.progress > 0.0 && self.progress < 1.0 {
+            let head = moment.head;
+            if head.x >= -1e-6 && head.y >= -1e-6 && head.x <= area.0 + 1e-6 && head.y <= area.1 + 1e-6 {
+                let at = corner(head.x as f32, head.y as f32, 1.5);
+                painter.circle_stroke(at, 5.0, egui::Stroke::new(1.8, Color32::RED));
+            }
+        }
+        if stale && scrubbing {
+            painter.text(rect.left_top() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "release to update", egui::FontId::proportional(12.0), Color32::WHITE);
+        }
     }
 
     /// The job on a turning cylinder, showing only the rotary work area.
