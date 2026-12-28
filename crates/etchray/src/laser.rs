@@ -1216,6 +1216,15 @@ impl Laser {
         Ok(move |p: Point| placement.to_machine(p))
     }
 
+    /// Whether placed corners leave the machine work area after applying a controller work offset.
+    fn placement_outside(corners: &[(f64, f64)], wco: (f64, f64), (w, h): (f64, f64), rotary: bool) -> bool {
+        let outside_x = corners.iter().any(|(x, _)| x + wco.0 < -1e-6 || x + wco.0 > w + 1e-6);
+        // With a rotary, machine Y is rotation and can make as many turns as the job needs:
+        // only the linear axis has a bed limit.
+        let outside_y = !rotary && corners.iter().any(|(_, y)| y + wco.1 < -1e-6 || y + wco.1 > h + 1e-6);
+        outside_x || outside_y
+    }
+
     /// Checks a job can run: not empty, and inside the work area where Start From puts it.
     fn check_placed(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
         let area = self.rotary_workarea().unwrap_or(bed);
@@ -1225,13 +1234,21 @@ impl Laser {
         let corners = [map(min), map(max), map(Point::new(min.x, max.y)), map(Point::new(max.x, min.y))];
         let (w, h) = self.machine(bed).bed;
         let rotary = self.rotary_scale().is_some();
-        let outside_x = corners.iter().any(|(x, _)| *x < -1e-6 || *x > w + 1e-6);
-        // With a rotary, machine Y is rotation and can make as many turns as the job needs:
-        // only the linear axis has a bed limit.
-        let outside_y = !rotary && corners.iter().any(|(_, y)| *y < -1e-6 || *y > h + 1e-6);
-        if outside_x || outside_y {
+        // A controller work offset shifts work coordinates on the physical bed; check where the
+        // job really lands, not only where the design says it is (GRBL reports it as WCO).
+        let wco = if self.settings.controller == ControllerKind::Grbl {
+            self.device.state.as_ref().and_then(|s| s.wco).unwrap_or((0.0, 0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        if Self::placement_outside(&corners, wco, (w, h), rotary) {
+            let shift = if wco.0.abs() > 1e-6 || wco.1.abs() > 1e-6 {
+                format!("\nThe controller reports a work offset (WCO X {:.2}, Y {:.2} mm), so the job would actually run shifted by it. Clear the controller's work offset or move the design.", wco.0, wco.1)
+            } else {
+                String::new()
+            };
             return Err(format!(
-                "Placed at the {}, the job would run outside the {w:.0} × {h:.0} mm work area. Move the head, or pick another job origin point.",
+                "Placed at the {}, the job would run outside the {w:.0} × {h:.0} mm work area. Move the head, or pick another job origin point.{shift}",
                 if self.settings.start_from == StartFrom::CurrentPosition { "head's current position" } else { "user origin" }
             ));
         }
@@ -1448,6 +1465,11 @@ impl Laser {
         );
         for (i, why) in &job.skipped {
             summary += &format!("\nLayer {}: {why}", er_doc::layer_label(*i));
+        }
+        for layer in &job.layers {
+            if layer.settings.output && !layer.settings.visible {
+                summary += &format!("\nLayer {} is hidden in the editor but Output is on, so it will still be sent to the laser.", er_doc::layer_label(layer.index));
+            }
         }
         if self.rotary_scale().is_some() {
             let r = &self.settings.rotary;
@@ -2819,6 +2841,15 @@ mod rotary_tests {
     use super::*;
 
     #[test]
+    fn work_offset_shifts_the_physical_bounds_check() {
+        let corners = [(0.0, 0.0), (381.0, 305.0), (0.0, 305.0), (381.0, 305.0)];
+        assert!(!Laser::placement_outside(&corners, (0.0, 0.0), (381.0, 305.0), false));
+        assert!(Laser::placement_outside(&corners, (5.0, 0.0), (381.0, 305.0), false));
+        assert!(Laser::placement_outside(&corners, (0.0, -5.0), (381.0, 305.0), false));
+        assert!(!Laser::placement_outside(&corners, (0.0, -5.0), (381.0, 305.0), true));
+    }
+
+    #[test]
     fn circumference_and_diameter_follow_each_other() {
         // Displayed from the diameter, and typed back as the diameter it implies.
         assert_eq!(circumference_text(80.0), "251.3");
@@ -2888,7 +2919,7 @@ mod rotary_tests {
 
     #[test]
     fn live_head_uses_the_selected_rotary_axis() {
-        let s = crate::device::MachineStatus { x: 10.0, y: 20.0, z: 30.0, a: Some(40.0), state: "Run".into() };
+        let s = crate::device::MachineStatus { x: 10.0, y: 20.0, z: 30.0, a: Some(40.0), wco: None, state: "Run".into() };
         assert_eq!(machine_point_for_rotary(false, RotaryAxis::Z, &s), (10.0, 20.0));
         assert_eq!(machine_point_for_rotary(true, RotaryAxis::Y, &s), (10.0, 20.0));
         assert_eq!(machine_point_for_rotary(true, RotaryAxis::Z, &s), (10.0, 30.0));

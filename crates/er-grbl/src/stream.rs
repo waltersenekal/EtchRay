@@ -86,6 +86,8 @@ pub struct Grbl {
     pub last_status: Option<Status>,
     /// Work coordinate offset, remembered from the last status that included it.
     wco: Position,
+    /// Whether a status report has actually included a work coordinate offset.
+    wco_seen: bool,
     dialect: Dialect,
     /// Homing and laser-off commands for the custom dialect.
     custom: CustomGcode,
@@ -147,6 +149,7 @@ impl Grbl {
             acked: 0,
             last_status: None,
             wco: Position::default(),
+            wco_seen: false,
             dialect: Dialect::Grbl,
             custom: CustomGcode::default(),
             held: false,
@@ -202,6 +205,7 @@ impl Grbl {
                 }
                 if let Some(wco) = s.wco {
                     self.wco = wco;
+                    self.wco_seen = true;
                 }
                 self.last_status = Some(s.clone());
             }
@@ -313,6 +317,11 @@ impl Grbl {
     /// Work position (x, y) from the last status report.
     pub fn work_position(&self) -> Option<(f64, f64)> {
         self.work_position_axes().map(|p| (p.x, p.y))
+    }
+
+    /// Work coordinate offset (WCO) reported by the controller, if a status report included one.
+    pub fn work_offset(&self) -> Option<(f64, f64)> {
+        self.wco_seen.then_some((self.wco.x, self.wco.y))
     }
 
     /// Sends one command line and waits for `ok` (only when no job is streaming).
@@ -672,6 +681,17 @@ mod tests {
 
     fn xtool(fake: &Fake) -> Grbl {
         Grbl::with_link(Box::new(fake.clone())).with_dialect(Dialect::XTool, CustomGcode::default())
+    }
+
+    #[test]
+    fn work_offset_is_remembered_only_when_reported() {
+        let fake = Fake::default();
+        let mut g = Grbl::with_link(Box::new(fake.clone())).with_dialect(Dialect::Grbl, CustomGcode::default());
+        assert_eq!(g.work_offset(), None);
+        fake.push(b"<Idle|MPos:12.000,23.000,0.000|WCO:2.000,3.000,0.000>\r\n");
+        g.read_responses().unwrap();
+        assert_eq!(g.work_offset(), Some((2.0, 3.0)));
+        assert_eq!(g.work_position(), Some((10.0, 20.0)));
     }
 
     #[test]

@@ -240,7 +240,7 @@
   <li>For the xTool D1 family over USB, pick <b>xTool (USB)</b>. EtchRay jogs and frames it with <span class="code">G1 … S0</span> and <span class="code">M2</span>, polls position only while idle, and does not read or write <span class="code">$</span> settings on it.</li>
   <li>Set the full-power S value: GRBL and xTool are usually <span class="code">1000</span> (<span class="code">$30</span>), Marlin <span class="code">255</span>, Smoothieware <span class="code">1</span>.</li>
   <li>For GRBL, enable laser mode with <span class="code">$32=1</span> so the beam turns off during travel moves.</li>
-  <li>Use <b>Read from machine</b> to fetch the work area from <span class="code">$130</span> and <span class="code">$131</span>.</li>
+  <li>Use <b>Read from machine</b> to fetch the work area from <span class="code">$130</span> and <span class="code">$131</span>. Before a job starts, the work-area check also adds the controller's reported work offset (WCO), so a saved offset cannot move a job off the bed unnoticed.</li>
   <li>EtchRay reads the controller's maximum speeds from <span class="code">$110</span> and <span class="code">$111</span> where available, and caps layer and test-pattern speeds to them.</li>
   <li>If the board resets when the port opens, turn DTR off in the machine settings.</li>
 </ul>
@@ -468,7 +468,7 @@
 <ul>
   <li>Click a layer row to edit it; click the palette colour to make it the current layer.</li>
   <li>Select shapes and choose <b>Move to Layer</b> from the right-click menu, or click a palette colour with the selection active. The <b>Move to Layer</b> menu also has <b>New layer</b>, which creates a layer and moves the selection onto it.</li>
-  <li><b>Output</b> sends the layer; turn it off for construction lines and notes. <b>Show</b> controls canvas visibility; <b>Air</b> enables air assist for that layer.</li>
+  <li><b>Output</b> sends the layer; turn it off for construction lines and notes. <b>Show</b> controls canvas visibility only: a hidden layer with Output on is still sent, and the start prompt warns about it. <b>Air</b> enables air assist for that layer.</li>
   <li>Hidden tool layers (dimensions, jig slots and camera detections) are never sent to the laser.</li>
 </ul>
 
@@ -598,7 +598,7 @@
 
 <h2>When the preview looks wrong</h2>
 <ul>
-  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Burn selected shapes only</b>, and whether the shapes are on a hidden layer.</li>
+  <li>An empty or partly empty preview: check layer <b>Output</b>, <b>Burn selected shapes only</b>, and whether the shapes are on a tool layer or a hidden layer with Output off. A hidden layer with Output on is still sent.</li>
   <li>Open shapes on a Fill layer: the preview explains it. Repair them before running the job.</li>
   <li>A huge estimate: check the interval, passes and whether a large area is being filled unnecessarily.</li>
   <li>Travel lines everywhere: turn off <b>Show travel</b> for a cleaner view, or fix the cut order.</li>

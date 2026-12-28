@@ -110,7 +110,7 @@ discarding changes while closing no longer recreates the recovery backup.
 
 - **A full design environment:** shapes, paths, node editing, text in any installed font, booleans, offsets, arrays, nesting, alignment, barcodes and QR codes, image tracing.
 - **Layer-based cut settings:** Line, Fill, Fill + Line and Image modes with speed, power, passes, intervals, dithering, kerf, tabs, lead-ins, overscan and cross-hatching.
-- **Several controller families:** Ruida (Ethernet/USB), GRBL / xTool / Marlin / Smoothieware / custom G-code (USB serial or network TCP), BJJCZ galvo boards (USB) and the LaserPecker 2 (USB).
+- **Several controller families:** Ruida (Ethernet/USB), GRBL / xTool / Marlin / Smoothieware / custom G-code (USB serial or network TCP), BJJCZ galvo boards (USB) and the LaserPecker 2 (USB). Ruida plain horizontal fills are sent as native scan layers, and GRBL jobs are checked against the controller's reported work offset (WCO) as well as the bed.
 - **Machine profiles and discovery:** keep a list of lasers, switch between them, find controllers over USB or the network with **Find My Laser**, import LightBurn `.lbdev` device files and `.lbzip` exports (for example the ones LaserPecker publishes), and export your machines to EtchRay `.erdev` files to move them to another computer.
 - **EtchRay Farm release bundle:** an always-on server with a browser console that owns several lasers (GRBL including network and USB serial, Ruida over Ethernet or USB, galvo and LaserPecker 2), one queue per machine and a human Start gate, plus **Send to Farm** in the desktop to plan and queue a design. Queues, history and plans survive a restart, and the Linux release includes the farm server, web console and Docker/Caddy bundle. See [the getting-started guide](docs/farm-getting-started.md).
 - **Opens LightBurn files:** `.lbrn2` / `.lbrn` projects open with their layers, shapes, groups, images and editable text.
@@ -640,7 +640,7 @@ EtchRay's controller support is built from publicly available documentation and 
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
-- [KizamuBeam](https://github.com/KizamuBeam/kizamubeam) (GPL-3.0-or-later): its discovery-probe safety rules, FluidNC web discovery, xTool D1 firmware handling, scanning-offset idea, Ruida scan-layer encoding and keep-awake approach informed the corresponding EtchRay changes (see `NOTICE`); its xTool details credit [OpenBurn](https://github.com/SJLS27/openburn) (MIT).
+- [KizamuBeam](https://github.com/KizamuBeam/kizamubeam) (GPL-3.0-or-later): its discovery-probe safety rules, FluidNC web discovery, xTool D1 firmware handling, scanning-offset idea, work-offset-aware bounds check, visibility-vs-output distinction, Ruida scan-layer encoding and keep-awake approach informed the corresponding EtchRay changes (see `NOTICE`); its xTool details credit [OpenBurn](https://github.com/SJLS27/openburn) (MIT).
 - Betaeta and [Lynxis](https://github.com/lynxis/laserusb): Newly protocol documentation and measurements used by MeerK40t.
 - [DeepSeek](https://www.deepseek.com/): AI coding assistant used by the maintainer during EtchRay development.
 - The EduTech Wiki's *Ruida* protocol page.

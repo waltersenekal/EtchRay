@@ -1059,7 +1059,11 @@ impl EtchRayApp {
                 } else {
                     ui.checkbox(&mut l.output, "");
                 }
-                ui.checkbox(&mut l.visible, "");
+                ui.checkbox(&mut l.visible, "").tip(if !l.visible && l.output {
+                    "Hidden layers are still sent to the laser when Output is on"
+                } else {
+                    "Show this layer in the editor (does not change what is sent)"
+                });
                 ui.checkbox(&mut l.air_assist, "");
                 ui.end_row();
             }

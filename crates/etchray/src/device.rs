@@ -121,6 +121,8 @@ pub struct MachineStatus {
     pub z: f64,
     /// Fourth (A) axis as reported by the controller, when it does.
     pub a: Option<f64>,
+    /// GRBL work coordinate offset reported in the status, if any.
+    pub wco: Option<(f64, f64)>,
     pub state: String,
 }
 
@@ -446,7 +448,7 @@ impl Worker {
         let mut finished = false;
         let result: Result<Option<MachineStatus>, String> = match &mut self.backend {
             None => return,
-            Some(Backend::Ruida(c)) => c.state().map(|s| Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: format!("0x{:X}", s.status) })).map_err(|e| e.to_string()),
+            Some(Backend::Ruida(c)) => c.state().map(|s| Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, wco: None, state: format!("0x{:X}", s.status) })).map_err(|e| e.to_string()),
             Some(Backend::Gcode { grbl, options }) => {
                 // While streaming, the reply arrives through the stream pump; report the latest known state.
                 let streaming = grbl.is_streaming();
@@ -454,11 +456,13 @@ impl Worker {
                 let xtool_running = streaming && options.dialect.is_xtool();
                 asked.map_err(|e| e.to_string()).map(|()| {
                     let position = grbl.work_position_axes();
+                    let wco = grbl.work_offset();
                     grbl.last_status.as_ref().zip(position).map(|(s, p)| MachineStatus {
                         x: p.x,
                         y: p.y,
                         z: p.z,
                         a: p.a,
+                        wco,
                         // xTool has no live status during a job; it is running while streaming.
                         state: if xtool_running { "Run".into() } else { s.state.clone() },
                     })
@@ -469,7 +473,7 @@ impl Worker {
                     g.job = false;
                     finished = true;
                 }
-                Some(MachineStatus { x: g.at.0, y: g.at.1, z: 0.0, a: None, state: if running { "Busy" } else { "Idle" }.into() })
+                Some(MachineStatus { x: g.at.0, y: g.at.1, z: 0.0, a: None, wco: None, state: if running { "Busy" } else { "Idle" }.into() })
             }),
             Some(Backend::K40(k)) => {
                 let s = k.controller.status();
@@ -477,7 +481,7 @@ impl Worker {
                     k.job = false;
                     finished = true;
                 }
-                Ok(Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: s.state.into() }))
+                Ok(Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, wco: None, state: s.state.into() }))
             }
             Some(Backend::Moshi(m)) => match m.controller.status() {
                 Ok(s) => {
@@ -485,7 +489,7 @@ impl Worker {
                         m.job = false;
                         finished = true;
                     }
-                    Ok(Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: s.state }))
+                    Ok(Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, wco: None, state: s.state }))
                 }
                 Err(e) => Err(e),
             },
@@ -495,7 +499,7 @@ impl Worker {
                         n.job = false;
                         finished = true;
                     }
-                    Ok(Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: s.state }))
+                    Ok(Some(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, wco: None, state: s.state }))
                 }
                 Err(e) => Err(e),
             },
@@ -724,7 +728,7 @@ fn clamp_to_bed(bed: Option<(f64, f64)>, (x, y): (f64, f64)) -> (f64, f64) {
 
 fn ruida_command(c: &Controller, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui::Context, abort: &AtomicBool, bed: Option<(f64, f64)>) -> Result<Option<DeviceEvent>, String> {
     let report = |s: er_ruida::MachineState| {
-        let _ = tx.send(DeviceEvent::State(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, state: format!("0x{:X}", s.status) }));
+        let _ = tx.send(DeviceEvent::State(MachineStatus { x: s.x, y: s.y, z: 0.0, a: None, wco: None, state: format!("0x{:X}", s.status) }));
         ctx.request_repaint();
     };
     let stopped = || abort.load(Ordering::SeqCst);
@@ -1221,7 +1225,7 @@ fn lp2_poll(l: &mut Lp2, tx: &Sender<DeviceEvent>, ctx: &egui::Context) -> Resul
         er_lp2::State::Other(n) => format!("State 0x{n:02X}"),
     };
     // There's no head to show: put the marker in the middle of the field.
-    Ok((MachineStatus { x: er_lp2::FIELD.0 / 2.0, y: er_lp2::FIELD.0 / 2.0, z: 0.0, a: None, state }, finished))
+    Ok((MachineStatus { x: er_lp2::FIELD.0 / 2.0, y: er_lp2::FIELD.0 / 2.0, z: 0.0, a: None, wco: None, state }, finished))
 }
 
 fn lp2_command(l: &mut Lp2, cmd: DeviceCmd, tx: &Sender<DeviceEvent>, ctx: &egui::Context) -> Result<Option<DeviceEvent>, String> {
