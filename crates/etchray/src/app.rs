@@ -6,7 +6,7 @@ use crate::canvas::{Canvas, CanvasAction, Tool};
 use crate::commands::Command;
 use crate::device::Device;
 use crate::farm::{FarmDialog, FARM_KEY};
-use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
+use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, MaterialTestLibrary, MaterialTestOld, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
 use crate::laser::{DeviceStore, Laser, LaserAction, LaserSettings};
 use crate::panels::{migrate_operations, migrate_presets, normalize_library, CutsTab, LaserTab, Material, MaterialEditor, MaterialNameAction, OldPreset};
 use crate::units::Units;
@@ -32,6 +32,7 @@ const LIBRARY_KEY: &str = "cut_library";
 /// The first material-library format (one material with a list of operations), migrated once.
 const MATERIAL_LIBRARY_OLD_KEY: &str = "material_library";
 const MATERIAL_LIBRARY_KEY: &str = "material_library_v2";
+const MATERIAL_TEST_LIBRARY_KEY: &str = "material_test_library";
 const CAMERA_KEY: &str = "camera";
 const VIEW_KEY: &str = "view";
 
@@ -177,6 +178,22 @@ impl Default for ViewPrefs {
     }
 }
 
+/// The JSON file written by Export settings: the view preferences plus the saved material tests.
+#[derive(Serialize)]
+struct SettingsExport<'a> {
+    version: u32,
+    settings: &'a ViewPrefs,
+    material_tests: &'a MaterialTestLibrary,
+}
+
+/// A settings file. Older files are plain [`ViewPrefs`] JSON with no material tests.
+#[derive(Deserialize)]
+struct SettingsImport {
+    settings: ViewPrefs,
+    #[serde(default)]
+    material_tests: Option<MaterialTestLibrary>,
+}
+
 /// The result of a startup or manual update check, shown in a popup.
 #[derive(Clone)]
 enum UpdateDialog {
@@ -241,6 +258,7 @@ pub(crate) enum Dialog {
     CircularArray(CircularArrayDialog),
     Offset(OffsetDialog),
     MaterialTest(MaterialTest),
+    MaterialTestOld(MaterialTestOld),
     Barcode(BarcodeDialog),
     Nest(NestDialog),
     Trace(TraceDialog),
@@ -285,6 +303,8 @@ pub struct EtchRayApp {
     pub(crate) laser: Laser,
     pub(crate) fonts: FontLibrary,
     pub(crate) library: Vec<Material>,
+    /// Saved Cut and Engrave material tests, remembered between runs.
+    pub(crate) material_tests: MaterialTestLibrary,
     pub(crate) camera: CameraUi,
     /// Material open in the Library's editor, if any.
     pub(crate) material_editor: Option<MaterialEditor>,
@@ -528,6 +548,8 @@ impl EtchRayApp {
         if prefs.layer_material >= library.len() {
             prefs.layer_material = 0;
         }
+        let mut material_tests: MaterialTestLibrary = cc.storage.and_then(|s| eframe::get_value(s, MATERIAL_TEST_LIBRARY_KEY)).unwrap_or_default();
+        material_tests.normalize();
         let fonts = FontLibrary::load_system();
         let default_font = fonts.default_family();
         let check_updates = prefs.check_for_updates;
@@ -550,6 +572,7 @@ impl EtchRayApp {
             laser,
             fonts,
             library,
+            material_tests,
             camera: CameraUi::new(cc.storage.and_then(|s| eframe::get_value::<CameraSettings>(s, CAMERA_KEY)).unwrap_or_default()),
             material_editor: None,
             material_name_prompt: None,
@@ -1361,11 +1384,17 @@ impl EtchRayApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             } else {
+                self.closing = true;
                 self.autosaver.clear();
             }
         }
         self.doc.rotary = Some(self.laser.project_rotary());
-        self.autosaver.tick(&self.doc, self.revision, self.is_dirty(), self.file.as_deref());
+        // Once the window is closing, never start another backup: clear() may just have removed
+        // the recovery file, and ticking a dirty document here would write a fresh one, making
+        // the next start wrongly report that EtchRay didn't close properly.
+        if !self.closing {
+            self.autosaver.tick(&self.doc, self.revision, self.is_dirty(), self.file.as_deref());
+        }
     }
     /// Opens a live warp or simplify on the selected vector shapes (one undo step).
     pub(crate) fn open_shape_edit(&mut self, edit: crate::dialogs::ShapeEdit) {
@@ -2077,7 +2106,7 @@ impl EtchRayApp {
                     self.command_item(ui, c);
                 }
                 ui.separator();
-                for c in [Barcode, Monogram, MaterialTest, BoxGenerator] {
+                for c in [Barcode, Monogram, MaterialTest, MaterialTestOld, BoxGenerator] {
                     self.command_item(ui, c);
                 }
             }).response);
@@ -2738,7 +2767,7 @@ impl EtchRayApp {
             });
             }
             if self.settings_tab == SettingsTab::Backup {
-                ui.label("Export or import EtchRay's editor and view preferences (units, snapping, fonts, colour scheme, updates).");
+                ui.label("Export or import EtchRay's editor and view preferences (units, snapping, fonts, colour scheme, updates) and saved material tests.");
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui.button("Export settings…").clicked() {
@@ -2829,16 +2858,17 @@ impl EtchRayApp {
         else {
             return;
         };
-        let result = serde_json::to_string_pretty(&self.prefs)
+        let file = SettingsExport { version: 2, settings: &self.prefs, material_tests: &self.material_tests };
+        let result = serde_json::to_string_pretty(&file)
             .map_err(|e| e.to_string())
             .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
         self.settings_message = Some(match result {
-            Ok(()) => format!("Saved settings to {}", path.display()),
+            Ok(()) => format!("Saved settings and material tests to {}", path.display()),
             Err(e) => format!("Could not save settings: {e}"),
         });
     }
 
-    /// Reads preferences from a JSON file the user picks and applies them immediately.
+    /// Reads preferences (and saved material tests) from a JSON file and applies them immediately.
     fn import_settings(&mut self, ctx: &egui::Context) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("EtchRay settings", &["json"])
@@ -2846,18 +2876,42 @@ impl EtchRayApp {
         else {
             return;
         };
-        let result = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| serde_json::from_str::<ViewPrefs>(&text).map_err(|e| e.to_string()));
-        match result {
-            Ok(mut prefs) => {
-                prefs.migrate();
-                self.prefs = prefs;
-                apply_color_scheme(ctx, &self.prefs);
-                self.settings_message = Some(format!("Imported settings from {}", path.display()));
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.settings_message = Some(format!("Could not import settings: {e}"));
+                return;
             }
-            Err(e) => self.settings_message = Some(format!("Could not import settings: {e}")),
+        };
+        let mut imported_tests = None;
+        let mut prefs = if let Ok(file) = serde_json::from_str::<SettingsImport>(&text) {
+            imported_tests = file.material_tests;
+            file.settings
+        } else {
+            match serde_json::from_str::<ViewPrefs>(&text) {
+                Ok(prefs) => prefs,
+                Err(e) => {
+                    self.settings_message = Some(format!("Could not import settings: {e}"));
+                    return;
+                }
+            }
+        };
+        prefs.migrate();
+        if prefs.layer_material >= self.library.len() {
+            prefs.layer_material = 0;
         }
+        self.prefs = prefs;
+        apply_color_scheme(ctx, &self.prefs);
+        let mut extra = "";
+        if let Some(mut tests) = imported_tests {
+            tests.normalize();
+            self.material_tests = tests;
+            if let Some(Dialog::MaterialTest(t)) = &mut self.dialog {
+                *t = MaterialTest::open(&self.material_tests);
+            }
+            extra = " and material tests";
+        }
+        self.settings_message = Some(format!("Imported settings{extra} from {}", path.display()));
     }
 
     /// Runs the remote-monitoring server to match the settings, applies its commands and publishes status.
@@ -3136,10 +3190,29 @@ impl EtchRayApp {
                 let bed = self.doc.bed_size;
                 t.speed = self.laser.speed(self.prefs.units);
                 t.max_speed = self.laser.max_speed();
+                match t.ui(ctx, self.laser.device.connected, &self.fonts, self.laser.settings.rapid_speed, &mut self.material_tests) {
+                    Some(TestAction::Frame) => {
+                        if let Err(e) = self.laser.frame(&t.job(&self.fonts), bed) {
+                            self.error(e);
+                        }
+                    }
+                    Some(TestAction::Start) => {
+                        if let Err(e) = self.laser.start(&t.job(&self.fonts), bed, "Run the material test?") {
+                            self.error(e);
+                        }
+                    }
+                    Some(TestAction::Close) => keep = false,
+                    Some(TestAction::Preview) | None => {}
+                }
+            }
+            Dialog::MaterialTestOld(t) => {
+                let bed = self.doc.bed_size;
+                t.speed = self.laser.speed(self.prefs.units);
+                t.max_speed = self.laser.max_speed();
                 t.fill_interval = self.laser.settings.fill_interval();
                 match t.ui(ctx, self.laser.device.connected) {
                     Some(TestAction::Preview) => {
-                        let mut preview = Preview::new(t.job(&self.fonts), "material test".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                        let mut preview = Preview::new(t.job(&self.fonts), "material test (old)".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
                         preview.set_start(self.laser.preview_start(bed));
                         self.preview = Some(preview);
                     }
@@ -3149,7 +3222,7 @@ impl EtchRayApp {
                         }
                     }
                     Some(TestAction::Start) => {
-                        if let Err(e) = self.laser.start(&t.job(&self.fonts), bed, "Run the material test?") {
+                        if let Err(e) = self.laser.start(&t.job(&self.fonts), bed, "Run the old material test?") {
                             self.error(e);
                         }
                     }
@@ -4124,8 +4197,38 @@ impl eframe::App for EtchRayApp {
         eframe::set_value(storage, MCP_KEY, &self.mcp_settings);
         eframe::set_value(storage, FARM_SETTINGS_KEY, &self.farm.settings);
         eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
+        eframe::set_value(storage, MATERIAL_TEST_LIBRARY_KEY, &self.material_tests);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);
         eframe::set_value(storage, VIEW_KEY, &self.prefs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dialogs::{CutTestSettings, EngraveTestSettings, TestPreset, TestTab};
+
+    #[test]
+    fn settings_export_includes_material_tests_and_imports_old_preferences() {
+        let mut tests = MaterialTestLibrary::default();
+        tests.cut.push(TestPreset { name: "Ply".into(), settings: CutTestSettings { cell: 16.0, ..CutTestSettings::default() } });
+        tests.engrave.push(TestPreset { name: "Slate".into(), settings: EngraveTestSettings { outline: crate::dialogs::OutlineMode::Cut, ..EngraveTestSettings::default() } });
+        tests.cut_selected = 1;
+        tests.tab = TestTab::Engrave;
+        let file = SettingsExport { version: 2, settings: &ViewPrefs::default(), material_tests: &tests };
+        let text = serde_json::to_string(&file).expect("serializes");
+        let imported: SettingsImport = serde_json::from_str(&text).expect("reads the new format");
+        let imported_tests = imported.material_tests.expect("material tests are in the settings file");
+        assert_eq!(imported_tests.cut[1].name, "Ply");
+        assert_eq!(imported_tests.cut[1].settings.cell, 16.0);
+        assert_eq!(imported_tests.engrave[1].name, "Slate");
+        assert_eq!(imported_tests.cut_selected, 1);
+        assert_eq!(imported_tests.tab, TestTab::Engrave);
+
+        // An older settings file is plain ViewPrefs JSON and still imports.
+        let old = serde_json::to_string(&ViewPrefs::default()).expect("serializes");
+        assert!(serde_json::from_str::<SettingsImport>(&old).is_err());
+        assert!(serde_json::from_str::<ViewPrefs>(&old).is_ok());
     }
 }
 

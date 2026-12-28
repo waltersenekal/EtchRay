@@ -108,6 +108,7 @@ impl AutoSaver {
             let _ = std::fs::remove_file(info);
         }
         self.saved_revision = None;
+        self.last = None;
     }
 
 }

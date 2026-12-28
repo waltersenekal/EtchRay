@@ -262,7 +262,7 @@ Positions are counted from the selected machine's **origin corner**, so the numb
 - **Advanced settings:** kerf compensation, tabs/bridges (count, width, skip holes), lead-ins that start in the scrap, overcut so parts drop out cleanly, and laser on/off delays to pierce thick material (G-code machines).
 - **Cut Box:** one click adds a rectangle (with a margin and optional rounded corners) around the design on its own last layer, to cut the piece free.
 - **Cut library:** save layer settings by name and apply them to any layer.
-- **Test patterns:** a speed × power grid, line-interval squares, a focus ramp (find the focus height on a tilted board) and a kerf strip (cut, push together, measure). The speed × power grid always fills its squares — an outline pass would burn at another speed — and can have a heading and a border.
+- **Material test:** a LightBurn-style Cut Test and Engrave Test with horizontal and vertical sweeps over speed, power, passes and interval, Square, Heart, Skull, Alien, Diamond and Circle shapes, Fill (scan line), Fill (contour) and Image engraving, Add border to mark or cut out a border around the whole test, heading, labels and axis names with their own intensity and speed, and a live preview that updates with every change. Saved Cut and Engrave tests are kept separately with Default and named presets (Save as, Rename, Delete, Export one/all, Import), the last used test is reopened next time, and saved tests are included in settings export/import. The older speed × power, line-interval, focus and kerf patterns remain under **Material Test Old**.
 
 ### Preview and running jobs
 
