@@ -1960,7 +1960,7 @@ impl Laser {
                 ui.label("");
                 ui.end_row();
                 if ui.add(b("◀")).clicked() { self.jog(bed, -step, 0.0); }
-                if ui.add(b("⌂")).on_hover_text("Home").clicked() { self.device.send(DeviceCmd::Home); }
+                if ui.add(b("🏠")).on_hover_text("Home").clicked() { self.device.send(DeviceCmd::Home); }
                 if ui.add(b("▶")).clicked() { self.jog(bed, step, 0.0); }
                 ui.end_row();
                 ui.label("");
