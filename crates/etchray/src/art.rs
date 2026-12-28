@@ -1,6 +1,7 @@
 //! The Art tab: a shape library, borders, ready-made blanks (coasters, ornaments, tags…), product
 //! templates to size a design on, and a browsable folder of your own art.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use er_doc::ShapeKind;
 use er_geom::shapelib;
@@ -237,7 +238,7 @@ fn tile(ui: &mut egui::Ui, label: &str, thumb: Option<&Vec<Vec<Point>>>, placeho
     }
     let name: String = if label.chars().count() > 13 { label.chars().take(12).chain(['…']).collect() } else { label.to_string() };
     ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 7.0), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(11.0), ink);
-    response.on_hover_text(label)
+    response.tip(label)
 }
 
 impl EtchRayApp {
@@ -250,7 +251,7 @@ impl EtchRayApp {
                 units.drag(ui, &mut self.art.shape_size, 1.0..=2000.0);
             })
             .response
-            .on_hover_text("The longer side of the shape you add");
+            .tip("The longer side of the shape you add");
             let thumbs = &library_thumbs().0;
             let mut picked = None;
             for cat in shapelib::CATEGORIES {
@@ -302,7 +303,7 @@ impl EtchRayApp {
                         .iter()
                         .map(|(kind, tr)| er_doc::Shape { id: 0, kind: kind.clone(), transform: *tr, layer: 0, locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None }.world_path())
                         .collect();
-                    if tile(ui, t.name, normalise(&paths).as_ref(), "?").on_hover_text("Click to add it at the centre of the bed").clicked() {
+                    if tile(ui, t.name, normalise(&paths).as_ref(), "?").tip("Click to add it at the centre of the bed").clicked() {
                         self.add_template(i);
                     }
                 }
@@ -354,7 +355,7 @@ impl EtchRayApp {
             {
                 self.prefs.art_folder = Some(folder);
             }
-            if self.prefs.art_folder.is_some() && ui.small_button("⟳").on_hover_text("Look for new files").clicked() {
+            if self.prefs.art_folder.is_some() && ui.small_button("⟳").tip("Look for new files").clicked() {
                 self.art.scanned = None;
             }
         });

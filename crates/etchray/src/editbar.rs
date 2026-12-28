@@ -1,6 +1,7 @@
 //! The numeric edit bar: position, size, scale, rotation and anchor point of the selection,
 //! plus text options when text is selected.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use crate::canvas::Tool;
 use crate::icons::{self, Icon};
@@ -139,7 +140,7 @@ impl EtchRayApp {
                         let stroke = if r.hovered() { ink } else { ink.gamma_multiply(0.6) };
                         ui.painter().circle_stroke(cell.center(), 3.5, egui::Stroke::new(1.0, stroke));
                     }
-                    if r.on_hover_text("XPos/YPos, resizing and rotation use this point of the selection").clicked() {
+                    if r.tip("XPos/YPos, resizing and rotation use this point of the selection").clicked() {
                         self.prefs.anchor = i;
                     }
                 }
@@ -152,7 +153,7 @@ impl EtchRayApp {
                     let r = ui
                         .add_enabled_ui(enabled, |ui| ui.add_sized([56.0, h], field))
                         .inner
-                        .on_hover_text("Type an angle and press Enter to turn the selection (positive = anticlockwise)");
+                        .tip("Type an angle and press Enter to turn the selection (positive = anticlockwise)");
                     let apply = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if apply && self.rotate_field != 0.0 {
                         // Positive = counter-clockwise on screen, like the Y-up angle convention.
@@ -166,7 +167,7 @@ impl EtchRayApp {
                     Units::Millimetres => "mm",
                     Units::Inches => "in",
                 };
-                if ui.add(egui::Button::new(units_label).min_size(egui::vec2(34.0, 22.0))).on_hover_text("Switch between millimetres and inches").clicked() {
+                if ui.add(egui::Button::new(units_label).min_size(egui::vec2(34.0, 22.0))).tip("Switch between millimetres and inches").clicked() {
                     self.prefs.units = if u == Units::Millimetres { Units::Inches } else { Units::Millimetres };
                 }
             });
@@ -174,11 +175,11 @@ impl EtchRayApp {
             group_top(ui, |ui| {
                 egui::Grid::new("handle-ops").num_columns(2).spacing([8.0, ROW_GAP]).show(ui, |ui| {
                     let p = &mut self.prefs;
-                    ui.checkbox(&mut p.allow_move, "Move").on_hover_text("Dragging the selection moves it");
-                    ui.checkbox(&mut p.allow_size, "Size").on_hover_text("The corner and side handles resize");
+                    ui.checkbox(&mut p.allow_move, "Move").tip("Dragging the selection moves it");
+                    ui.checkbox(&mut p.allow_size, "Size").tip("The corner and side handles resize");
                     ui.end_row();
-                    ui.checkbox(&mut p.allow_rotate, "Rotate").on_hover_text("The rotate handles turn the selection");
-                    ui.checkbox(&mut p.allow_shear, "Shear").on_hover_text("The shear handles slant the selection");
+                    ui.checkbox(&mut p.allow_rotate, "Rotate").tip("The rotate handles turn the selection");
+                    ui.checkbox(&mut p.allow_shear, "Shear").tip("The shear handles slant the selection");
                     ui.end_row();
                 });
             });
@@ -241,9 +242,9 @@ impl EtchRayApp {
                     });
                     ui.label("Height");
                     self.prefs.units.spin(ui, &mut p.1, 0.5..=500.0, 70.0);
-                    ui.label("HSpace").on_hover_text("Extra space between letters");
+                    ui.label("HSpace").tip("Extra space between letters");
                     crate::units::spin(ui, &mut p.4.letter_spacing, -10.0..=50.0, 0.1, 0.05, 2, " mm", 60.0);
-                    ui.label("Align X").on_hover_text("Line alignment, and which side stays put when the text changes");
+                    ui.label("Align X").tip("Line alignment, and which side stays put when the text changes");
                     egui::ComboBox::from_id_salt("bar-align").selected_text(match p.4.align {
                         TextAlign::Left => "Left",
                         TextAlign::Center => "Middle",
@@ -262,10 +263,10 @@ impl EtchRayApp {
                         ui.checkbox(&mut p.4.upper_case, "Upper Case");
                     });
                     ui.label("");
-                    ui.checkbox(&mut p.4.weld, "Welded").on_hover_text("Join overlapping letters into one outline (script fonts)");
-                    ui.label("VSpace").on_hover_text("Line spacing, as a multiple of the font's normal spacing");
+                    ui.checkbox(&mut p.4.weld, "Welded").tip("Join overlapping letters into one outline (script fonts)");
+                    ui.label("VSpace").tip("Line spacing, as a multiple of the font's normal spacing");
                     crate::units::spin(ui, &mut p.4.line_spacing, 0.3..=5.0, 0.1, 0.01, 2, "×", 60.0);
-                    ui.label("Align Y").on_hover_text("Which edge stays put when the text changes (lines added, size changed)");
+                    ui.label("Align Y").tip("Which edge stays put when the text changes (lines added, size changed)");
                     egui::ComboBox::from_id_salt("bar-valign").selected_text(match p.4.valign {
                         TextVAlign::Top => "Top",
                         TextVAlign::Middle => "Middle",

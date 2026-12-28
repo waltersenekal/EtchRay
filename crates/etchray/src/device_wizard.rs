@@ -1,5 +1,6 @@
 //! Adding machines: the step-by-step "Create Manually" wizard and the "Find My Laser" USB scan.
 
+use crate::tips::Tip;
 use crate::laser::{ControllerKind, DeviceProfile, LaserSettings};
 use crate::units::{Speed, SpeedUnit, Units};
 use er_grbl::Dialect;
@@ -200,7 +201,7 @@ impl Wizard {
                                 units.drag(ui, &mut self.settings.bed.1, 10.0..=5000.0);
                                 if self.settings.controller == ControllerKind::Grbl && self.settings.dialect.is_grbl() && !self.settings.serial_port.is_empty() {
                                     let button = egui::Button::new(if self.read_size.is_some() { "Reading…" } else { "Read from machine" });
-                                    if ui.add_enabled(self.read_size.is_none(), button).on_hover_text("Read the work area from the controller's own settings ($130 × $131)").clicked() {
+                                    if ui.add_enabled(self.read_size.is_none(), button).tip("Read the work area from the controller's own settings ($130 × $131)").clicked() {
                                         self.read_work_area();
                                     }
                                 }
@@ -213,7 +214,7 @@ impl Wizard {
                         ui.label("Speeds in");
                         ui.horizontal(|ui| {
                             for (per, usual) in [(SpeedUnit::PerSecond, "usual for CO₂ and galvo"), (SpeedUnit::PerMinute, "usual for diode")] {
-                                ui.radio_value(&mut self.settings.speed_unit, per, Speed::new(units, per).unit()).on_hover_text(usual);
+                                ui.radio_value(&mut self.settings.speed_unit, per, Speed::new(units, per).unit()).tip(usual);
                             }
                         });
                         ui.end_row();
@@ -1010,10 +1011,10 @@ impl Finder {
                     ui.label("Choose how EtchRay should look for your laser.");
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new("USB").min_size(egui::vec2(150.0, 34.0))).on_hover_text("Scan serial ports for a laser plugged in by USB").clicked() {
+                        if ui.add(egui::Button::new("USB").min_size(egui::vec2(150.0, 34.0))).tip("Scan serial ports for a laser plugged in by USB").clicked() {
                             want_usb = true;
                         }
-                        if ui.add(egui::Button::new("Network").min_size(egui::vec2(150.0, 34.0))).on_hover_text("Scan an IP range for a laser on Ethernet or Wi-Fi").clicked() {
+                        if ui.add(egui::Button::new("Network").min_size(egui::vec2(150.0, 34.0))).tip("Scan an IP range for a laser on Ethernet or Wi-Fi").clicked() {
                             want_network = true;
                         }
                     });
@@ -1117,7 +1118,7 @@ impl Finder {
                             );
                             ui.end_row();
                             ui.label("");
-                            ui.checkbox(&mut self.net.all_ports, "Search all ports (1-65535)").on_hover_text("Check every TCP port on each address. This takes much longer.");
+                            ui.checkbox(&mut self.net.all_ports, "Search all ports (1-65535)").tip("Check every TCP port on each address. This takes much longer.");
                             ui.end_row();
                         }
                     });
@@ -1182,7 +1183,7 @@ impl Finder {
                             {
                                 outcome = FinderOutcome::Add(Box::new(f.profile()));
                             } else if pick.is_some_and(|f| !f.addable) {
-                                add.on_disabled_hover_text("This service answered but didn't identify as a supported controller. Use Create Manually if you know its settings.");
+                                add.disabled_tip("This service answered but didn't identify as a supported controller. Use Create Manually if you know its settings.");
                             }
                         });
                     });

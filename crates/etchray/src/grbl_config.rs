@@ -1,6 +1,7 @@
 //! The Machine Settings window for GRBL controllers: read the controller's own settings (`$$`),
 //! change them, write them back, and save or load them as a file.
 
+use crate::tips::Tip;
 use crate::device::{Device, DeviceCmd};
 use er_grbl::settings::{self, Kind};
 use eframe::egui::{self, Color32, RichText};
@@ -88,18 +89,18 @@ impl GrblConfig {
             ui.weak("Wrong values can stop the machine moving properly. Export a copy before changing anything.");
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(connected, egui::Button::new("Read from Controller")).on_disabled_hover_text("Connect to the laser first").clicked() {
+                if ui.add_enabled(connected, egui::Button::new("Read from Controller")).disabled_tip("Connect to the laser first").clicked() {
                     device.send(DeviceCmd::ReadSettings);
                     self.status = Some("Reading…".into());
                 }
-                if ui.add_enabled(connected, egui::Button::new("Unlock ($X)")).on_hover_text("Clears an alarm so the machine accepts commands again").clicked() {
+                if ui.add_enabled(connected, egui::Button::new("Unlock ($X)")).tip("Clears an alarm so the machine accepts commands again").clicked() {
                     device.send(DeviceCmd::Unlock);
                 }
                 ui.separator();
-                if ui.button("Import…").on_hover_text("Load settings from a file into the table; Write sends them to the controller").clicked() {
+                if ui.button("Import…").tip("Load settings from a file into the table; Write sends them to the controller").clicked() {
                     self.import();
                 }
-                if ui.add_enabled(!self.rows.is_empty(), egui::Button::new("Export…")).on_hover_text("Save the settings shown to a file").clicked() {
+                if ui.add_enabled(!self.rows.is_empty(), egui::Button::new("Export…")).tip("Save the settings shown to a file").clicked() {
                     self.export(machine);
                 }
             });
@@ -184,7 +185,7 @@ impl GrblConfig {
                     let name = if changed { RichText::new(name).strong().color(accent) } else { RichText::new(name) };
                     let r = ui.label(name);
                     if let Some(i) = info {
-                        r.on_hover_text(i.help);
+                        r.tip(i.help);
                     }
                     match info.map(|i| i.kind) {
                         Some(Kind::Switch) => {

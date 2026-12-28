@@ -1,5 +1,6 @@
 //! Application shell: state, menus, file handling, shortcuts and dialogs.
 
+use crate::tips::Tip;
 use crate::camera::{CameraAction, CameraSettings, CameraUi};
 use crate::canvas::{Canvas, CanvasAction, Tool};
 use crate::commands::Command;
@@ -697,7 +698,7 @@ impl EtchRayApp {
             let can_add = self.doc.next_free_layer().is_some();
             if ui
                 .add_enabled(can_add, egui::Button::new("New layer"))
-                .on_disabled_hover_text(format!("All {} layers are in use", CUT_LAYER_COUNT))
+                .disabled_tip(format!("All {} layers are in use", CUT_LAYER_COUNT))
                 .clicked()
             {
                 self.move_selection_to_new_layer();
@@ -1971,7 +1972,7 @@ impl EtchRayApp {
                     let mut chosen = None;
                     for p in &self.prefs.recent {
                         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                        if ui.button(name).tip(p.display().to_string()).clicked() {
                             chosen = Some(p.clone());
                             ui.close();
                         }
@@ -2095,11 +2096,11 @@ impl EtchRayApp {
                 ui.checkbox(&mut self.prefs.snap_to_grid, "Snap to Grid");
                 let pictures = self.doc.shapes.iter().any(|s| matches!(s.kind, ShapeKind::Image { .. }));
                 ui.add_enabled(pictures, egui::Checkbox::new(&mut self.prefs.burn_preview, "Burn Preview (pictures)"))
-                    .on_disabled_hover_text("Shows pictures dithered as the laser will burn them. There are no pictures in this design.")
-                    .on_hover_text("Show images dithered at their layer's line interval, as the laser will burn them");
-                ui.checkbox(&mut self.prefs.smart_guides, "Smart Guides").on_hover_text("While moving, line shapes up with other shapes, the bed and guides");
-                ui.checkbox(&mut self.canvas.show_cut_order, "Show Cut Order").on_hover_text("Number each cut in the order it runs, with an arrow the way it goes and dashed lines for the moves between (cutting layers)");
-                ui.checkbox(&mut self.canvas.show_constraints, "Show Constraints").on_hover_text("Draw locked sizes and distances (Arrange > Parameters & Constraints) as blue dimensions");
+                    .disabled_tip("Shows pictures dithered as the laser will burn them. There are no pictures in this design.")
+                    .tip("Show images dithered at their layer's line interval, as the laser will burn them");
+                ui.checkbox(&mut self.prefs.smart_guides, "Smart Guides").tip("While moving, line shapes up with other shapes, the bed and guides");
+                ui.checkbox(&mut self.canvas.show_cut_order, "Show Cut Order").tip("Number each cut in the order it runs, with an arrow the way it goes and dashed lines for the moves between (cutting layers)");
+                ui.checkbox(&mut self.canvas.show_constraints, "Show Constraints").tip("Draw locked sizes and distances (Arrange > Parameters & Constraints) as blue dimensions");
                 ui.menu_button("Symmetry", |ui| {
                     use crate::canvas::SymmetryMode;
                     let sym = &mut self.canvas.symmetry;
@@ -2129,7 +2130,7 @@ impl EtchRayApp {
                         sym.center = c;
                     }
                 });
-                if ui.add_enabled(!self.doc.guides.is_empty(), egui::Button::new("Clear Guides")).on_hover_text("Remove all ruler guides (drag from a ruler to add one)").clicked() {
+                if ui.add_enabled(!self.doc.guides.is_empty(), egui::Button::new("Clear Guides")).tip("Remove all ruler guides (drag from a ruler to add one)").clicked() {
                     self.checkpoint_named("Clear guides");
                     self.doc.guides.clear();
                     ui.close();
@@ -2158,11 +2159,11 @@ impl EtchRayApp {
                 });
             }).response);
             bar.push(ui.menu_button("Help", |ui| {
-                if ui.button("Help guide").on_hover_text("Open the online EtchRay user manual").clicked() {
+                if ui.button("Help guide").tip("Open the online EtchRay user manual").clicked() {
                     crate::external::open_url(crate::build_info::MANUAL_URL);
                     ui.close();
                 }
-                if ui.button("Check for updates").on_hover_text("Check GitHub for the latest EtchRay release now").clicked() {
+                if ui.button("Check for updates").tip("Check GitHub for the latest EtchRay release now").clicked() {
                     self.check_for_updates(ui.ctx());
                     ui.close();
                 }
@@ -2174,7 +2175,7 @@ impl EtchRayApp {
             // The version, at the far right of the menu bar. Clicking it opens About.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(egui::Label::new(egui::RichText::new(crate::build_info::version_label()).weak()).sense(egui::Sense::click()))
-                    .on_hover_text("About this build: which fork and revision it came from")
+                    .tip("About this build: which fork and revision it came from")
                     .clicked()
                 {
                     self.show_about = true;
@@ -2187,7 +2188,7 @@ impl EtchRayApp {
     /// The External Tools menu: one entry, opening the public boxes.py site.
     fn external_menu(&mut self, ui: &mut egui::Ui) {
         let tip = "Opens the public boxes.py box generator in your browser.\n\nboxes.py is a separate project by Florian Festi and contributors (GPL-3.0-or-later). EtchRay is not affiliated with it; we just love what they made and take no credit for their work.";
-        if ui.button("boxes.py").on_hover_text(tip).clicked() {
+        if ui.button("boxes.py").tip(tip).clicked() {
             crate::external::open_url(crate::external::BOXES_SITE);
             ui.close();
         }
@@ -2388,7 +2389,7 @@ impl EtchRayApp {
                                 }
                                 _ => "",
                             };
-                            if ui.button(egui::RichText::new("Download and install").strong()).on_hover_text(tip).clicked() {
+                            if ui.button(egui::RichText::new("Download and install").strong()).tip(tip).clicked() {
                                 request_install = Some((latest.clone(), method.clone()));
                             }
                         } else {
@@ -2670,7 +2671,7 @@ impl EtchRayApp {
                 ui.label("Count X and Y from");
                 ui.horizontal(|ui| {
                     let z = &mut self.prefs.zero_corner;
-                    ui.radio_value(z, ZeroCorner::Machine, "Machine origin").on_hover_text("The Origin corner of the selected machine (Devices), so positions match the machine's own");
+                    ui.radio_value(z, ZeroCorner::Machine, "Machine origin").tip("The Origin corner of the selected machine (Devices), so positions match the machine's own");
                     ui.radio_value(z, ZeroCorner::BottomLeft, "Bottom left");
                     ui.radio_value(z, ZeroCorner::TopLeft, "Top left");
                 });
@@ -2690,11 +2691,11 @@ impl EtchRayApp {
                 ui.end_row();
                 ui.label("Fonts");
                 ui.checkbox(&mut self.prefs.embed_fonts, "Embed fonts used in saved projects")
-                    .on_hover_text("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
+                    .tip("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
                 ui.end_row();
                 ui.label("Updates");
                 ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
-                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
+                    .tip("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
                 ui.end_row();
             });
             }
@@ -2725,7 +2726,7 @@ impl EtchRayApp {
                     egui::widgets::global_theme_preference_buttons(ui);
                 })
                 .response
-                .on_disabled_hover_text("EtchRay schemes choose their own light or dark base.");
+                .disabled_tip("EtchRay schemes choose their own light or dark base.");
                 ui.end_row();
                 ui.label("Design area");
                 ui.horizontal(|ui| {
@@ -2766,7 +2767,7 @@ impl EtchRayApp {
                         r.pin = crate::remote::new_pin();
                     }
                 });
-                ui.checkbox(&mut r.pin_to_view, "Require the PIN to view").on_hover_text("When off, anyone on your network can watch progress and the camera. Pause, Resume and Stop always need the PIN.");
+                ui.checkbox(&mut r.pin_to_view, "Require the PIN to view").tip("When off, anyone on your network can watch progress and the camera. Pause, Resume and Stop always need the PIN.");
             });
             if (r.enabled, r.port, r.pin.clone(), r.pin_to_view) != before {
                 self.remote_error = None;
@@ -3773,20 +3774,20 @@ impl EtchRayApp {
                 hover.push(String::new());
                 hover.push("Double-click to zoom in on the first warning; double-click again for the next.".into());
                 hover.push("Check Design (Laser menu) lists them all, with Fix and Ignore.".into());
-                let warning = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).on_hover_text(hover.join("\n"));
+                let warning = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).tip(hover.join("\n"));
                 if warning.double_clicked() {
                     self.show_next_issue();
                 }
             }
             if let Some(issue) = self.issue_focus.clone() {
                 if let Some(label) = issue.fix_label()
-                    && ui.add(egui::Button::new(format!("Fix: {label}")).small()).on_hover_text("Repair the highlighted outline").clicked()
+                    && ui.add(egui::Button::new(format!("Fix: {label}")).small()).tip("Repair the highlighted outline").clicked()
                 {
                     self.fix_issue(&issue);
                 }
                 if ui
                     .add(egui::Button::new("Ignore").small())
-                    .on_hover_text("Hide this outline warning for this design (saved with the project; Undo brings it back)")
+                    .tip("Hide this outline warning for this design (saved with the project; Undo brings it back)")
                     .clicked()
                 {
                     self.ignore_issue(&issue);
@@ -3802,7 +3803,7 @@ impl EtchRayApp {
             } else {
                 let status = ui
                     .add(egui::Label::new(&self.status).selectable(false).sense(egui::Sense::click()))
-                    .on_hover_text("Double-click to step through the outline warnings");
+                    .tip("Double-click to step through the outline warnings");
                 if status.double_clicked() {
                     self.show_next_issue();
                 }

@@ -1,5 +1,6 @@
 //! Right-hand panels (Cuts / Layers and Laser sections), the colour palette, and the Cut Settings Editor.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use crate::icons::Icon;
 use er_doc::{DitherMode, ImageAdjust, Layer, LayerMode, ShapeKind};
@@ -369,7 +370,7 @@ fn problem_badge(ui: &mut egui::Ui, count: usize, popup: egui::Id) -> egui::Resp
         return response;
     }
     let hover = if count == 1 { "1 outline warning on this layer: click to see, fix or ignore it".to_string() } else { format!("{count} outline warnings on this layer: click to see, fix or ignore them") };
-    response.on_hover_text(hover)
+    response.tip(hover)
 }
 
 /// Whether a layer is an Image layer for a LaserPecker 2, whose resolution is then picked from a
@@ -386,7 +387,7 @@ fn lp2_resolution(ui: &mut egui::Ui, id: &str, interval: &mut f64) {
     egui::ComboBox::from_id_salt(id).selected_text(current.label()).show_ui(ui, |ui| {
         for r in er_lp2::Resolution::ALL {
             let pixel = 1.0 / r.pixels_per_mm();
-            if ui.selectable_label(r == current, format!("{} ({pixel:.3} mm)", r.label())).on_hover_text("Finer is slower, and the file sent is bigger").clicked() {
+            if ui.selectable_label(r == current, format!("{} ({pixel:.3} mm)", r.label())).tip("Finer is slower, and the file sent is bigger").clicked() {
                 *interval = pixel;
             }
         }
@@ -546,7 +547,7 @@ impl EtchRayApp {
                 if i == self.current_layer {
                     ui.painter().rect_stroke(r.rect.expand(1.5), 2.0, egui::Stroke::new(2.0, ui.visuals().strong_text_color()), egui::StrokeKind::Outside);
                 }
-                let r = r.on_hover_text("Put the selection on this layer, and draw new shapes on it. Right-click for its colour.");
+                let r = r.tip("Put the selection on this layer, and draw new shapes on it. Right-click for its colour.");
                 if r.clicked() {
                     self.assign_layer(i);
                 }
@@ -562,7 +563,7 @@ impl EtchRayApp {
                 });
             }
             let add = ui.add_enabled(self.doc.next_free_layer().is_some(), egui::Button::new("+").min_size(egui::vec2(32.0, 20.0)));
-            if add.on_hover_text("Add a layer in a new colour").on_disabled_hover_text(format!("All {} layers are in use", er_doc::CUT_LAYER_COUNT)).clicked() {
+            if add.tip("Add a layer in a new colour").disabled_tip(format!("All {} layers are in use", er_doc::CUT_LAYER_COUNT)).clicked() {
                 self.add_layer();
             }
         });
@@ -662,7 +663,7 @@ impl EtchRayApp {
         let shown = self.doc.palette_layers();
         let can = shown.len() > 1 || !shown.contains(&i);
         let label = if has_shapes { "Remove layer…" } else { "Remove layer" };
-        if ui.add_enabled(can, egui::Button::new(label)).on_disabled_hover_text("A design always has at least one layer").clicked() {
+        if ui.add_enabled(can, egui::Button::new(label)).disabled_tip("A design always has at least one layer").clicked() {
             if has_shapes {
                 let other = shown.iter().copied().find(|&j| j != i);
                 self.removing_layer = Some((i, other));
@@ -785,7 +786,7 @@ impl EtchRayApp {
             let mut top = |ui: &mut egui::Ui| {
                 ui.add_space(4.0);
                 for (tab, icon, label, t) in top_group {
-                    if ribbon_button(ui, icon, label, cuts_tab == tab, h).on_hover_text(tip(label, t)).clicked() {
+                    if ribbon_button(ui, icon, label, cuts_tab == tab, h).tip(tip(label, t)).clicked() {
                         cuts_tab = tab;
                     }
                 }
@@ -797,7 +798,7 @@ impl EtchRayApp {
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                     ui.add_space(4.0);
                     for (tab, icon, label, t) in bottom_group.into_iter().rev() {
-                        if ribbon_button(ui, icon, label, laser_tab == tab, h).on_hover_text(tip(label, t)).clicked() {
+                        if ribbon_button(ui, icon, label, laser_tab == tab, h).tip(tip(label, t)).clicked() {
                             laser_tab = tab;
                         }
                     }
@@ -812,7 +813,7 @@ impl EtchRayApp {
                     ui.separator();
                     ui.add_space(4.0);
                     for (tab, icon, label, t) in bottom_group {
-                        if ribbon_button(ui, icon, label, laser_tab == tab, h).on_hover_text(tip(label, t)).clicked() {
+                        if ribbon_button(ui, icon, label, laser_tab == tab, h).tip(tip(label, t)).clicked() {
                             laser_tab = tab;
                         }
                     }
@@ -959,11 +960,11 @@ impl EtchRayApp {
                         let handle = ui.dnd_drag_source(egui::Id::unique(("layer-drag", i)), i, |ui| {
                             ui.add_sized([16.0, 18.0], egui::Label::new(egui::RichText::new("\u{2807}").weak()).sense(egui::Sense::drag()));
                         });
-                        handle.response.on_hover_text("Drag onto another layer to reorder. Top of the list cuts first.");
+                        handle.response.tip("Drag onto another layer to reorder. Top of the list cuts first.");
                     }
                     let name = ui
                         .selectable_label(selected, &layers[i].name)
-                        .on_hover_text(if is_tool { "Tool layer (never sent to the laser)" } else { "Right-click to reorder or remove this layer" });
+                        .tip(if is_tool { "Tool layer (never sent to the laser)" } else { "Right-click to reorder or remove this layer" });
                     if name.clicked() {
                         self.current_layer = i;
                     }
@@ -1004,17 +1005,17 @@ impl EtchRayApp {
                                     if n > 0 {
                                         ui.separator();
                                     }
-                                    ui.label(egui::RichText::new(format!("\u{26a0} {}", issue.hint)).color(PROBLEM)).on_hover_text(&issue.message);
+                                    ui.label(egui::RichText::new(format!("\u{26a0} {}", issue.hint)).color(PROBLEM)).tip(&issue.message);
                                     ui.horizontal(|ui| {
                                         if let Some(label) = issue.fix_label()
                                             && ui.button(format!("Fix: {label}")).clicked()
                                         {
                                             act = Some((k, ProblemAct::Fix));
                                         }
-                                        if ui.button("Show").on_hover_text("Zoom in on it on the design").clicked() {
+                                        if ui.button("Show").tip("Zoom in on it on the design").clicked() {
                                             act = Some((k, ProblemAct::Show));
                                         }
-                                        if ui.button("Ignore").on_hover_text("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
+                                        if ui.button("Ignore").tip("Hide this warning for this design (saved with the project; Undo brings it back)").clicked() {
                                             act = Some((k, ProblemAct::Ignore));
                                         }
                                     });
@@ -1039,7 +1040,7 @@ impl EtchRayApp {
                 }
                 let mut sw = faded_swatch(ui, i, layers[i].rgb(i), 16.0, if layers[i].output { 1.0 } else { 0.3 });
                 if !layers[i].output {
-                    sw = sw.on_hover_text("Output is off: this layer won't be sent to the laser");
+                    sw = sw.tip("Output is off: this layer won't be sent to the laser");
                 }
                 if sw.double_clicked() {
                     open_editor = Some(i);
@@ -1048,12 +1049,12 @@ impl EtchRayApp {
                 if let Some((mode, contour)) = layer_mode_combo(ui, ("mode", i), l, 110.0) {
                     apply_material_mode(l, &self.library, self.prefs.layer_material, mode, contour);
                 }
-                if ui.selectable_label(selected, format!("{} / {:.0}", speed.number(l.speed), l.max_power)).on_hover_text("Double-click to edit").double_clicked() {
+                if ui.selectable_label(selected, format!("{} / {:.0}", speed.number(l.speed), l.max_power)).tip("Double-click to edit").double_clicked() {
                     open_editor = Some(i);
                 }
                 if er_doc::is_tool_layer(i) {
                     l.output = false;
-                    ui.add_enabled(false, egui::Checkbox::without_text(&mut l.output)).on_disabled_hover_text("Tool layer: shown on the design but never sent to the laser");
+                    ui.add_enabled(false, egui::Checkbox::without_text(&mut l.output)).disabled_tip("Tool layer: shown on the design but never sent to the laser");
                 } else {
                     ui.checkbox(&mut l.output, "");
                 }
@@ -1119,10 +1120,10 @@ impl EtchRayApp {
             ui.horizontal(|ui| {
                 let [r, g, b] = l.rgb(cur);
                 let mut c = [r, g, b];
-                if ui.color_edit_button_srgb(&mut c).on_hover_text("Choose this layer's colour").changed() {
+                if ui.color_edit_button_srgb(&mut c).tip("Choose this layer's colour").changed() {
                     l.custom_color = Some(c);
                 }
-                if l.custom_color.is_some() && ui.small_button("Standard").on_hover_text("Back to the layer's standard colour").clicked() {
+                if l.custom_color.is_some() && ui.small_button("Standard").tip("Back to the layer's standard colour").clicked() {
                     l.custom_color = None;
                 }
             });
@@ -1132,7 +1133,7 @@ impl EtchRayApp {
                 l.speed = l.speed.min(m.max(0.1));
             }
             ui.add(speed.edit(&mut l.speed, 0.1..=max_speed.unwrap_or(5000.0).max(0.1)))
-                .on_hover_text("The machine's max rate caps this speed");
+                .tip("The machine's max rate caps this speed");
             ui.end_row();
             ui.label("Power (min / max)");
             ui.horizontal(|ui| {
@@ -1148,7 +1149,7 @@ impl EtchRayApp {
                 lp2_resolution(ui, "quick-lp2-resolution", &mut l.interval);
             } else if matches!(l.mode, LayerMode::Fill | LayerMode::FillThenLine) && let Some(interval) = machine_interval {
                 ui.label("Interval");
-                ui.label(format!("{interval:.3} mm")).on_hover_text("From the machine's spot size and overlap");
+                ui.label(format!("{interval:.3} mm")).tip("From the machine's spot size and overlap");
             } else {
                 ui.label("Interval");
                 ui.add_enabled(l.mode != LayerMode::Line, egui::DragValue::new(&mut l.interval).range(0.01..=2.0).speed(0.005).suffix(" mm"));
@@ -1258,7 +1259,7 @@ impl EtchRayApp {
                         ui.label(egui::RichText::new(e.name()).strong());
                         match e {
                             Effect::Offset { distance } => {
-                                ui.add(egui::DragValue::new(distance).range(-100.0..=100.0).speed(0.05).suffix(" mm")).on_hover_text("Positive grows the shape, negative shrinks it");
+                                ui.add(egui::DragValue::new(distance).range(-100.0..=100.0).speed(0.05).suffix(" mm")).tip("Positive grows the shape, negative shrinks it");
                             }
                             Effect::RoundCorners { radius } => {
                                 ui.add(egui::DragValue::new(radius).range(0.0..=200.0).speed(0.05).suffix(" mm"));
@@ -1279,14 +1280,14 @@ impl EtchRayApp {
                             }
                             Effect::RadialRepeat { copies, radius, weld } => {
                                 ui.add(egui::DragValue::new(copies).range(1..=360).suffix(" copies"));
-                                ui.add(egui::DragValue::new(radius).range(-1000.0..=1000.0).speed(0.2).suffix(" mm")).on_hover_text("How far below the shape's middle the centre is");
-                                ui.checkbox(weld, "Weld").on_hover_text("Join overlapping copies into one outline");
+                                ui.add(egui::DragValue::new(radius).range(-1000.0..=1000.0).speed(0.2).suffix(" mm")).tip("How far below the shape's middle the centre is");
+                                ui.checkbox(weld, "Weld").tip("Join overlapping copies into one outline");
                             }
                             Effect::Envelope { cols, rows, moves } => {
                                 let (mut c, mut r) = (*cols, *rows);
-                                ui.add(egui::DragValue::new(&mut c).range(1..=4)).on_hover_text("Columns of the handle grid");
+                                ui.add(egui::DragValue::new(&mut c).range(1..=4)).tip("Columns of the handle grid");
                                 ui.label("×");
-                                ui.add(egui::DragValue::new(&mut r).range(1..=4)).on_hover_text("Rows of the handle grid");
+                                ui.add(egui::DragValue::new(&mut r).range(1..=4)).tip("Rows of the handle grid");
                                 if (c, r) != (*cols, *rows) {
                                     (*cols, *rows) = (c, r);
                                     *moves = vec![(0.0, 0.0); ((c + 1) * (r + 1)) as usize];
@@ -1297,20 +1298,20 @@ impl EtchRayApp {
                                 envelope_grid = true;
                             }
                             Effect::Blend { steps, .. } => {
-                                ui.add(egui::DragValue::new(steps).range(1..=500).suffix(" steps")).on_hover_text("In-between shapes from this shape to the end shape");
+                                ui.add(egui::DragValue::new(steps).range(1..=500).suffix(" steps")).tip("In-between shapes from this shape to the end shape");
                             }
                             Effect::Clip { .. } => {
-                                ui.weak("to a shape").on_hover_text("Only what's inside the clipping shape is kept. Remove the effect to bring the rest back.");
+                                ui.weak("to a shape").tip("Only what's inside the clipping shape is kept. Remove the effect to bring the rest back.");
                             }
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("🗙").on_hover_text("Remove").clicked() {
+                            if ui.small_button("🗙").tip("Remove").clicked() {
                                 remove = Some(i);
                             }
-                            if ui.add_enabled(i + 1 < count, egui::Button::new("⏷").small()).on_hover_text("Later").clicked() {
+                            if ui.add_enabled(i + 1 < count, egui::Button::new("⏷").small()).tip("Later").clicked() {
                                 swap = Some((i, i + 1));
                             }
-                            if ui.add_enabled(i > 0, egui::Button::new("⏶").small()).on_hover_text("Earlier").clicked() {
+                            if ui.add_enabled(i > 0, egui::Button::new("⏶").small()).tip("Earlier").clicked() {
                                 swap = Some((i, i - 1));
                             }
                         });
@@ -1336,7 +1337,7 @@ impl EtchRayApp {
                             }
                         }
                     });
-                    if ui.add_enabled(!effects.is_empty(), egui::Button::new("Apply")).on_hover_text("Make the effects permanent: the shape becomes a path with them built in").clicked() {
+                    if ui.add_enabled(!effects.is_empty(), egui::Button::new("Apply")).tip("Make the effects permanent: the shape becomes a path with them built in").clicked() {
                         apply = true;
                     }
                 });
@@ -1451,21 +1452,21 @@ impl EtchRayApp {
                     });
                     ui.end_row();
                     ui.label("Sharpen");
-                    ui.add(egui::Slider::new(&mut a.sharpen, 0.0..=2.0)).on_hover_text("Crisper detail; engraving softens edges, so a little helps");
+                    ui.add(egui::Slider::new(&mut a.sharpen, 0.0..=2.0)).tip("Crisper detail; engraving softens edges, so a little helps");
                     ui.end_row();
                     ui.label("Remove background");
                     ui.add(egui::Slider::new(&mut a.remove_background, 0.0..=0.5).custom_formatter(|v, _| if v <= 0.0 { "off".into() } else { format!("{v:.2}") }))
-                        .on_hover_text("Turns a plain light backdrop around the subject white, so it isn't engraved. Raise it until the background clears.");
+                        .tip("Turns a plain light backdrop around the subject white, so it isn't engraved. Raise it until the background clears.");
                     ui.end_row();
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut a.auto_level, "Auto levels").on_hover_text("Stretch to the full black-to-white range");
+                    ui.checkbox(&mut a.auto_level, "Auto levels").tip("Stretch to the full black-to-white range");
                     ui.checkbox(&mut a.invert, "Invert");
                     if ui.button("Reset").clicked() {
                         a = ImageAdjust::default();
                     }
                 });
-                ui.checkbox(&mut self.prefs.burn_preview, "Show as it will burn").on_hover_text("Draw images dithered at the layer's line interval, like the laser will (View > Burn Preview)");
+                ui.checkbox(&mut self.prefs.burn_preview, "Show as it will burn").tip("Draw images dithered at the layer's line interval, like the laser will (View > Burn Preview)");
                 if a != adjust {
                     self.checkpoint_merged("Adjust image", now);
                     if let Some(ShapeKind::Image { adjust, .. }) = self.doc.shape_mut(shape.id).map(|s| &mut s.kind) {
@@ -1543,13 +1544,13 @@ impl EtchRayApp {
 
     pub(crate) fn library_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Import…").on_hover_text("Merge materials from a JSON file").clicked() {
+            if ui.button("Import…").tip("Merge materials from a JSON file").clicked() {
                 self.import_materials();
             }
-            if ui.button("Export…").on_hover_text("Save every material to a JSON file").clicked() {
+            if ui.button("Export…").tip("Save every material to a JSON file").clicked() {
                 self.export_materials();
             }
-            if ui.button("Add").on_hover_text("Create a material").clicked() {
+            if ui.button("Add").tip("Create a material").clicked() {
                 self.material_name_prompt = Some(MaterialNameAction::Add);
                 self.material_name_text.clear();
             }
@@ -1897,13 +1898,13 @@ impl EtchRayApp {
         let mut undo_steps = 0;
         let mut redo_steps = 0;
         for (i, label) in undo.iter().enumerate() {
-            if ui.selectable_label(false, label).on_hover_text("Undo back to just after this").clicked() {
+            if ui.selectable_label(false, label).tip("Undo back to just after this").clicked() {
                 undo_steps = undo.len() - i - 1;
             }
         }
         ui.strong("▶ current");
         for (i, label) in redo.iter().enumerate() {
-            if ui.selectable_label(false, egui::RichText::new(label).weak()).on_hover_text("Redo up to this").clicked() {
+            if ui.selectable_label(false, egui::RichText::new(label).weak()).tip("Redo up to this").clicked() {
                 redo_steps = i + 1;
             }
         }
@@ -1953,7 +1954,7 @@ fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id:
                 l.speed = l.speed.min(m.max(0.1));
             }
             ui.add(env.speed.edit(&mut l.speed, 0.1..=env.max_speed.unwrap_or(5000.0).max(0.1)))
-                .on_hover_text("The machine's max rate caps this speed");
+                .tip("The machine's max rate caps this speed");
             ui.end_row();
             ui.label("Max Power");
             ui.add(egui::DragValue::new(&mut l.max_power).range(0.0..=100.0).speed(0.5).suffix(" %"));
@@ -1965,20 +1966,20 @@ fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id:
             ui.add(egui::DragValue::new(&mut l.passes).range(1..=100));
             ui.end_row();
             if env.z_axis {
-                ui.label("Z offset").on_hover_text("Raise (positive) or lower the laser this far for this layer, from where it's focused");
+                ui.label("Z offset").tip("Raise (positive) or lower the laser this far for this layer, from where it's focused");
                 ui.add(egui::DragValue::new(&mut l.z_offset).range(-50.0..=50.0).speed(0.05).suffix(" mm"));
                 ui.end_row();
-                ui.label("Z step per pass").on_hover_text("Lower the laser this far after each pass, to follow the cut down into thick material");
+                ui.label("Z step per pass").tip("Lower the laser this far after each pass, to follow the cut down into thick material");
                 ui.add_enabled(l.passes > 1, egui::DragValue::new(&mut l.z_step).range(-10.0..=10.0).speed(0.01).suffix(" mm"));
                 ui.end_row();
             }
             ui.label("Air Assist");
             ui.checkbox(&mut l.air_assist, "");
             ui.end_row();
-            ui.label("Frequency").on_hover_text("Pulse frequency for galvo (fiber/UV/CO2) lasers");
+            ui.label("Frequency").tip("Pulse frequency for galvo (fiber/UV/CO2) lasers");
             ui.add(egui::DragValue::new(&mut l.frequency).range(1.0..=4000.0).speed(0.5).suffix(" kHz"));
             ui.end_row();
-            ui.label("Perforate").on_hover_text("Cut in dashes: cut a length, skip a gap, repeat (fold lines, tear-offs). Line modes only.");
+            ui.label("Perforate").tip("Cut in dashes: cut a length, skip a gap, repeat (fold lines, tear-offs). Line modes only.");
             ui.horizontal(|ui| {
                 ui.checkbox(&mut l.perforate, "");
                 ui.add_enabled_ui(l.perforate, |ui| {
@@ -1994,7 +1995,7 @@ fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id:
                 ui.horizontal(|ui| {
                     if tool_layer {
                         l.output = false;
-                        ui.add_enabled(false, egui::Checkbox::without_text(&mut l.output)).on_disabled_hover_text("Tool layer: never sent to the laser");
+                        ui.add_enabled(false, egui::Checkbox::without_text(&mut l.output)).disabled_tip("Tool layer: never sent to the laser");
                     } else {
                         ui.checkbox(&mut l.output, "");
                     }
@@ -2023,14 +2024,14 @@ fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id:
                 ui.label("Lead-In");
                 ui.add(egui::DragValue::new(&mut l.lead_in).range(0.0..=20.0).speed(0.1).suffix(" mm"));
                 ui.end_row();
-                ui.label("Overcut").on_hover_text("Closed cuts carry on this far past where they started, so the part drops out cleanly instead of hanging on at the start");
+                ui.label("Overcut").tip("Closed cuts carry on this far past where they started, so the part drops out cleanly instead of hanging on at the start");
                 ui.add(egui::DragValue::new(&mut l.overcut).range(0.0..=20.0).speed(0.05).suffix(" mm"));
                 ui.end_row();
                 if env.gcode {
-                    ui.label("Laser on delay").on_hover_text("At the start of each cut, the laser stays on this long before the head moves: pierces thick material");
+                    ui.label("Laser on delay").tip("At the start of each cut, the laser stays on this long before the head moves: pierces thick material");
                     ui.add(egui::DragValue::new(&mut l.delay_on).range(0.0..=5000.0).speed(1.0).suffix(" ms"));
                     ui.end_row();
-                    ui.label("Laser off delay").on_hover_text("At the end of each cut, the laser stays on this long before turning off");
+                    ui.label("Laser off delay").tip("At the end of each cut, the laser stays on this long before turning off");
                     ui.add(egui::DragValue::new(&mut l.delay_off).range(0.0..=5000.0).speed(1.0).suffix(" ms"));
                     ui.end_row();
                 }
@@ -2046,7 +2047,7 @@ fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id:
                     lp2_resolution(ui, &format!("{id}-lp2-resolution"), &mut l.interval);
                 } else if let Some(interval) = effective {
                     ui.label("Interval");
-                    ui.label(format!("{interval:.3} mm")).on_hover_text("From the machine's spot size and overlap");
+                    ui.label(format!("{interval:.3} mm")).tip("From the machine's spot size and overlap");
                 } else {
                     ui.label("Interval");
                     ui.add(egui::DragValue::new(&mut l.interval).range(0.01..=2.0).speed(0.005).suffix(" mm"));
@@ -2076,7 +2077,7 @@ fn cut_settings_fields(ui: &mut egui::Ui, l: &mut Layer, env: &CutEditorEnv, id:
                     ui.label("Cross-Hatch");
                     ui.checkbox(&mut l.cross_hatch, "");
                     ui.end_row();
-                    ui.label("Edge contours").on_hover_text("Burn this many contour rings round the edge first, then scan lines fill what is left (0 = scan lines all the way). Only for scan-line fill.");
+                    ui.label("Edge contours").tip("Burn this many contour rings round the edge first, then scan lines fill what is left (0 = scan lines all the way). Only for scan-line fill.");
                     ui.add_enabled(!l.offset_fill, egui::DragValue::new(&mut l.edge_contours).range(0..=100));
                     ui.end_row();
                 }

@@ -32,6 +32,7 @@ mod recovery;
 mod remote;
 mod share;
 mod startup;
+mod tips;
 
 /// Where crash reports go: next to the saved settings (%APPDATA%\EtchRay\data on Windows).
 fn crash_log_path() -> std::path::PathBuf {

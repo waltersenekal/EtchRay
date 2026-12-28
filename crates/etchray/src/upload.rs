@@ -1,6 +1,7 @@
 //! The window shown when a picture is imported: how it will be used (engraved, engraved and cut
 //! round, or just its outline cut), with optional background removal and a preview of the cut line.
 
+use crate::tips::Tip;
 use er_geom::{Affine, BezPath};
 use eframe::egui::{self, Color32, RichText};
 
@@ -111,13 +112,13 @@ impl Upload {
                         ui.label(RichText::new(sub).small().weak());
                     }
                     ui.separator();
-                    if ui.checkbox(&mut self.remove_background, "Remove background").on_hover_text("Clears the plain backdrop round the edges (white, or any one colour), so it isn't burned and the cut line follows the subject").changed() {
+                    if ui.checkbox(&mut self.remove_background, "Remove background").tip("Clears the plain backdrop round the edges (white, or any one colour), so it isn't burned and the cut line follows the subject").changed() {
                         self.dirty = true;
                     }
                     if self.remove_background {
                         ui.horizontal(|ui| {
                             ui.label("Tolerance");
-                            if ui.add(egui::Slider::new(&mut self.tolerance, 0.0..=60.0)).on_hover_text("Raise it if bits of the backdrop are left; lower it if parts of the subject disappear").drag_stopped() {
+                            if ui.add(egui::Slider::new(&mut self.tolerance, 0.0..=60.0)).tip("Raise it if bits of the backdrop are left; lower it if parts of the subject disappear").drag_stopped() {
                                 self.dirty = true;
                             }
                         });
@@ -125,11 +126,11 @@ impl Upload {
                     }
                     if self.use_as == UseAs::Trace {
                         ui.horizontal(|ui| {
-                            ui.label("Threshold").on_hover_text("How dark a part must be to be traced");
+                            ui.label("Threshold").tip("How dark a part must be to be traced");
                             if ui.add(egui::Slider::new(&mut self.threshold, 0.05..=0.95)).drag_stopped() {
                                 self.dirty = true;
                             }
-                            if ui.button("Auto").on_hover_text("The level that best splits the picture into dark and light").clicked() {
+                            if ui.button("Auto").tip("The level that best splits the picture into dark and light").clicked() {
                                 let shape = picture_shape(&self.png, self.size.0, self.size.1);
                                 if let Ok(t) = er_job::auto_threshold(&shape) {
                                     self.threshold = t;
@@ -137,14 +138,14 @@ impl Upload {
                                 }
                             }
                         });
-                        ui.checkbox(&mut self.keep_picture, "Add the picture too").on_hover_text("Also add the picture, to engrave or as a guide");
+                        ui.checkbox(&mut self.keep_picture, "Add the picture too").tip("Also add the picture, to engrave or as a guide");
                         if self.outline.elements().is_empty() {
                             ui.colored_label(ui.visuals().warn_fg_color, "Nothing dark enough to trace: raise the threshold.");
                         }
                     } else if self.use_as != UseAs::Engrave {
                         ui.horizontal(|ui| {
                             ui.label("Cut margin");
-                            if ui.add(egui::DragValue::new(&mut self.margin).range(0.0..=20.0).speed(0.05).suffix(" mm")).on_hover_text("How far outside the picture the cut line runs").changed() {
+                            if ui.add(egui::DragValue::new(&mut self.margin).range(0.0..=20.0).speed(0.05).suffix(" mm")).tip("How far outside the picture the cut line runs").changed() {
                                 self.dirty = true;
                             }
                         });
