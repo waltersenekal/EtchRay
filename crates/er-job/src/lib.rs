@@ -710,9 +710,9 @@ mod tests {
     fn registration_marks_are_never_part_of_the_job() {
         let mut doc = Document::default();
         let pts = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0)];
-        let id = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), Affine::IDENTITY, 0);
+        let id = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), er_geom::Affine::IDENTITY, 0);
         let _ = id;
-        let mark = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), Affine::IDENTITY, 0);
+        let mark = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), er_geom::Affine::IDENTITY, 0);
         doc.shape_mut(mark).unwrap().registration = Some(1);
         let job = build(&doc, None, BuildOptions::default());
         assert_eq!(job.layers.iter().map(|l| l.paths.len()).sum::<usize>(), 1, "only the actual design shape is cut");
