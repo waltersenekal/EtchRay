@@ -15,6 +15,7 @@ pub mod nest;
 pub mod nodes;
 pub mod ops;
 pub mod pathtools;
+pub mod printcut;
 pub mod shapelib;
 pub mod tiles;
 pub mod warp;
@@ -35,7 +36,8 @@ pub fn valid_path(path: &BezPath) -> bool {
     for el in path.elements() {
         match *el {
             PathEl::MoveTo(p) => {
-                if open || !finite(p) {
+                // A MoveTo may begin a new subpath while the previous one is still open.
+                if !finite(p) {
                     return false;
                 }
                 open = true;
@@ -72,7 +74,12 @@ pub fn valid_closed_path(path: &BezPath) -> bool {
         let mut open = false;
         for el in path.elements() {
             match el {
-                PathEl::MoveTo(_) => open = true,
+                PathEl::MoveTo(_) => {
+                    if open {
+                        return false;
+                    }
+                    open = true;
+                }
                 PathEl::ClosePath => open = false,
                 _ => {}
             }

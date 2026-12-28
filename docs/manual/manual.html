@@ -699,6 +699,14 @@
   <li><b>Rhinestones</b>, <b>Lattice</b>, <b>Knockout</b>, <b>Hatch Fill</b>, <b>Pierce Points</b> and <b>Shadow/3D</b> add production details.</li>
 </ul>
 
+<h2>Print and Cut</h2>
+<ul>
+  <li>Open <b>Laser → Print and Cut…</b>. <b>Place marks</b> puts three L-shaped registration marks around the selected shapes (or the whole design) on tool layer Tool2; they are printed and exported with the design but never sent to the laser.</li>
+  <li>Export SVG or DXF and print at 100% (actual size), not “fit to page”. Put the sheet flat on the bed and leave it there.</li>
+  <li>Jog the head to the centre of each printed mark and click <b>Use head</b> (or <b>Move head</b> to go to a mark's design or measured position). Measure at least two marks; three allow affine correction.</li>
+  <li><b>Align design</b> moves, rotates and scales the drawing onto the measured marks. The fit shows rotation, scale and the largest residual error; a residual over 1 mm or a print-scale difference over 0.3% is flagged. Tick <b>Start jobs from absolute coordinates</b> (the default) so the job lands where it was aligned.</li>
+</ul>
+
 <h2>Camera and placement</h2>
 <ul>
   <li>The <b>Camera</b> tab shows a live overlay on the bed.</li>

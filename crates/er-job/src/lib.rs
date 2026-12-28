@@ -536,7 +536,7 @@ pub fn build(doc: &Document, only: Option<&BTreeSet<u64>>, options: BuildOptions
         {
             settings.interval = interval.max(0.01);
         }
-        let shapes: Vec<_> = doc.shapes.iter().filter(|s| s.layer == index && only.is_none_or(|sel| sel.contains(&s.id))).collect();
+        let shapes: Vec<_> = doc.shapes.iter().filter(|s| s.layer == index && s.registration.is_none() && only.is_none_or(|sel| sel.contains(&s.id))).collect();
         // Tool layers (Tool1, Tool2) are guides only and never cut.
         if shapes.is_empty() || er_doc::is_tool_layer(index) {
             continue;
@@ -704,6 +704,18 @@ mod tests {
         job.apply_scan_offset_table(&table);
         assert_eq!(job.layers[0].paths[0].points[0], Point::new(10.5, 5.0));
         assert_eq!(job.layers[1].paths[0].points[0], Point::new(11.5, 5.0));
+    }
+
+    #[test]
+    fn registration_marks_are_never_part_of_the_job() {
+        let mut doc = Document::default();
+        let pts = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0)];
+        let id = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), Affine::IDENTITY, 0);
+        let _ = id;
+        let mark = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), Affine::IDENTITY, 0);
+        doc.shape_mut(mark).unwrap().registration = Some(1);
+        let job = build(&doc, None, BuildOptions::default());
+        assert_eq!(job.layers.iter().map(|l| l.paths.len()).sum::<usize>(), 1, "only the actual design shape is cut");
     }
 
     #[test]

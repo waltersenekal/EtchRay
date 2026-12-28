@@ -28,6 +28,7 @@ mod mcp;
 mod panels;
 mod params;
 mod pixscan;
+mod printcut;
 mod queue;
 mod recovery;
 mod remote;

@@ -1990,6 +1990,7 @@ impl MaterialTest {
                     group_history: Vec::new(),
                     effects: Vec::new(),
                     cut: None,
+                    registration: None,
                 };
                 let index = cell_index % er_doc::CUT_LAYER_COUNT;
                 let name = format!(
@@ -2050,6 +2051,7 @@ impl MaterialTest {
                                 group_history: Vec::new(),
                                 effects: Vec::new(),
                                 cut: None,
+                                registration: None,
                             };
                             er_job::image_paths(&image_shape, &settings).unwrap_or_default()
                         }

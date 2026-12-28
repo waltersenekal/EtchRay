@@ -401,6 +401,8 @@ pub struct EtchRayApp {
     pub(crate) queue: crate::queue::ProductionQueue,
     /// PixScan window (Tools menu).
     pub(crate) pixscan: crate::pixscan::PixScan,
+    /// Print and Cut window (Laser menu).
+    pub(crate) printcut: crate::printcut::PrintCut,
     /// Pictures being imported, waiting for "how will you use it?" (the first is shown).
     uploads: Vec<crate::upload::Upload>,
     /// A file named on the command line ("Open with EtchRay"), opened on the first frame.
@@ -651,6 +653,7 @@ impl EtchRayApp {
             restart_after_update: false,
             queue: Default::default(),
             pixscan: Default::default(),
+            printcut: Default::default(),
             uploads: Vec::new(),
             startup_file: std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_file()),
         }
@@ -1787,6 +1790,73 @@ impl EtchRayApp {
         self.status = format!("Photo placed at true size ({:.0} × {:.0} mm) on layer {}, which isn't burned. Place your design on it, or trace it.", p.width, p.height, er_doc::layer_label(layer));
     }
 
+    /// Applies an action from the Print and Cut window to the document or the head.
+    fn printcut_action(&mut self, action: crate::printcut::PrintCutAction) {
+        use crate::printcut::PrintCutAction;
+        match action {
+            PrintCutAction::PlaceMarks { places, size } => {
+                if self.doc.shapes.iter().any(|s| s.registration.is_some())
+                    && rfd::MessageDialog::new()
+                        .set_title("Replace registration marks?")
+                        .set_description("The existing registration marks will be replaced.")
+                        .set_buttons(rfd::MessageButtons::OkCancel)
+                        .show() != rfd::MessageDialogResult::Ok
+                {
+                    return;
+                }
+                self.checkpoint_named("Place registration marks");
+                self.doc.shapes.retain(|s| s.registration.is_none());
+                // Tool layers are printed/exported but never sent to the laser; the mark flag also
+                // keeps them out of the job if they are ever moved to a cutting layer.
+                let layer = CUT_LAYER_COUNT + 1;
+                self.doc.layers[layer].visible = true;
+                let mut ids = BTreeSet::new();
+                for (i, p) in places.into_iter().enumerate() {
+                    let id = self.doc.add_shape(ShapeKind::Path(er_geom::printcut::mark_path(size)), Affine::translate(p.to_vec2()), layer);
+                    if let Some(s) = self.doc.shape_mut(id) {
+                        s.registration = Some(i as u32 + 1);
+                    }
+                    ids.insert(id);
+                }
+                self.selection = ids;
+                self.revision += 1;
+                self.status = "Placed 3 registration marks on Tool2. Print/export the design at 100%, then measure the marks in Print and Cut.".into();
+            }
+            PrintCutAction::RemoveMarks => {
+                self.checkpoint_named("Remove registration marks");
+                let marks: Vec<u64> = self.doc.shapes.iter().filter(|s| s.registration.is_some()).map(|s| s.id).collect();
+                self.doc.remove_where(|id| marks.contains(&id));
+                self.prune_selection();
+                self.revision += 1;
+                self.status = "Removed registration marks".into();
+            }
+            PrintCutAction::MoveTo(p) => {
+                if !self.laser.device.connected {
+                    self.error("Connect the controller to move the head to a registration mark.".into());
+                    return;
+                }
+                let bed = self.doc.bed_size;
+                let inside = self.laser.absolute(|l| l.move_to_design(bed, p));
+                self.status = if inside {
+                    format!("Moving head to X {:.2}  Y {:.2} mm", p.x, p.y)
+                } else {
+                    format!("X {:.2}  Y {:.2} mm is outside the work area; the head moved to its edge.", p.x, p.y)
+                };
+            }
+            PrintCutAction::ApplyFit { transform, absolute } => {
+                self.checkpoint_named("Align to registration marks");
+                for s in &mut self.doc.shapes {
+                    s.transform = transform * s.transform;
+                }
+                self.revision += 1;
+                if absolute {
+                    self.laser.settings.start_from = crate::laser::StartFrom::Absolute;
+                }
+                self.status = "Aligned the design to the measured registration marks. Frame or preview before starting.".into();
+            }
+        }
+    }
+
     /// Splits the selected text into one text per letter, each exactly where it was, so letters can
     /// be nudged or turned one at a time. Text along a curve becomes outlines (each letter keeps
     /// its own angle).
@@ -2125,7 +2195,7 @@ impl EtchRayApp {
             }).response);
             bar.push(ui.menu_button("External Tools", |ui| self.external_menu(ui)).response);
             bar.push(ui.menu_button("Laser", |ui| {
-                for c in [CheckDesign, Preview, Frame, Start, RunInSections, ProductionQueue, GoToOrigin, RotarySetup, MachineSettings] {
+                for c in [CheckDesign, Preview, Frame, Start, RunInSections, PrintCut, ProductionQueue, GoToOrigin, RotarySetup, MachineSettings] {
                     self.command_item(ui, c);
                 }
             }).response);
@@ -4182,6 +4252,14 @@ impl eframe::App for EtchRayApp {
         self.queue_tick(&ctx);
         if let Some(p) = self.pixscan.ui(&ctx) {
             self.add_pixscan(p);
+        }
+        if self.printcut.open {
+            let bed = self.doc.bed_size;
+            let head = self.laser.absolute(|l| l.head_position(bed));
+            let action = self.printcut.ui(&ctx, &self.doc, &self.selection, bed, head, self.laser.device.connected);
+            if let Some(action) = action {
+                self.printcut_action(action);
+            }
         }
         if let Some(upload) = self.uploads.first_mut() {
             use crate::upload::UploadOutcome;

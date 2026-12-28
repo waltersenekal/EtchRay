@@ -105,6 +105,7 @@ pub enum Command {
     MachineSettings,
     ProductionQueue,
     PixScan,
+    PrintCut,
     // Laser
     Preview,
     Frame,
@@ -245,6 +246,7 @@ impl Command {
             MachineSettings => "Machine Settings (GRBL)…".into(),
             ProductionQueue => "Production Queue…".into(),
             PixScan => "PixScan (Photo to True Size)…".into(),
+            PrintCut => "Print and Cut…".into(),
             Preview => "Preview".into(),
             Frame => "Frame".into(),
             Start => "Start".into(),
@@ -352,7 +354,7 @@ impl EtchRayApp {
             UnclipImage => self.selection.iter().filter_map(|id| self.doc.shape(*id)).any(|s| matches!(&s.kind, ShapeKind::Image { clip: Some(_), .. })),
             SaveGcode => self.laser.settings.controller == crate::laser::ControllerKind::Grbl && !self.doc.shapes.is_empty(),
             MachineSettings => self.laser.settings.controller == crate::laser::ControllerKind::Grbl && self.laser.settings.dialect.is_grbl(),
-            New | Open | Save | SaveAs | ShareToDevice | Import | Barcode | MaterialTest | MaterialTestOld | BoxGenerator | RotarySetup | Preview | RunInSections | ZoomToBed | ProductionQueue | PixScan => true,
+            New | Open | Save | SaveAs | ShareToDevice | Import | Barcode | MaterialTest | MaterialTestOld | BoxGenerator | RotarySetup | Preview | RunInSections | ZoomToBed | ProductionQueue | PixScan | PrintCut => true,
         }
     }
 
@@ -626,6 +628,7 @@ impl EtchRayApp {
             MachineSettings => self.laser.grbl_config.open = true,
             ProductionQueue => self.queue.open = true,
             PixScan => self.pixscan.open = true,
+            PrintCut => self.printcut.open = true,
             RunInSections => self.open_sections(),
             MarkSlots => {
                 // Slots go on the tool layer: shown on the design, never sent to the laser.
