@@ -1,6 +1,7 @@
 //! The PixScan window: a photo of an item on the printed marker sheet, placed on the bed at true
 //! size (see `er_raster::pixscan`).
 
+use crate::tips::Tip;
 use er_raster::pixscan::{self, MarkerSheet, Pt};
 use eframe::egui::{self, Color32};
 
@@ -73,7 +74,7 @@ impl PixScan {
                     self.open_photo(ctx);
                 }
                 ui.label("Detail");
-                ui.add(egui::DragValue::new(&mut self.detail).range(2.0..=20.0).speed(0.1).suffix(" px/mm")).on_hover_text("Pixels per mm in the placed picture");
+                ui.add(egui::DragValue::new(&mut self.detail).range(2.0..=20.0).speed(0.1).suffix(" px/mm")).tip("Pixels per mm in the placed picture");
             });
             if let Some(photo) = &mut self.photo {
                 ui.label("3. Check each corner sits on the middle of its square (drag to adjust), then place it.");

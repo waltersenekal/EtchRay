@@ -1,11 +1,12 @@
 //! Application shell: state, menus, file handling, shortcuts and dialogs.
 
+use crate::tips::Tip;
 use crate::camera::{CameraAction, CameraSettings, CameraUi};
 use crate::canvas::{Canvas, CanvasAction, Tool};
 use crate::commands::Command;
 use crate::device::Device;
 use crate::farm::{FarmDialog, FARM_KEY};
-use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
+use crate::dialogs::{BarcodeDialog, CircularArrayDialog, GridArrayDialog, MaterialTest, MaterialTestLibrary, MaterialTestOld, NestDialog, OffsetDialog, Outcome, Preview, PreviewAction, TestAction, TextDialog, TraceDialog};
 use crate::laser::{DeviceStore, Laser, LaserAction, LaserSettings};
 use crate::panels::{migrate_operations, migrate_presets, normalize_library, CutsTab, LaserTab, Material, MaterialEditor, MaterialNameAction, OldPreset};
 use crate::units::Units;
@@ -31,6 +32,7 @@ const LIBRARY_KEY: &str = "cut_library";
 /// The first material-library format (one material with a list of operations), migrated once.
 const MATERIAL_LIBRARY_OLD_KEY: &str = "material_library";
 const MATERIAL_LIBRARY_KEY: &str = "material_library_v2";
+const MATERIAL_TEST_LIBRARY_KEY: &str = "material_test_library";
 const CAMERA_KEY: &str = "camera";
 const VIEW_KEY: &str = "view";
 
@@ -129,6 +131,9 @@ pub struct ViewPrefs {
     pub allow_shear: bool,
     /// Material whose recipes are applied when a layer's mode changes (index into the library).
     pub layer_material: usize,
+    /// Keep the system awake while a laser job or motion is active, so USB serial is not dropped.
+    #[serde(default)]
+    pub keep_awake: bool,
 }
 
 impl ViewPrefs {
@@ -172,8 +177,25 @@ impl Default for ViewPrefs {
             allow_rotate: true,
             allow_shear: true,
             layer_material: 0,
+            keep_awake: false,
         }
     }
+}
+
+/// The JSON file written by Export settings: the view preferences plus the saved material tests.
+#[derive(Serialize)]
+struct SettingsExport<'a> {
+    version: u32,
+    settings: &'a ViewPrefs,
+    material_tests: &'a MaterialTestLibrary,
+}
+
+/// A settings file. Older files are plain [`ViewPrefs`] JSON with no material tests.
+#[derive(Deserialize)]
+struct SettingsImport {
+    settings: ViewPrefs,
+    #[serde(default)]
+    material_tests: Option<MaterialTestLibrary>,
 }
 
 /// The result of a startup or manual update check, shown in a popup.
@@ -240,6 +262,7 @@ pub(crate) enum Dialog {
     CircularArray(CircularArrayDialog),
     Offset(OffsetDialog),
     MaterialTest(MaterialTest),
+    MaterialTestOld(MaterialTestOld),
     Barcode(BarcodeDialog),
     Nest(NestDialog),
     Trace(TraceDialog),
@@ -282,8 +305,11 @@ pub struct EtchRayApp {
     pub(crate) status: String,
     pub(crate) cursor: Option<Point>,
     pub(crate) laser: Laser,
+    keep_awake: crate::keep_awake::KeepAwake,
     pub(crate) fonts: FontLibrary,
     pub(crate) library: Vec<Material>,
+    /// Saved Cut and Engrave material tests, remembered between runs.
+    pub(crate) material_tests: MaterialTestLibrary,
     pub(crate) camera: CameraUi,
     /// Material open in the Library's editor, if any.
     pub(crate) material_editor: Option<MaterialEditor>,
@@ -383,6 +409,8 @@ pub struct EtchRayApp {
     pub(crate) queue: crate::queue::ProductionQueue,
     /// PixScan window (Tools menu).
     pub(crate) pixscan: crate::pixscan::PixScan,
+    /// Print and Cut window (Laser menu).
+    pub(crate) printcut: crate::printcut::PrintCut,
     /// Pictures being imported, waiting for "how will you use it?" (the first is shown).
     uploads: Vec<crate::upload::Upload>,
     /// A file named on the command line ("Open with EtchRay"), opened on the first frame.
@@ -535,6 +563,8 @@ impl EtchRayApp {
         if prefs.layer_material >= library.len() {
             prefs.layer_material = 0;
         }
+        let mut material_tests: MaterialTestLibrary = cc.storage.and_then(|s| eframe::get_value(s, MATERIAL_TEST_LIBRARY_KEY)).unwrap_or_default();
+        material_tests.normalize();
         let fonts = FontLibrary::load_system();
         let default_font = fonts.default_family();
         let check_updates = prefs.check_for_updates;
@@ -555,8 +585,10 @@ impl EtchRayApp {
             status: "Ready".into(),
             cursor: None,
             laser,
+            keep_awake: Default::default(),
             fonts,
             library,
+            material_tests,
             camera: CameraUi::new(cc.storage.and_then(|s| eframe::get_value::<CameraSettings>(s, CAMERA_KEY)).unwrap_or_default()),
             material_editor: None,
             material_name_prompt: None,
@@ -633,6 +665,7 @@ impl EtchRayApp {
             restart_after_update: false,
             queue: Default::default(),
             pixscan: Default::default(),
+            printcut: Default::default(),
             uploads: Vec::new(),
             startup_file: std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_file()),
         }
@@ -709,7 +742,7 @@ impl EtchRayApp {
             let can_add = self.doc.next_free_layer().is_some();
             if ui
                 .add_enabled(can_add, egui::Button::new("New layer"))
-                .on_disabled_hover_text(format!("All {} layers are in use", CUT_LAYER_COUNT))
+                .disabled_tip(format!("All {} layers are in use", CUT_LAYER_COUNT))
                 .clicked()
             {
                 self.move_selection_to_new_layer();
@@ -1372,11 +1405,17 @@ impl EtchRayApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             } else {
+                self.closing = true;
                 self.autosaver.clear();
             }
         }
         self.doc.rotary = Some(self.laser.project_rotary());
-        self.autosaver.tick(&self.doc, self.revision, self.is_dirty(), self.file.as_deref());
+        // Once the window is closing, never start another backup: clear() may just have removed
+        // the recovery file, and ticking a dirty document here would write a fresh one, making
+        // the next start wrongly report that EtchRay didn't close properly.
+        if !self.closing {
+            self.autosaver.tick(&self.doc, self.revision, self.is_dirty(), self.file.as_deref());
+        }
     }
     /// Opens a live warp or simplify on the selected vector shapes (one undo step).
     pub(crate) fn open_shape_edit(&mut self, edit: crate::dialogs::ShapeEdit) {
@@ -1763,6 +1802,73 @@ impl EtchRayApp {
         self.status = format!("Photo placed at true size ({:.0} × {:.0} mm) on layer {}, which isn't burned. Place your design on it, or trace it.", p.width, p.height, er_doc::layer_label(layer));
     }
 
+    /// Applies an action from the Print and Cut window to the document or the head.
+    fn printcut_action(&mut self, action: crate::printcut::PrintCutAction) {
+        use crate::printcut::PrintCutAction;
+        match action {
+            PrintCutAction::PlaceMarks { places, size } => {
+                if self.doc.shapes.iter().any(|s| s.registration.is_some())
+                    && rfd::MessageDialog::new()
+                        .set_title("Replace registration marks?")
+                        .set_description("The existing registration marks will be replaced.")
+                        .set_buttons(rfd::MessageButtons::OkCancel)
+                        .show() != rfd::MessageDialogResult::Ok
+                {
+                    return;
+                }
+                self.checkpoint_named("Place registration marks");
+                self.doc.shapes.retain(|s| s.registration.is_none());
+                // Tool layers are printed/exported but never sent to the laser; the mark flag also
+                // keeps them out of the job if they are ever moved to a cutting layer.
+                let layer = CUT_LAYER_COUNT + 1;
+                self.doc.layers[layer].visible = true;
+                let mut ids = BTreeSet::new();
+                for (i, p) in places.into_iter().enumerate() {
+                    let id = self.doc.add_shape(ShapeKind::Path(er_geom::printcut::mark_path(size)), Affine::translate(p.to_vec2()), layer);
+                    if let Some(s) = self.doc.shape_mut(id) {
+                        s.registration = Some(i as u32 + 1);
+                    }
+                    ids.insert(id);
+                }
+                self.selection = ids;
+                self.revision += 1;
+                self.status = "Placed 3 registration marks on Tool2. Print/export the design at 100%, then measure the marks in Print and Cut.".into();
+            }
+            PrintCutAction::RemoveMarks => {
+                self.checkpoint_named("Remove registration marks");
+                let marks: Vec<u64> = self.doc.shapes.iter().filter(|s| s.registration.is_some()).map(|s| s.id).collect();
+                self.doc.remove_where(|id| marks.contains(&id));
+                self.prune_selection();
+                self.revision += 1;
+                self.status = "Removed registration marks".into();
+            }
+            PrintCutAction::MoveTo(p) => {
+                if !self.laser.device.connected {
+                    self.error("Connect the controller to move the head to a registration mark.".into());
+                    return;
+                }
+                let bed = self.doc.bed_size;
+                let inside = self.laser.absolute(|l| l.move_to_design(bed, p));
+                self.status = if inside {
+                    format!("Moving head to X {:.2}  Y {:.2} mm", p.x, p.y)
+                } else {
+                    format!("X {:.2}  Y {:.2} mm is outside the work area; the head moved to its edge.", p.x, p.y)
+                };
+            }
+            PrintCutAction::ApplyFit { transform, absolute } => {
+                self.checkpoint_named("Align to registration marks");
+                for s in &mut self.doc.shapes {
+                    s.transform = transform * s.transform;
+                }
+                self.revision += 1;
+                if absolute {
+                    self.laser.settings.start_from = crate::laser::StartFrom::Absolute;
+                }
+                self.status = "Aligned the design to the measured registration marks. Frame or preview before starting.".into();
+            }
+        }
+    }
+
     /// Splits the selected text into one text per letter, each exactly where it was, so letters can
     /// be nudged or turned one at a time. Text along a curve becomes outlines (each letter keeps
     /// its own angle).
@@ -1853,7 +1959,7 @@ impl EtchRayApp {
             return;
         }
         let bed = self.doc.bed_size;
-        let start_title = if matches!(action, LaserAction::Start) {
+        let start_title = if matches!(action, LaserAction::Start | LaserAction::FluidStart) {
             self.start_title_with_outline_warnings("Start this job on the laser?")
         } else {
             String::new()
@@ -1888,6 +1994,13 @@ impl EtchRayApp {
                 if sent {
                     self.laser.lp2_frame_until.set(None);
                     self.status = "Sending job…".into();
+                    self.after_job_sent();
+                }
+            }),
+            LaserAction::FluidStart => self.laser.start_fluidnc(&job, bed, &start_title).map(|sent| {
+                if sent {
+                    self.laser.lp2_frame_until.set(None);
+                    self.status = "Uploading job to FluidNC…".into();
                     self.after_job_sent();
                 }
             }),
@@ -1983,7 +2096,7 @@ impl EtchRayApp {
                     let mut chosen = None;
                     for p in &self.prefs.recent {
                         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                        if ui.button(name).tip(p.display().to_string()).clicked() {
                             chosen = Some(p.clone());
                             ui.close();
                         }
@@ -2088,13 +2201,13 @@ impl EtchRayApp {
                     self.command_item(ui, c);
                 }
                 ui.separator();
-                for c in [Barcode, Monogram, MaterialTest, BoxGenerator] {
+                for c in [Barcode, Monogram, MaterialTest, MaterialTestOld, BoxGenerator] {
                     self.command_item(ui, c);
                 }
             }).response);
             bar.push(ui.menu_button("External Tools", |ui| self.external_menu(ui)).response);
             bar.push(ui.menu_button("Laser", |ui| {
-                for c in [CheckDesign, Preview, Frame, Start, RunInSections, ProductionQueue, GoToOrigin, RotarySetup, MachineSettings] {
+                for c in [CheckDesign, Preview, Frame, Start, RunInSections, PrintCut, ProductionQueue, GoToOrigin, RotarySetup, MachineSettings] {
                     self.command_item(ui, c);
                 }
             }).response);
@@ -2107,11 +2220,11 @@ impl EtchRayApp {
                 ui.checkbox(&mut self.prefs.snap_to_grid, "Snap to Grid");
                 let pictures = self.doc.shapes.iter().any(|s| matches!(s.kind, ShapeKind::Image { .. }));
                 ui.add_enabled(pictures, egui::Checkbox::new(&mut self.prefs.burn_preview, "Burn Preview (pictures)"))
-                    .on_disabled_hover_text("Shows pictures dithered as the laser will burn them. There are no pictures in this design.")
-                    .on_hover_text("Show images dithered at their layer's line interval, as the laser will burn them");
-                ui.checkbox(&mut self.prefs.smart_guides, "Smart Guides").on_hover_text("While moving, line shapes up with other shapes, the bed and guides");
-                ui.checkbox(&mut self.canvas.show_cut_order, "Show Cut Order").on_hover_text("Number each cut in the order it runs, with an arrow the way it goes and dashed lines for the moves between (cutting layers)");
-                ui.checkbox(&mut self.canvas.show_constraints, "Show Constraints").on_hover_text("Draw locked sizes and distances (Arrange > Parameters & Constraints) as blue dimensions");
+                    .disabled_tip("Shows pictures dithered as the laser will burn them. There are no pictures in this design.")
+                    .tip("Show images dithered at their layer's line interval, as the laser will burn them");
+                ui.checkbox(&mut self.prefs.smart_guides, "Smart Guides").tip("While moving, line shapes up with other shapes, the bed and guides");
+                ui.checkbox(&mut self.canvas.show_cut_order, "Show Cut Order").tip("Number each cut in the order it runs, with an arrow the way it goes and dashed lines for the moves between (cutting layers)");
+                ui.checkbox(&mut self.canvas.show_constraints, "Show Constraints").tip("Draw locked sizes and distances (Arrange > Parameters & Constraints) as blue dimensions");
                 ui.menu_button("Symmetry", |ui| {
                     use crate::canvas::SymmetryMode;
                     let sym = &mut self.canvas.symmetry;
@@ -2141,7 +2254,7 @@ impl EtchRayApp {
                         sym.center = c;
                     }
                 });
-                if ui.add_enabled(!self.doc.guides.is_empty(), egui::Button::new("Clear Guides")).on_hover_text("Remove all ruler guides (drag from a ruler to add one)").clicked() {
+                if ui.add_enabled(!self.doc.guides.is_empty(), egui::Button::new("Clear Guides")).tip("Remove all ruler guides (drag from a ruler to add one)").clicked() {
                     self.checkpoint_named("Clear guides");
                     self.doc.guides.clear();
                     ui.close();
@@ -2170,11 +2283,11 @@ impl EtchRayApp {
                 });
             }).response);
             bar.push(ui.menu_button("Help", |ui| {
-                if ui.button("Help guide").on_hover_text("Open the online EtchRay user manual").clicked() {
+                if ui.button("Help guide").tip("Open the online EtchRay user manual").clicked() {
                     crate::external::open_url(crate::build_info::MANUAL_URL);
                     ui.close();
                 }
-                if ui.button("Check for updates").on_hover_text("Check GitHub for the latest EtchRay release now").clicked() {
+                if ui.button("Check for updates").tip("Check GitHub for the latest EtchRay release now").clicked() {
                     self.check_for_updates(ui.ctx());
                     ui.close();
                 }
@@ -2186,7 +2299,7 @@ impl EtchRayApp {
             // The version, at the far right of the menu bar. Clicking it opens About.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(egui::Label::new(egui::RichText::new(crate::build_info::version_label()).weak()).sense(egui::Sense::click()))
-                    .on_hover_text("About this build: which fork and revision it came from")
+                    .tip("About this build: which fork and revision it came from")
                     .clicked()
                 {
                     self.show_about = true;
@@ -2199,7 +2312,7 @@ impl EtchRayApp {
     /// The External Tools menu: one entry, opening the public boxes.py site.
     fn external_menu(&mut self, ui: &mut egui::Ui) {
         let tip = "Opens the public boxes.py box generator in your browser.\n\nboxes.py is a separate project by Florian Festi and contributors (GPL-3.0-or-later). EtchRay is not affiliated with it; we just love what they made and take no credit for their work.";
-        if ui.button("boxes.py").on_hover_text(tip).clicked() {
+        if ui.button("boxes.py").tip(tip).clicked() {
             crate::external::open_url(crate::external::BOXES_SITE);
             ui.close();
         }
@@ -2400,7 +2513,7 @@ impl EtchRayApp {
                                 }
                                 _ => "",
                             };
-                            if ui.button(egui::RichText::new("Download and install").strong()).on_hover_text(tip).clicked() {
+                            if ui.button(egui::RichText::new("Download and install").strong()).tip(tip).clicked() {
                                 request_install = Some((latest.clone(), method.clone()));
                             }
                         } else {
@@ -2682,7 +2795,7 @@ impl EtchRayApp {
                 ui.label("Count X and Y from");
                 ui.horizontal(|ui| {
                     let z = &mut self.prefs.zero_corner;
-                    ui.radio_value(z, ZeroCorner::Machine, "Machine origin").on_hover_text("The Origin corner of the selected machine (Devices), so positions match the machine's own");
+                    ui.radio_value(z, ZeroCorner::Machine, "Machine origin").tip("The Origin corner of the selected machine (Devices), so positions match the machine's own");
                     ui.radio_value(z, ZeroCorner::BottomLeft, "Bottom left");
                     ui.radio_value(z, ZeroCorner::TopLeft, "Top left");
                 });
@@ -2702,11 +2815,15 @@ impl EtchRayApp {
                 ui.end_row();
                 ui.label("Fonts");
                 ui.checkbox(&mut self.prefs.embed_fonts, "Embed fonts used in saved projects")
-                    .on_hover_text("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
+                    .tip("Put the font files used by text inside the project file so it can be edited on another PC without installing them. Fonts stay in the project only. Only embed fonts you are allowed to share.");
                 ui.end_row();
                 ui.label("Updates");
                 ui.checkbox(&mut self.prefs.check_for_updates, "Check for updates on startup")
-                    .on_hover_text("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
+                    .tip("Ask GitHub for the latest EtchRay release when EtchRay starts. If a newer version exists, a notice offers to install it the same way this copy was installed.");
+                ui.end_row();
+                ui.label("Sleep");
+                ui.checkbox(&mut self.prefs.keep_awake, "Prevent sleep while a job or motion is active")
+                    .tip("Keeps the computer awake only while a job is running or the machine is moving, so long USB serial jobs are not interrupted by automatic sleep or hibernation.");
                 ui.end_row();
             });
             }
@@ -2737,7 +2854,7 @@ impl EtchRayApp {
                     egui::widgets::global_theme_preference_buttons(ui);
                 })
                 .response
-                .on_disabled_hover_text("EtchRay schemes choose their own light or dark base.");
+                .disabled_tip("EtchRay schemes choose their own light or dark base.");
                 ui.end_row();
                 ui.label("Design area");
                 ui.horizontal(|ui| {
@@ -2749,7 +2866,7 @@ impl EtchRayApp {
             });
             }
             if self.settings_tab == SettingsTab::Backup {
-                ui.label("Export or import EtchRay's editor and view preferences (units, snapping, fonts, colour scheme, updates).");
+                ui.label("Export or import EtchRay's editor and view preferences (units, snapping, fonts, colour scheme, updates) and saved material tests.");
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui.button("Export settings…").clicked() {
@@ -2778,7 +2895,7 @@ impl EtchRayApp {
                         r.pin = crate::remote::new_pin();
                     }
                 });
-                ui.checkbox(&mut r.pin_to_view, "Require the PIN to view").on_hover_text("When off, anyone on your network can watch progress and the camera. Pause, Resume and Stop always need the PIN.");
+                ui.checkbox(&mut r.pin_to_view, "Require the PIN to view").tip("When off, anyone on your network can watch progress and the camera. Pause, Resume and Stop always need the PIN.");
             });
             if (r.enabled, r.port, r.pin.clone(), r.pin_to_view) != before {
                 self.remote_error = None;
@@ -2840,16 +2957,17 @@ impl EtchRayApp {
         else {
             return;
         };
-        let result = serde_json::to_string_pretty(&self.prefs)
+        let file = SettingsExport { version: 2, settings: &self.prefs, material_tests: &self.material_tests };
+        let result = serde_json::to_string_pretty(&file)
             .map_err(|e| e.to_string())
             .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
         self.settings_message = Some(match result {
-            Ok(()) => format!("Saved settings to {}", path.display()),
+            Ok(()) => format!("Saved settings and material tests to {}", path.display()),
             Err(e) => format!("Could not save settings: {e}"),
         });
     }
 
-    /// Reads preferences from a JSON file the user picks and applies them immediately.
+    /// Reads preferences (and saved material tests) from a JSON file and applies them immediately.
     fn import_settings(&mut self, ctx: &egui::Context) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("EtchRay settings", &["json"])
@@ -2857,18 +2975,42 @@ impl EtchRayApp {
         else {
             return;
         };
-        let result = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| serde_json::from_str::<ViewPrefs>(&text).map_err(|e| e.to_string()));
-        match result {
-            Ok(mut prefs) => {
-                prefs.migrate();
-                self.prefs = prefs;
-                apply_color_scheme(ctx, &self.prefs);
-                self.settings_message = Some(format!("Imported settings from {}", path.display()));
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.settings_message = Some(format!("Could not import settings: {e}"));
+                return;
             }
-            Err(e) => self.settings_message = Some(format!("Could not import settings: {e}")),
+        };
+        let mut imported_tests = None;
+        let mut prefs = if let Ok(file) = serde_json::from_str::<SettingsImport>(&text) {
+            imported_tests = file.material_tests;
+            file.settings
+        } else {
+            match serde_json::from_str::<ViewPrefs>(&text) {
+                Ok(prefs) => prefs,
+                Err(e) => {
+                    self.settings_message = Some(format!("Could not import settings: {e}"));
+                    return;
+                }
+            }
+        };
+        prefs.migrate();
+        if prefs.layer_material >= self.library.len() {
+            prefs.layer_material = 0;
         }
+        self.prefs = prefs;
+        apply_color_scheme(ctx, &self.prefs);
+        let mut extra = "";
+        if let Some(mut tests) = imported_tests {
+            tests.normalize();
+            self.material_tests = tests;
+            if let Some(Dialog::MaterialTest(t)) = &mut self.dialog {
+                *t = MaterialTest::open(&self.material_tests);
+            }
+            extra = " and material tests";
+        }
+        self.settings_message = Some(format!("Imported settings{extra} from {}", path.display()));
     }
 
     /// Runs the remote-monitoring server to match the settings, applies its commands and publishes status.
@@ -3147,10 +3289,29 @@ impl EtchRayApp {
                 let bed = self.doc.bed_size;
                 t.speed = self.laser.speed(self.prefs.units);
                 t.max_speed = self.laser.max_speed();
+                match t.ui(ctx, self.laser.device.connected, &self.fonts, self.laser.settings.rapid_speed, &mut self.material_tests) {
+                    Some(TestAction::Frame) => {
+                        if let Err(e) = self.laser.frame(&t.job(&self.fonts), bed) {
+                            self.error(e);
+                        }
+                    }
+                    Some(TestAction::Start) => {
+                        if let Err(e) = self.laser.start(&t.job(&self.fonts), bed, "Run the material test?") {
+                            self.error(e);
+                        }
+                    }
+                    Some(TestAction::Close) => keep = false,
+                    Some(TestAction::Preview) | None => {}
+                }
+            }
+            Dialog::MaterialTestOld(t) => {
+                let bed = self.doc.bed_size;
+                t.speed = self.laser.speed(self.prefs.units);
+                t.max_speed = self.laser.max_speed();
                 t.fill_interval = self.laser.settings.fill_interval();
                 match t.ui(ctx, self.laser.device.connected) {
                     Some(TestAction::Preview) => {
-                        let mut preview = Preview::new(t.job(&self.fonts), "material test".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
+                        let mut preview = Preview::new(t.job(&self.fonts), "material test (old)".into(), self.laser.settings.rapid_speed, self.prefs.preview_show_travel);
                         preview.set_start(self.laser.preview_start(bed));
                         self.preview = Some(preview);
                     }
@@ -3160,7 +3321,7 @@ impl EtchRayApp {
                         }
                     }
                     Some(TestAction::Start) => {
-                        if let Err(e) = self.laser.start(&t.job(&self.fonts), bed, "Run the material test?") {
+                        if let Err(e) = self.laser.start(&t.job(&self.fonts), bed, "Run the old material test?") {
                             self.error(e);
                         }
                     }
@@ -3322,7 +3483,7 @@ impl EtchRayApp {
                 self.prune_selection();
                 self.status = format!("Deleted {n} shape(s)");
             }
-            Problem::Overlap | Problem::Outside => return,
+            Problem::Overlap | Problem::Outside | Problem::Kerf => return,
         }
         self.revision += 1;
     }
@@ -3407,7 +3568,7 @@ impl EtchRayApp {
         self.status = format!("Ignored design check warning: {}", problem.describe());
     }
 
-    /// Non-ignored outline warnings for the open design. With Cut Selected Graphics on, only
+    /// Non-ignored outline warnings for the open design. With Burn selected shapes only on, only
     /// warnings touching the selection matter for the job about to run.
     pub(crate) fn current_outline_warnings(&mut self) -> Vec<er_doc::outline::Issue> {
         self.refresh_issues();
@@ -3839,20 +4000,20 @@ impl EtchRayApp {
                 hover.push(String::new());
                 hover.push("Double-click to zoom in on the first warning; double-click again for the next.".into());
                 hover.push("Check Design (Laser menu) lists them all, with Fix and Ignore.".into());
-                let warning = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).on_hover_text(hover.join("\n"));
+                let warning = ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click())).tip(hover.join("\n"));
                 if warning.double_clicked() {
                     self.show_next_issue();
                 }
             }
             if let Some(issue) = self.issue_focus.clone() {
                 if let Some(label) = issue.fix_label()
-                    && ui.add(egui::Button::new(format!("Fix: {label}")).small()).on_hover_text("Repair the highlighted outline").clicked()
+                    && ui.add(egui::Button::new(format!("Fix: {label}")).small()).tip("Repair the highlighted outline").clicked()
                 {
                     self.fix_issue(&issue);
                 }
                 if ui
                     .add(egui::Button::new("Ignore").small())
-                    .on_hover_text("Hide this outline warning for this design (saved with the project; Undo brings it back)")
+                    .tip("Hide this outline warning for this design (saved with the project; Undo brings it back)")
                     .clicked()
                 {
                     self.ignore_issue(&issue);
@@ -3868,7 +4029,7 @@ impl EtchRayApp {
             } else {
                 let status = ui
                     .add(egui::Label::new(&self.status).selectable(false).sense(egui::Sense::click()))
-                    .on_hover_text("Double-click to step through the outline warnings");
+                    .tip("Double-click to step through the outline warnings");
                 if status.double_clicked() {
                     self.show_next_issue();
                 }
@@ -4055,6 +4216,9 @@ impl eframe::App for EtchRayApp {
                 }
             }
         }
+        let machine_moving = self.laser.device.job_running()
+            || self.laser.device.state.as_ref().is_some_and(|s| crate::keep_awake::state_is_moving(&s.state));
+        self.keep_awake.update(self.prefs.keep_awake, machine_moving);
         self.follow_lp2_frame(&ctx);
         // Files dropped onto the window are imported.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
@@ -4150,7 +4314,7 @@ impl eframe::App for EtchRayApp {
             None => {}
         }
         let head = self.laser.head_position(bed);
-        let overlay = self.camera.overlay();
+        let overlay = self.camera.overlay(bed);
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let (actions, cursor, response) = self.canvas.ui(ui, &self.doc, &self.selection, head, overlay.as_ref());
             self.cursor = cursor.or(self.cursor);
@@ -4206,6 +4370,14 @@ impl eframe::App for EtchRayApp {
         if let Some(p) = self.pixscan.ui(&ctx) {
             self.add_pixscan(p);
         }
+        if self.printcut.open {
+            let bed = self.doc.bed_size;
+            let head = self.laser.absolute(|l| l.head_position(bed));
+            let action = self.printcut.ui(&ctx, &self.doc, &self.selection, bed, head, self.laser.device.connected);
+            if let Some(action) = action {
+                self.printcut_action(action);
+            }
+        }
         if let Some(upload) = self.uploads.first_mut() {
             use crate::upload::UploadOutcome;
             match upload.ui(&ctx) {
@@ -4240,8 +4412,38 @@ impl eframe::App for EtchRayApp {
         eframe::set_value(storage, MCP_KEY, &self.mcp_settings);
         eframe::set_value(storage, FARM_SETTINGS_KEY, &self.farm.settings);
         eframe::set_value(storage, MATERIAL_LIBRARY_KEY, &self.library);
+        eframe::set_value(storage, MATERIAL_TEST_LIBRARY_KEY, &self.material_tests);
         eframe::set_value(storage, CAMERA_KEY, &self.camera.settings);
         eframe::set_value(storage, VIEW_KEY, &self.prefs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dialogs::{CutTestSettings, EngraveTestSettings, TestPreset, TestTab};
+
+    #[test]
+    fn settings_export_includes_material_tests_and_imports_old_preferences() {
+        let mut tests = MaterialTestLibrary::default();
+        tests.cut.push(TestPreset { name: "Ply".into(), settings: CutTestSettings { cell: 16.0, ..CutTestSettings::default() } });
+        tests.engrave.push(TestPreset { name: "Slate".into(), settings: EngraveTestSettings { outline: crate::dialogs::OutlineMode::Cut, ..EngraveTestSettings::default() } });
+        tests.cut_selected = 1;
+        tests.tab = TestTab::Engrave;
+        let file = SettingsExport { version: 2, settings: &ViewPrefs::default(), material_tests: &tests };
+        let text = serde_json::to_string(&file).expect("serializes");
+        let imported: SettingsImport = serde_json::from_str(&text).expect("reads the new format");
+        let imported_tests = imported.material_tests.expect("material tests are in the settings file");
+        assert_eq!(imported_tests.cut[1].name, "Ply");
+        assert_eq!(imported_tests.cut[1].settings.cell, 16.0);
+        assert_eq!(imported_tests.engrave[1].name, "Slate");
+        assert_eq!(imported_tests.cut_selected, 1);
+        assert_eq!(imported_tests.tab, TestTab::Engrave);
+
+        // An older settings file is plain ViewPrefs JSON and still imports.
+        let old = serde_json::to_string(&ViewPrefs::default()).expect("serializes");
+        assert!(serde_json::from_str::<SettingsImport>(&old).is_err());
+        assert!(serde_json::from_str::<ViewPrefs>(&old).is_ok());
     }
 }
 

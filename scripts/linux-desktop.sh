@@ -9,7 +9,7 @@
 # The work is done by the program itself (`etchray --install-desktop`), which carries its own icon
 # and writes the same files; this wrapper only spares you the path to the binary when working from a
 # source checkout. Wayland has no way for a window to carry its own icon: the compositor looks up
-# the .desktop file whose name matches the window's app id (org.etchray.EtchRay, set in
+# the .desktop file whose name matches the window's app id (com.etchray.EtchRay, set in
 # main.rs). Without that file the window gets the compositor's placeholder icon.
 set -e
 cd "$(dirname "$0")/.."

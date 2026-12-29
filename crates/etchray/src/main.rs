@@ -19,6 +19,7 @@ mod external;
 mod farm;
 mod grbl_config;
 mod icons;
+mod keep_awake;
 mod toolbar;
 mod tools;
 mod update;
@@ -27,11 +28,13 @@ mod mcp;
 mod panels;
 mod params;
 mod pixscan;
+mod printcut;
 mod queue;
 mod recovery;
 mod remote;
 mod share;
 mod startup;
+mod tips;
 
 /// Where crash reports go: next to the saved settings (%APPDATA%\EtchRay\data on Windows).
 fn crash_log_path() -> std::path::PathBuf {

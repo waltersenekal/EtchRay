@@ -1,10 +1,16 @@
-//! Encodes a vector job as a Ruida command stream.
+//! Encodes a Ruida job as a command stream.
 //!
 //! Structure follows the open-source MeerK40t `rdjob` writer: file header with
 //! bounds, per-layer settings table, then per-layer bodies of travel and cut
 //! moves, and a footer with the file checksum. The output is a list of
 //! individual commands (unscrambled), so the transport can split packets on
 //! command boundaries.
+//!
+//! Layers flagged [`RdLayer::scan`] are written as Ruida scan layers (work mode 2),
+//! the way LightBurn writes plain horizontal fill layers: the controller runs the
+//! scan acceleration itself, so stock overscan is not needed. The byte sequence
+//! follows KizamuBeam's LightBurn-compared Ruida scan-layer writer
+//! (GPL-3.0-or-later; see NOTICE).
 
 use crate::codec::{encode14, encode35, encode_color, encode_coord, encode_power, encode_speed};
 
@@ -18,6 +24,8 @@ pub struct RdLayer {
     pub max_power: f64,
     pub color: [u8; 3],
     pub air_assist: bool,
+    /// Plain horizontal scan fill: write as a Ruida scan layer (work mode 2).
+    pub scan: bool,
     /// Polylines in order. Closed shapes must repeat their first point at the end.
     pub paths: Vec<RdPath>,
 }
@@ -42,6 +50,8 @@ const MAX_RELATIVE: i64 = 8191;
 struct Writer {
     cmds: Vec<Vec<u8>>,
     pos: Option<(i64, i64)>,
+    /// Total laser-on path length in µm (for the scan-layer footer).
+    cut_len: f64,
 }
 
 impl Writer {
@@ -49,13 +59,16 @@ impl Writer {
         self.cmds.push(parts.concat());
     }
 
-    fn xy(&mut self, op_abs: u8, op_rel: u8, op_rel_x: u8, op_rel_y: u8, to: (i64, i64)) {
+    fn xy(&mut self, op_abs: u8, op_rel: u8, op_rel_x: u8, op_rel_y: u8, to: (i64, i64), laser: bool) {
         let (dx, dy) = match self.pos {
             Some((x, y)) => (to.0 - x, to.1 - y),
             None => (i64::MAX, i64::MAX),
         };
         if dx == 0 && dy == 0 {
             return;
+        }
+        if laser && self.pos.is_some() {
+            self.cut_len += (dx as f64).hypot(dy as f64);
         }
         if dx.abs() > MAX_RELATIVE || dy.abs() > MAX_RELATIVE {
             self.cmd(&[&[op_abs], &encode_coord(to.0), &encode_coord(to.1)]);
@@ -70,11 +83,45 @@ impl Writer {
     }
 
     fn travel(&mut self, to: (i64, i64)) {
-        self.xy(0x88, 0x89, 0x8A, 0x8B, to);
+        self.xy(0x88, 0x89, 0x8A, 0x8B, to, false);
     }
 
     fn cut(&mut self, to: (i64, i64)) {
-        self.xy(0xA8, 0xA9, 0xAA, 0xAB, to);
+        self.xy(0xA8, 0xA9, 0xAA, 0xAB, to, true);
+    }
+
+    /// Scan-layer travel: plain relative move (0x89), or absolute when forced or too far.
+    fn scan_travel(&mut self, to: (i64, i64), force_abs: &mut bool) {
+        let (dx, dy) = match self.pos {
+            Some((x, y)) => (to.0 - x, to.1 - y),
+            None => (i64::MAX, i64::MAX),
+        };
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        if *force_abs || dx.abs() > MAX_RELATIVE || dy.abs() > MAX_RELATIVE {
+            self.cmd(&[&[0x88], &encode_coord(to.0), &encode_coord(to.1)]);
+        } else {
+            self.cmd(&[&[0x89], &encode14(dx), &encode14(dy)]);
+        }
+        self.pos = Some(to);
+        *force_abs = false;
+    }
+
+    /// Scan-layer cut: every scan line is one absolute cut (0xA8).
+    fn scan_cut(&mut self, to: (i64, i64)) {
+        let (dx, dy) = match self.pos {
+            Some((x, y)) => (to.0 - x, to.1 - y),
+            None => (i64::MAX, i64::MAX),
+        };
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        if self.pos.is_some() {
+            self.cut_len += (dx as f64).hypot(dy as f64);
+        }
+        self.cmd(&[&[0xA8], &encode_coord(to.0), &encode_coord(to.1)]);
+        self.pos = Some(to);
     }
 
     fn layer_end(&mut self) {
@@ -93,10 +140,19 @@ fn bounds<'a>(points: impl Iterator<Item = &'a (i64, i64)>) -> Option<Bounds> {
     })
 }
 
+/// Whether a layer can safely be written as a scan layer: only straight horizontal laser spans.
+fn can_be_scan(layer: &RdLayer) -> bool {
+    layer.scan
+        && layer.paths.iter().any(|p| p.laser && p.points.len() >= 2)
+        && layer.paths.iter().all(|p| p.points.len() < 2 || !p.laser || (p.points.len() == 2 && p.points[0].1 == p.points[1].1))
+}
+
 /// Builds the command stream for `layers`. Returns `None` if there is nothing to cut.
 pub fn encode_job(layers: &[RdLayer]) -> Option<Vec<Vec<u8>>> {
     let layers: Vec<&RdLayer> = layers.iter().filter(|l| l.paths.iter().any(|p| p.laser && p.points.len() >= 2)).collect();
     let ((min_x, min_y), (max_x, max_y)) = bounds(layers.iter().flat_map(|l| l.paths.iter().flat_map(|p| &p.points)))?;
+    let scan_flags: Vec<bool> = layers.iter().map(|l| can_be_scan(l)).collect();
+    let any_scan = scan_flags.iter().any(|&s| s);
     let mut w = Writer::default();
     let pair = |a: i64, b: i64| [encode_coord(a), encode_coord(b)].concat();
 
@@ -126,7 +182,7 @@ pub fn encode_job(layers: &[RdLayer]) -> Option<Vec<Vec<u8>>> {
         w.cmd(&[&[0xC6, 0x41, p], &encode_power(0.0)]);
         w.cmd(&[&[0xC6, 0x42, p], &encode_power(0.0)]);
         w.cmd(&[&[0xCA, 0x06, p], &encode_color(layer.color)]);
-        w.cmd(&[&[0xCA, 0x41, p, 0x00]]); // work mode: vector
+        w.cmd(&[&[0xCA, 0x41, p, if scan_flags[part] { 0x02 } else { 0x00 }]]); // work mode: vector / scan
         w.cmd(&[&[0xE7, 0x52, p], &pair(lx0, ly0)]);
         w.cmd(&[&[0xE7, 0x53, p], &pair(lx1, ly1)]);
         w.cmd(&[&[0xE7, 0x61, p], &pair(lx0, ly0)]);
@@ -156,35 +212,136 @@ pub fn encode_job(layers: &[RdLayer]) -> Option<Vec<Vec<u8>>> {
     // --- Layer bodies.
     for (part, layer) in layers.iter().enumerate() {
         if part > 0 {
-            w.layer_end();
+            // A scan layer is closed differently from a vector layer.
+            let prev_scan = scan_flags[part - 1];
+            let next_scan = scan_flags[part];
+            if prev_scan && next_scan {
+                w.cmd(&[&[0xE7, 0x00]]);
+            } else {
+                w.layer_end();
+            }
         }
-        w.cmd(&[&[0xCA, 0x02, part as u8]]); // layer number
-        w.cmd(&[&[0xCA, 0x01, 0x10]]); // laser device 0
-        w.cmd(&[&[0xCA, 0x01, if layer.air_assist { 0x13 } else { 0x12 }]]);
-        w.cmd(&[&[0xC9, 0x02], &encode_speed(layer.speed)]);
-        w.cmd(&[&[0xC6, 0x12], &encode35(0)]); // laser on delay
-        w.cmd(&[&[0xC6, 0x13], &encode35(0)]); // laser off delay
-        w.cmd(&[&[0xC6, 0x01], &encode_power(layer.min_power)]);
-        w.cmd(&[&[0xC6, 0x02], &encode_power(layer.max_power)]);
-        w.cmd(&[&[0xC6, 0x21], &encode_power(0.0)]);
-        w.cmd(&[&[0xC6, 0x22], &encode_power(0.0)]);
-        w.cmd(&[&[0xCA, 0x03, 0x01]]); // enable laser tube
-        for path in layer.paths.iter().filter(|p| p.points.len() >= 2) {
-            w.travel(path.points[0]);
-            for &pt in &path.points[1..] {
-                if path.laser {
-                    w.cut(pt);
-                } else {
-                    w.travel(pt);
+        if scan_flags[part] {
+            let idx = part as u8;
+            w.cmd(&[&[0xCA, 0x01, 0x01]]);
+            w.cmd(&[&[0xCA, 0x02, idx]]);
+            w.cmd(&[&[0xCA, 0x01, 0x30]]);
+            w.cmd(&[&[0xCA, 0x01, 0x10]]); // laser device 0
+            w.cmd(&[&[0xCA, 0x01, if layer.air_assist { 0x13 } else { 0x12 }]]);
+            w.cmd(&[&[0xC9, 0x02], &encode_speed(layer.speed)]);
+            w.cmd(&[&[0xC6, 0x01], &encode_power(layer.min_power)]);
+            w.cmd(&[&[0xC6, 0x02], &encode_power(layer.max_power)]);
+            w.cmd(&[&[0xC6, 0x12], &encode35(0)]); // laser on delay
+            w.cmd(&[&[0xC6, 0x13], &encode35(0)]); // laser off delay
+            w.cmd(&[&[0xCA, 0x03, 0x01]]); // enable laser tube
+            let mut force_abs = true;
+            for path in layer.paths.iter().filter(|p| p.points.len() >= 2) {
+                w.scan_travel(path.points[0], &mut force_abs);
+                for &pt in &path.points[1..] {
+                    if path.laser {
+                        w.scan_cut(pt);
+                    } else {
+                        w.scan_travel(pt, &mut force_abs);
+                    }
+                }
+            }
+        } else {
+            w.cmd(&[&[0xCA, 0x02, part as u8]]); // layer number
+            w.cmd(&[&[0xCA, 0x01, 0x10]]); // laser device 0
+            w.cmd(&[&[0xCA, 0x01, if layer.air_assist { 0x13 } else { 0x12 }]]);
+            w.cmd(&[&[0xC9, 0x02], &encode_speed(layer.speed)]);
+            w.cmd(&[&[0xC6, 0x12], &encode35(0)]); // laser on delay
+            w.cmd(&[&[0xC6, 0x13], &encode35(0)]); // laser off delay
+            w.cmd(&[&[0xC6, 0x01], &encode_power(layer.min_power)]);
+            w.cmd(&[&[0xC6, 0x02], &encode_power(layer.max_power)]);
+            w.cmd(&[&[0xC6, 0x21], &encode_power(0.0)]);
+            w.cmd(&[&[0xC6, 0x22], &encode_power(0.0)]);
+            w.cmd(&[&[0xCA, 0x03, 0x01]]); // enable laser tube
+            for path in layer.paths.iter().filter(|p| p.points.len() >= 2) {
+                w.travel(path.points[0]);
+                for &pt in &path.points[1..] {
+                    if path.laser {
+                        w.cut(pt);
+                    } else {
+                        w.travel(pt);
+                    }
                 }
             }
         }
     }
 
-    // --- Footer: layer end, file checksum (including the EOF byte), EOF.
-    w.layer_end();
+    // --- Footer: layer end, optional scan totals, file checksum (including the EOF byte), EOF.
+    if scan_flags.last() == Some(&true) {
+        w.cmd(&[&[0xE7, 0x00]]);
+    } else {
+        w.layer_end();
+    }
+    if any_scan {
+        let len = encode35((w.cut_len / 1000.0).round() as i64);
+        w.cmd(&[&[0xEB, 0xE7, 0x00, 0xDA, 0x01, 0x06, 0x20], &len, &len]);
+    }
     let sum: i64 = w.cmds.iter().flatten().map(|&b| b as i64).sum::<i64>() + 0xD7;
     w.cmd(&[&[0xE5, 0x05], &encode35(sum)]);
     w.cmd(&[&[0xD7]]);
     Some(w.cmds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(cmds: &[Vec<u8>]) -> Vec<u8> {
+        cmds.iter().flatten().copied().collect()
+    }
+
+    #[test]
+    fn scan_layers_use_work_mode_2_and_absolute_cuts() {
+        let scan = RdLayer {
+            speed: 100.0,
+            min_power: 20.0,
+            max_power: 20.0,
+            color: [255, 0, 0],
+            air_assist: false,
+            scan: true,
+            paths: vec![
+                RdPath { points: vec![(0, 0), (10000, 0)], laser: false },
+                RdPath::cut(vec![(0, 0), (10000, 0)]),
+                RdPath { points: vec![(10000, 0), (10000, 1000)], laser: false },
+                RdPath::cut(vec![(10000, 1000), (0, 1000)]),
+            ],
+        };
+        let cmds = encode_job(&[scan]).expect("job");
+        let bytes = flat(&cmds);
+        assert!(bytes.windows(4).any(|w| w == [0xCA, 0x41, 0x00, 0x02]), "scan work mode");
+        // Layer start sequence for a scan layer.
+        assert!(bytes.windows(5).any(|w| w == [0xCA, 0x01, 0x01, 0xCA, 0x02]), "scan layer start");
+        // Every laser cut is an absolute A8 command; two scan lines.
+        let cuts = cmds.iter().filter(|c| c.first() == Some(&0xA8)).count();
+        assert_eq!(cuts, 2);
+        // Relative travel between the lines (0x89), not a vector axis-only move.
+        assert!(cmds.iter().any(|c| c.first() == Some(&0x89)), "relative travel");
+        // Scan footer carries the total laser-on length (2 × 10 mm = 20 mm).
+        assert!(bytes.windows(7).any(|w| w == [0xEB, 0xE7, 0x00, 0xDA, 0x01, 0x06, 0x20]), "scan footer");
+        let footer = &cmds[cmds.len() - 3];
+        assert_eq!(footer.len(), 17);
+        assert_eq!(crate::codec::decode35(footer[7..12].try_into().unwrap()), 20);
+        assert_eq!(cmds.last().unwrap(), &vec![0xD7]);
+    }
+
+    #[test]
+    fn non_horizontal_or_vector_layers_stay_vector() {
+        let layer = RdLayer {
+            speed: 100.0,
+            min_power: 20.0,
+            max_power: 20.0,
+            color: [255, 0, 0],
+            air_assist: false,
+            scan: true,
+            paths: vec![RdPath::cut(vec![(0, 0), (10000, 1000)])],
+        };
+        assert!(!can_be_scan(&layer));
+        let bytes = flat(&encode_job(&[layer]).unwrap());
+        assert!(bytes.windows(4).any(|w| w == [0xCA, 0x41, 0x00, 0x00]));
+        assert!(!bytes.windows(7).any(|w| w == [0xEB, 0xE7, 0x00, 0xDA, 0x01, 0x06, 0x20]));
+    }
 }

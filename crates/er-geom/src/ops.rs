@@ -106,7 +106,8 @@ pub fn boolean_polygons(paths: &[BezPath], op: BooleanOp) -> Option<BezPath> {
         BooleanOp::Subtract => acc.difference(r),
         BooleanOp::Intersect => acc.intersection(r),
     });
-    Some(region_to_path(&result))
+    let out = region_to_path(&result);
+    crate::valid_closed_path(&out).then_some(out)
 }
 
 /// The filled region of a set of closed shapes: their union, except that a shape lying entirely
@@ -178,7 +179,7 @@ pub fn fill_region(paths: &[BezPath]) -> MultiPolygon<f64> {
 /// [`fill_region`] as a path of outer rings and holes. `None` if nothing is left to fill.
 pub fn fill_path(paths: &[BezPath]) -> Option<BezPath> {
     let out = region_to_path(&fill_region(paths));
-    (!out.elements().is_empty()).then_some(out)
+    (!out.elements().is_empty() && crate::valid_closed_path(&out)).then_some(out)
 }
 
 /// Offsets the closed region of `path` outward (positive) or inward (negative) by `distance` mm, with round corners.
@@ -188,7 +189,7 @@ pub fn offset(path: &BezPath, distance: f64) -> Option<BezPath> {
         return None;
     }
     let out = region_to_path(&r.buffer(distance));
-    (!out.elements().is_empty()).then_some(out)
+    (!out.elements().is_empty() && crate::valid_closed_path(&out)).then_some(out)
 }
 
 /// How much an offset-fill step may simplify the ring it works from, in mm. Below what the laser
@@ -251,7 +252,8 @@ pub fn stencil_bridges(path: &BezPath, width: f64, horizontal: bool) -> Option<B
     if strips.is_empty() {
         return None;
     }
-    Some(region_to_path(&r.difference(&MultiPolygon::new(strips))))
+    let out = region_to_path(&r.difference(&MultiPolygon::new(strips)));
+    crate::valid_closed_path(&out).then_some(out)
 }
 
 /// A cut line around everything in `paths` (stickers, magnets, badges): the regions merged, grown
@@ -264,7 +266,7 @@ pub fn contour(paths: &[BezPath], distance: f64) -> Option<BezPath> {
     // Pieces nested inside another piece's outline are covered by it.
     let outer = outer.0.iter().fold(MultiPolygon::new(vec![]), |acc, p| acc.union(&MultiPolygon::new(vec![p.clone()])));
     let out = region_to_path(&outer);
-    (!out.elements().is_empty()).then_some(out)
+    (!out.elements().is_empty() && crate::valid_closed_path(&out)).then_some(out)
 }
 
 /// The parts of the open (and closed) lines of `path` that lie inside the region of `inside`, as
@@ -341,6 +343,28 @@ mod tests {
         // The first ring is half an interval in, so it has less area than the shape itself.
         let rings = inward_rings(&ring(0.0, 0.0, 10.0, 10.0), 1.0, 1000);
         assert!(area(&rings[0]) < 100.0);
+    }
+
+    #[test]
+    fn validation_rejects_malformed_and_nonfinite_paths() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((10.0, 0.0));
+        path.line_to((10.0, 10.0));
+        path.close_path();
+        assert!(crate::valid_path(&path));
+        assert!(crate::valid_closed_path(&path));
+
+        let mut open = BezPath::new();
+        open.move_to((0.0, 0.0));
+        open.line_to((10.0, 0.0));
+        assert!(crate::valid_path(&open));
+        assert!(!crate::valid_closed_path(&open));
+
+        let mut nan = BezPath::new();
+        nan.move_to((0.0, 0.0));
+        nan.line_to((f64::NAN, 0.0));
+        assert!(!crate::valid_path(&nan));
     }
 
     #[test]

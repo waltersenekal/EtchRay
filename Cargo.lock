@@ -1823,24 +1823,27 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "er-bsl"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "rusb",
 ]
 
 [[package]]
 name = "er-camera"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "er-geom",
+ "image",
  "nokhwa",
  "objc",
  "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
 name = "er-doc"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "base64",
  "er-geom",
@@ -1850,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "er-galvo"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "er-bsl",
  "rusb",
@@ -1859,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "er-geom"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "geo",
  "kurbo",
@@ -1870,7 +1873,7 @@ dependencies = [
 
 [[package]]
 name = "er-grbl"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "serialport",
@@ -1878,7 +1881,7 @@ dependencies = [
 
 [[package]]
 name = "er-io"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "barcoders",
  "csv",
@@ -1899,7 +1902,7 @@ dependencies = [
 
 [[package]]
 name = "er-job"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "er-doc",
  "er-geom",
@@ -1909,7 +1912,7 @@ dependencies = [
 
 [[package]]
 name = "er-k40"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "er-k40-core",
  "er-k40-i18n",
@@ -1918,15 +1921,15 @@ dependencies = [
 
 [[package]]
 name = "er-k40-core"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "er-k40-i18n"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "er-lp2"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "serialport",
@@ -1934,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "er-moshi"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "er-k40",
  "serde",
@@ -1942,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "er-newly"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "rusb",
  "serde",
@@ -1950,14 +1953,14 @@ dependencies = [
 
 [[package]]
 name = "er-raster"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "image",
 ]
 
 [[package]]
 name = "er-ruida"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "serialport",
@@ -1981,11 +1984,12 @@ checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
 name = "etchray"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "base64",
  "chrono",
  "eframe",
+ "egui",
  "er-camera",
  "er-doc",
  "er-galvo",
@@ -2015,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "etchrayd"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "argon2",
  "axum",

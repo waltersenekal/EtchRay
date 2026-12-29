@@ -79,10 +79,14 @@ pub enum Dialect {
     Marlin,
     /// User-defined commands.
     Custom,
+    /// xTool D1 family over USB: GRBL-like, but no `$J=` jogs, no real-time `?` status and
+    /// queued motion only runs after M2. See [`Dialect::grbl_like`]. Protocol behaviour follows
+    /// KizamuBeam's xTool driver (GPL-3.0-or-later; see NOTICE) and OpenBurn (MIT).
+    XTool,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 5] = [Dialect::Grbl, Dialect::GrblM3, Dialect::Smoothieware, Dialect::Marlin, Dialect::Custom];
+    pub const ALL: [Dialect; 6] = [Dialect::Grbl, Dialect::GrblM3, Dialect::Smoothieware, Dialect::Marlin, Dialect::XTool, Dialect::Custom];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -90,6 +94,7 @@ impl Dialect {
             Dialect::GrblM3 => "GRBL-M3",
             Dialect::Smoothieware => "Smoothieware",
             Dialect::Marlin => "Marlin",
+            Dialect::XTool => "xTool (USB)",
             Dialect::Custom => "Custom G-code",
         }
     }
@@ -97,15 +102,31 @@ impl Dialect {
     /// The S value meaning full power, by convention.
     pub fn default_s_max(self) -> f64 {
         match self {
-            Dialect::Grbl | Dialect::GrblM3 | Dialect::Custom => 1000.0,
+            Dialect::Grbl | Dialect::GrblM3 | Dialect::XTool | Dialect::Custom => 1000.0,
             Dialect::Smoothieware => 1.0,
             Dialect::Marlin => 255.0,
         }
     }
 
-    /// GRBL-style real-time commands and character-counting flow control.
+    /// GRBL 1.1 laser dialect, including `$` settings support.
     pub fn is_grbl(self) -> bool {
         matches!(self, Dialect::Grbl | Dialect::GrblM3)
+    }
+
+    /// GRBL-style protocol: character-counting flow control and real-time `!`, `~`, Ctrl-X.
+    /// xTool belongs here, but does not support `$J=` or the real-time `?` status byte.
+    pub fn grbl_like(self) -> bool {
+        matches!(self, Dialect::Grbl | Dialect::GrblM3 | Dialect::XTool)
+    }
+
+    /// Answers the real-time `?` byte with a status report that names its state.
+    pub fn has_realtime_status(self) -> bool {
+        matches!(self, Dialect::Grbl | Dialect::GrblM3 | Dialect::Smoothieware)
+    }
+
+    /// xTool D1 family: poll `?` as a line only while idle; its reply has no state word.
+    pub fn is_xtool(self) -> bool {
+        matches!(self, Dialect::XTool)
     }
 }
 
@@ -198,7 +219,7 @@ fn dwell(d: Dialect, ms: f64) -> String {
 /// for the pause and back to M4 after.
 fn hold_on(d: Dialect, c: &CustomGcode, s: &str, ms: f64) -> Vec<String> {
     match d {
-        Dialect::Grbl => vec![format!("M3 S{s}"), dwell(d, ms), format!("M4 S{s}")],
+        Dialect::Grbl | Dialect::XTool => vec![format!("M3 S{s}"), dwell(d, ms), format!("M4 S{s}")],
         Dialect::GrblM3 => vec![format!("M3 S{s}"), dwell(d, ms)],
         Dialect::Custom if c.inline_power => vec![format!("{} S{s}", c.laser_on), dwell(d, ms)],
         // The laser is already on (switched on by command before the burn).
@@ -237,7 +258,7 @@ pub fn generate(layers: &[GrblLayer], options: &GcodeOptions) -> Vec<String> {
     };
     out.extend(gcode_lines(&options.start_gcode));
     match d {
-        Dialect::Grbl => out.push("M4 S0".into()),
+        Dialect::Grbl | Dialect::XTool => out.push("M4 S0".into()),
         Dialect::GrblM3 => out.push("M3 S0".into()),
         Dialect::Custom if c.inline_power => out.push(format!("{} S0", c.laser_on)),
         _ => {}
@@ -349,6 +370,10 @@ pub fn generate(layers: &[GrblLayer], options: &GcodeOptions) -> Vec<String> {
         out.push(air_off.to_string());
     }
     out.extend(gcode_lines(&options.end_gcode));
+    if d == Dialect::XTool {
+        // xTool only runs the queued motion when it sees the program end.
+        out.push("M2".into());
+    }
     if d == Dialect::Custom {
         out.extend(gcode_lines(&c.end));
     }
@@ -373,6 +398,16 @@ mod rotary_tests {
             delay_off: 0.0,
             paths: vec![GrblPath { points: vec![(0.0, 0.0), (10.0, 20.0)], power: 1.0 }],
         }
+    }
+
+    #[test]
+    fn xtool_jobs_end_with_m2_and_use_dynamic_power() {
+        let layer = layer();
+        let options = GcodeOptions { dialect: Dialect::XTool, ..GcodeOptions::default() };
+        let out = generate(std::slice::from_ref(&layer), &options);
+        assert_eq!(&out[..3], ["G21", "G90", "M4 S0"]);
+        assert_eq!(&out[out.len() - 2..], ["M5", "M2"]);
+        assert!(out.iter().any(|l| l.starts_with("G1 X10 Y20")), "{out:?}");
     }
 
     #[test]

@@ -393,7 +393,7 @@ const GRAY_LEVELS: f32 = 32.0;
 
 /// Burn segments for an image, one row per interval, mapped through the shape's transform.
 /// Dithered modes burn dark runs at full power; grayscale merges runs of equal power level.
-pub(crate) fn image_paths(shape: &Shape, settings: &Layer) -> Result<Vec<JobPath>, String> {
+pub fn image_paths(shape: &Shape, settings: &Layer) -> Result<Vec<JobPath>, String> {
     let ShapeKind::Image { width, height, .. } = &shape.kind else { return Ok(Vec::new()) };
     // Per-pixel power fraction (0 = skip).
     let (cols, rows, power): (usize, usize, Vec<f32>) = if settings.dither == DitherMode::Grayscale {

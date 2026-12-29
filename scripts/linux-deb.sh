@@ -54,44 +54,13 @@ for size in 16 24 32 48 64 128 256; do
     [ -f "$src" ] || die "missing icon: $src"
     dir="$STAGE/usr/share/icons/hicolor/${size}x${size}/apps"
     mkdir -p "$dir"
-    install -m 644 "$src" "$dir/org.etchray.EtchRay.png"
+    install -m 644 "$src" "$dir/com.etchray.EtchRay.png"
 done
 
-cat > "$STAGE/usr/share/applications/org.etchray.EtchRay.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=EtchRay
-GenericName=Laser cutter software
-Comment=Design, prepare and run jobs on laser cutters and engravers
-Exec=/usr/bin/etchray %f
-Icon=org.etchray.EtchRay
-Terminal=false
-Categories=Graphics;Engineering;
-Keywords=laser;lasercut;engrave;cut;svg;dxf;
-StartupNotify=true
-StartupWMClass=org.etchray.EtchRay
-EOF
-
-cat > "$STAGE/usr/share/metainfo/org.etchray.EtchRay.metainfo.xml" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<component type="desktop-application">
-  <id>org.etchray.EtchRay</id>
-  <name>EtchRay</name>
-  <summary>Design, prepare and run jobs on laser cutters and engravers</summary>
-  <project_license>GPL-3.0-or-later</project_license>
-  <url type="homepage">https://etchray.com/</url>
-  <url type="bugtracker">https://github.com/waltersenekal/EtchRay/issues</url>
-  <url type="help">https://etchray.com/manual.html</url>
-  <launchable type="desktop-id">org.etchray.EtchRay.desktop</launchable>
-  <description>
-    <p>EtchRay is a free desktop application for laser cutters and engravers. Draw or import a design, assign cut, fill and image settings by layer, preview the toolpath, then frame and run the job.</p>
-  </description>
-  <releases>
-    <release version="$VERSION" date="$(date -u +%Y-%m-%d)"/>
-  </releases>
-</component>
-EOF
+install -m 644 "$ROOT/packaging/linux/com.etchray.EtchRay.desktop" "$STAGE/usr/share/applications/com.etchray.EtchRay.desktop"
+sed -e "s/{{VERSION}}/${VERSION}/g" -e "s/{{DATE}}/$(date -u +%Y-%m-%d)/g" \
+    "$ROOT/packaging/linux/com.etchray.EtchRay.metainfo.xml" \
+    > "$STAGE/usr/share/metainfo/com.etchray.EtchRay.metainfo.xml"
 
 cp "$ROOT/README.md" "$ROOT/CHANGELOG.md" "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/docs/manual/EtchRay-User-Manual.pdf" "$STAGE/usr/share/doc/etchray/"
 [ -f "$ROOT/docs/manual/EtchRay-User-Manual.pdf" ] || die "missing docs/manual/EtchRay-User-Manual.pdf"
@@ -175,7 +144,7 @@ install_desktop_shortcut() {
         return 0
     fi
     dest="$desktop/EtchRay.desktop"
-    cp /usr/share/applications/org.etchray.EtchRay.desktop "$dest"
+    cp /usr/share/applications/com.etchray.EtchRay.desktop "$dest"
     group=$(id -gn "$user" 2>/dev/null || true)
     if [ -n "$group" ]; then
         chown "$user:$group" "$dest" 2>/dev/null || true

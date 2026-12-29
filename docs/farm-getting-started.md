@@ -1,6 +1,6 @@
 # EtchRay Farm — getting started
 
-**Status: included in EtchRay 0.3.6.** The farm server, browser console and Docker/Caddy setup ship
+**Status: included in EtchRay 0.3.7.** The farm server, browser console and Docker/Caddy setup ship
 in the `EtchRayFarm-<version>-linux-x86_64.tar.gz` release bundle together with the desktop app.
 Expect rough edges, and please send feedback (see [Feedback](#feedback) at the end).
 
@@ -35,29 +35,54 @@ Wi-Fi or restarting a browser never stops a cut.
 
 ## 2. Start the server
 
-Download `EtchRayFarm-0.3.6-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
+### Option A: published Docker image (no local build)
+
+Every release publishes the farm image to GitHub Container Registry as
+`ghcr.io/waltersenekal/etchray-farm:<version>` (also tagged `:latest`). On the farm PC:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/waltersenekal/EtchRay/main/docker/compose.published.yaml
+docker compose -f compose.published.yaml up -d
+```
+
+That compose file already includes Caddy and host networking. To pin a release instead of tracking
+`latest`:
+
+```sh
+ETCHRAY_FARM_VERSION=0.3.7 docker compose -f compose.published.yaml up -d
+```
+
+### Option B: release bundle
+
+Download `EtchRayFarm-0.3.7-linux-x86_64.tar.gz` from the EtchRay releases page, unpack it and start
 the bundled stack:
 
 ```sh
-tar xzf EtchRayFarm-0.3.6-linux-x86_64.tar.gz
-cd EtchRayFarm-0.3.6-linux-x86_64
+tar xzf EtchRayFarm-0.3.7-linux-x86_64.tar.gz
+cd EtchRayFarm-0.3.7-linux-x86_64
 docker compose -f compose.yaml -f compose.host.yaml up -d --build
 ```
 
-Alternatively, from a source checkout of the current release branch:
+The bundle also includes `compose.published.yaml`, so `docker compose -f compose.published.yaml up -d`
+pulls the published image instead of building the bundled binaries.
+
+### Option C: source checkout
+
+From a source checkout of the current release branch:
 
 ```sh
-git clone -b release/V0_3_6 https://github.com/waltersenekal/EtchRay.git etchray
+git clone -b release/V0_3_7 https://github.com/waltersenekal/EtchRay.git etchray
 cd etchray
 docker compose -f docker/compose.yaml -f docker/compose.host.yaml up -d --build
 ```
 
 The host-networking file is the real deployment: it gives the container the host's network so it can
-reach Ruida controllers directly and Caddy can bind the configured ports. The first build takes a
-few minutes. The compose stack includes Caddy for HTTP/HTTPS; the daemon itself always listens on
-`8788` as the direct recovery path.
+reach Ruida controllers directly and Caddy can bind the configured ports. Building from source or
+the bundle takes a few minutes. Every option includes Caddy for HTTP/HTTPS; the daemon itself always
+listens on `8788` as the direct recovery path.
 
-Check that it is up (use the `-f docker/...` paths above when running from a source checkout):
+Check that it is up (use `-f compose.published.yaml` for option A, or `-f docker/...` from a source
+checkout):
 
 ```sh
 docker compose -f compose.yaml -f compose.host.yaml ps
@@ -84,7 +109,8 @@ docker run --rm -v etchray-farm_etchray-data:/data etchray-farm:dev --reset-admi
 docker start etchrayd-dev
 ```
 
-The command prints a new password. The volume name is `<compose project>_etchray-data`; check it with
+With the published image, use `ghcr.io/waltersenekal/etchray-farm:latest` in place of
+`etchray-farm:dev`. The command prints a new password. The volume name is `<compose project>_etchray-data`; check it with
 `docker inspect etchrayd-dev --format '{{range .Mounts}}{{.Name}}{{end}}'` if your project directory
 is not named `etchray-farm`.
 
@@ -260,6 +286,9 @@ docker start etchrayd-dev
 Update after a new release:
 
 ```sh
+# published image (pin the new version, or use latest):
+ETCHRAY_FARM_VERSION=0.3.7 docker compose -f compose.published.yaml up -d
+
 # bundle install: unpack the new EtchRayFarm-<version> archive, then run compose from it
 docker compose -f compose.yaml -f compose.host.yaml up -d --build
 

@@ -31,6 +31,8 @@ pub struct LbDevice {
     pub dtr: Option<bool>,
     /// (label, G-code) buttons.
     pub macros: Vec<(String, String)>,
+    /// Bidirectional scanning-offset table: (speed in mm/s, offset in mm).
+    pub scan_offsets: Vec<(f64, f64)>,
 }
 
 pub const EXTENSION: &str = "lbdev";
@@ -67,6 +69,21 @@ fn device(d: &Value) -> LbDevice {
         let upper = i.to_ascii_uppercase();
         (upper.starts_with("COM") && upper[3..].parse::<u32>().is_ok()) || i.starts_with("/dev/")
     });
+    // Scanning offsets: `ReverseIntervals: [{ Speed, LineShift, StartAdjust }]` on the device;
+    // `ScanOffsets` is the name of the same list in a `.lbso` export (LightBurn speed is mm/s).
+    let mut scan_offsets = Vec::new();
+    if let Some(list) = [d.get("ReverseIntervals"), d.get("ScanOffsets"), s.get("ScanOffsets")]
+        .into_iter()
+        .flatten()
+        .find_map(Value::as_array)
+    {
+        for q in list.iter().take(50) {
+            let (Some(speed), Some(offset)) = (number(q, "Speed"), number(q, "LineShift")) else { continue };
+            if speed.is_finite() && speed > 0.0 && offset.is_finite() && offset.abs() <= 20.0 {
+                scan_offsets.push((speed, offset));
+            }
+        }
+    }
     LbDevice {
         name: text(d, "DisplayName").or_else(|| text(d, "Name")).unwrap_or_else(|| "Imported laser".into()),
         driver: text(d, "Name").or_else(|| text(d, "ProfilePath")).unwrap_or_default(),
@@ -85,5 +102,20 @@ fn device(d: &Value) -> LbDevice {
         air_m7: flag(&s, "AirAssistM7").unwrap_or(false),
         dtr: flag(&s, "EnableDTR"),
         macros,
+        scan_offsets,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_lightburn_scanning_offset_table() {
+        let json = br#"{"DeviceList":[{"DisplayName":"Laser","Name":"GRBL","Width":400,"Height":400,
+            "ReverseIntervals":[{"Speed":100,"LineShift":0.25,"StartAdjust":0},{"Speed":200,"LineShift":0.6}],
+            "Settings":{"S_Scale":1000}}]}"#;
+        let d = &parse(json).unwrap()[0];
+        assert_eq!(d.scan_offsets, vec![(100.0, 0.25), (200.0, 0.6)]);
     }
 }

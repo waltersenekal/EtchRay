@@ -15,6 +15,7 @@ pub mod nest;
 pub mod nodes;
 pub mod ops;
 pub mod pathtools;
+pub mod printcut;
 pub mod shapelib;
 pub mod tiles;
 pub mod warp;
@@ -25,6 +26,67 @@ use kurbo::ParamCurveArclen as _;
 
 /// Default curve flattening tolerance, in mm.
 pub const TOLERANCE: f64 = 0.01;
+
+/// Structural validation before caching or handing geometry back to the document: every
+/// coordinate is finite and subpaths are well formed (no stray drawing command before a MoveTo
+/// or after a ClosePath). Empty paths are valid.
+pub fn valid_path(path: &BezPath) -> bool {
+    let finite = |p: Point| p.x.is_finite() && p.y.is_finite();
+    let mut open = false;
+    for el in path.elements() {
+        match *el {
+            PathEl::MoveTo(p) => {
+                // A MoveTo may begin a new subpath while the previous one is still open.
+                if !finite(p) {
+                    return false;
+                }
+                open = true;
+            }
+            PathEl::LineTo(p) => {
+                if !open || !finite(p) {
+                    return false;
+                }
+            }
+            PathEl::QuadTo(a, p) => {
+                if !open || !finite(a) || !finite(p) {
+                    return false;
+                }
+            }
+            PathEl::CurveTo(a, b, p) => {
+                if !open || !finite(a) || !finite(b) || !finite(p) {
+                    return false;
+                }
+            }
+            PathEl::ClosePath => {
+                if !open {
+                    return false;
+                }
+                open = false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether all subpaths of `path` are explicitly closed (empty paths count as closed).
+pub fn valid_closed_path(path: &BezPath) -> bool {
+    valid_path(path) && {
+        let mut open = false;
+        for el in path.elements() {
+            match el {
+                PathEl::MoveTo(_) => {
+                    if open {
+                        return false;
+                    }
+                    open = true;
+                }
+                PathEl::ClosePath => open = false,
+                _ => {}
+            }
+        }
+        !open
+    }
+}
 
 /// A rectangle centred on the origin, optionally with rounded corners.
 pub fn rect_path(width: f64, height: f64, corner_radius: f64) -> BezPath {

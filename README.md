@@ -26,7 +26,7 @@
 
 EtchRay is a desktop app for laser cutters and engravers. It covers the whole workflow in one window: draw or import a design, assign cut, fill and image settings by layer, preview the toolpath with a time estimate, then frame and run the job on the machine. It is free software under the GPL, with no accounts, paid tiers, telemetry or advertising, and anyone is welcome to use it and contribute to it.
 
-It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL, Marlin, Smoothieware, plus diode lasers like the LaserPecker LP2 Plus) and **galvo** fiber/UV/CO2 markers. It also opens **LightBurn** project files and device profiles, **RDWorks** projects and **LaserPecker Design Space** projects, so you can bring your existing work with you.
+It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL, xTool, Marlin, Smoothieware, plus diode lasers like the LaserPecker LP2 Plus) and **galvo** fiber/UV/CO2 markers. It also opens **LightBurn** project files and device profiles, **RDWorks** projects and **LaserPecker Design Space** projects, so you can bring your existing work with you.
 
 > [!WARNING]
 > EtchRay is in early development. Ruida over Ethernet has been run on real hardware (RDC6445G). The other drivers are tested against simulated controllers only. Lasers are dangerous: always supervise a running job, keep the lid closed, and keep a fire extinguisher nearby. See [Safety](#safety).
@@ -36,6 +36,9 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 
 > [!NOTE]
 > **Lineage:** EtchRay began as a fork of [BurnCraft](https://github.com/DnG-Crafts/BurnCraft) by DnG-Crafts and continues as an independent project. The original code and copyright remain with its authors under the GPL-3.0; see [NOTICE](NOTICE).
+
+> [!NOTE]
+> **Checkout what is new** In the [discussion->anounchments](https://github.com/waltersenekal/EtchRay/discussions/categories/announcements) i have included for each release video clips and or screenshots to showcase the changes
 
 ---
 
@@ -60,51 +63,46 @@ It drives **Ruida** DSP controllers (most CO2 lasers), **G-code** machines (GRBL
 
 ## New in this release
 
-### MCP servers for AI assistants
+### LightBurn-style Material Test
 
-EtchRay 0.3.6 adds an optional **Model Context Protocol** server to both the desktop app and the
-EtchRay Farm daemon. In the desktop app, open **Settings → MCP**, enable the local server at
-`http://127.0.0.1:8789/mcp`, copy its token, and connect an AI client such as OpenCode or Claude
-with the token as `Authorization: Bearer <token>`. Design tools create and edit shapes, text,
-layers and plans, run Design Check and return rendered PNG previews. Machine tools stay hidden
-until you tick **Work directly with your machines**; starting or resuming a laser job still asks
-for approval in an EtchRay window, while laser-off moving, homing, framing and connecting do not.
-Each tool can be toggled, and recent activity is shown in the settings tab.
+EtchRay 0.3.7 rebuilds **Tools → Material Test** as a LightBurn-style test grid with **Cut Test**
+and **Engrave Test** tabs. Pick **Speed**, **Power**, **Passes** or **Interval** independently for
+the horizontal and vertical sweeps, choose the number of steps, and set the fixed values for the
+remaining parameters. Cells can be Square, Heart, Skull, Alien, Diamond or Circle; Cut Test cuts
+each cell out with the Line recipe, and Engrave Test uses Fill (scan line), Fill (contour) or
+Image engraving. Heading, labels and axis names have their own marking intensity and speed, and
+**Add border** can leave off, mark or cut out a border around the whole test. The Preview updates
+with every change.
 
-The farm daemon serves MCP at `POST /mcp` using its existing API tokens, roles and audit trail.
-Admins enable machine control and choose which tools are offered under **Settings** in the farm
-console; starting or resuming a job still obeys each machine's start authority and service lock.
-
-### Reorderable layers
-
-Drag a layer by its handle in the **Cuts/Layers** panel, or right-click and choose **Move layer
-up** / **Move layer down**. The list is the processing order: the top layer cuts first. Jobs, Cut
-Order, the palette, the Move to Layer menu and MCP layer listing all follow the same order, and
-the custom order is saved in the `.etchray` project.
-
-### Clearer outline warnings and tabbed Settings
-
-Open lines and curves on **Line** layers are valid cut or score strokes and are no longer reported
-as broken outlines. EtchRay still warns about outlines that look closed but stop short of meeting
-(the gap is small compared with the path, or separate lines stop within 2 mm), and about closed
-outlines that are not joined. Every warning now has **Ignore** (saved with the project and
-undoable), and **Start** lists pending warnings and asks whether to continue before firing.
-
-The Settings window is split into **General**, **Appearance**, **Backup**, **Remote**, **Farm**
-and **MCP** tabs, anchored at the top-left so switching tabs only grows or shrinks the window down
-and right. See [Settings tabs and origin](docs/manual/manual.html#origin).
+Each tab keeps saved **Default** and named presets: Save as…, Rename…, Delete, Export…,
+Export all… and Import…; the last used test reopens next time, and saved tests are included in
+Settings → Backup → Export settings. The older speed × power, line-interval, focus and kerf
+patterns remain under **Tools → Material Test Old**. See [Material Test](docs/manual/manual.html#material-test).
 
 <p align="center">
-  <img src="assets/screenshots/settings-origin-fonts.png" alt="Tabbed EtchRay Settings window showing the General tab with units, machine origin, embedded fonts and startup updates" width="60%">
+  <img src="docs/manual/assets/test-patterns-dialog.png" alt="The Material Test window on Engrave Test showing the saved test dropdown, a skull contour grid with preview, labels, axis names and a marked border" width="70%">
 </p>
 
-### Self-install updates and Windows installer
+### Text settings in the Shape tab and a clearer Laser panel
 
-Update checks can install the new version the same way EtchRay was installed: an AppImage is saved
-alongside the old one, a portable executable or Windows zip is replaced in place, a Debian package
-is installed with apt, and the Windows installer runs silently when EtchRay restarts. Downloads
-are verified against the release's `SHA256SUMS.txt` first. Releases now also publish the Inno Setup
-`EtchRay-<version>-windows-x86_64-setup.exe`.
+Text options — font, height, letter and line spacing, alignment, bold, italic, upper case and
+welded — moved out of the top bar into the **Shape** tab whenever text is selected or the Text
+tool is active. The **Laser** panel is now ordered by task: connection, job placement, run
+controls, framing and preview. Labels are clearer too: **Position X/Y**, **Burn selected shapes
+only** and the **Layers** panel. Tooltips are also offset from the mouse pointer so they no longer
+cover the cursor or the control you are hovering.
+
+### Flatpak bundle, Farm Docker image and Windows icon fix
+
+Linux releases now include a single-file Flatpak bundle,
+`EtchRay-<version>-linux-x86_64.flatpak`, built from the Freedesktop 26.08 runtime with access
+for USB serial lasers, cameras, network controllers and user fonts. Flatpak builds update through
+Flatpak itself rather than replacing their own files, and the app ID is now
+`com.etchray.EtchRay`. The EtchRay Farm server is also published as a Docker image at
+`ghcr.io/waltersenekal/etchray-farm` (see [GitHub Packages](https://github.com/waltersenekal?tab=packages&repo_name=EtchRay));
+`docker/compose.published.yaml` runs the pulled image with host networking and Caddy. On Windows,
+monochrome symbol fonts are bundled so UI icons no longer depend on system font fallback, and
+discarding changes while closing no longer recreates the recovery backup.
 
 ---
 
@@ -112,21 +110,23 @@ are verified against the release's `SHA256SUMS.txt` first. Releases now also pub
 
 - **A full design environment:** shapes, paths, node editing, text in any installed font, booleans, offsets, arrays, nesting, alignment, barcodes and QR codes, image tracing.
 - **Layer-based cut settings:** Line, Fill, Fill + Line and Image modes with speed, power, passes, intervals, dithering, kerf, tabs, lead-ins, overscan and cross-hatching.
-- **Several controller families:** Ruida (Ethernet/USB), GRBL / Marlin / Smoothieware / custom G-code (USB serial or network TCP), BJJCZ galvo boards (USB) and the LaserPecker 2 (USB).
+- **Several controller families:** Ruida (Ethernet/USB), GRBL / xTool / Marlin / Smoothieware / custom G-code (USB serial or network TCP), BJJCZ galvo boards (USB) and the LaserPecker 2 (USB). Ruida plain horizontal fills are sent as native scan layers, GRBL jobs are checked against the controller's reported work offset (WCO) as well as the bed, scanning offset can follow a speed table (imported from LightBurn `.lbdev` `ReverseIntervals`), and FluidNC jobs can be uploaded to SD/flash through its web interface and run by the controller (`$SD/Run` / `$LocalFS/Run`, progress from `SD:`).
 - **Machine profiles and discovery:** keep a list of lasers, switch between them, find controllers over USB or the network with **Find My Laser**, import LightBurn `.lbdev` device files and `.lbzip` exports (for example the ones LaserPecker publishes), and export your machines to EtchRay `.erdev` files to move them to another computer.
 - **EtchRay Farm release bundle:** an always-on server with a browser console that owns several lasers (GRBL including network and USB serial, Ruida over Ethernet or USB, galvo and LaserPecker 2), one queue per machine and a human Start gate, plus **Send to Farm** in the desktop to plan and queue a design. Queues, history and plans survive a restart, and the Linux release includes the farm server, web console and Docker/Caddy bundle. See [the getting-started guide](docs/farm-getting-started.md).
 - **Opens LightBurn files:** `.lbrn2` / `.lbrn` projects open with their layers, shapes, groups, images and editable text.
 - **Opens RDWorks files:** `.rld` projects saved by RDWorks V8 open with their layers (colour, mode, speed, power, output), lines and curves, text, pictures and groups.
 - **Opens LaserPecker Design Space files:** `.lp2` projects open with their shapes, text, pictures and groups on Fill, Picture, Line and Cut layers, with each layer's depth, power, passes and resolution.
-- **Accurate preview:** see every burn, overscan and travel move with a scrubber and a time estimate before you fire the laser, or play the job as a simulation. With rotary enabled, Preview shows the job on a turning cylinder instead of a flat bed.
-- **Check Design:** finds near-closed outlines, duplicates, shared edges, tiny leftovers and shapes off the bed before a job, with one-click fixes and **Ignore** for intentional warnings. Open lines and curves on Line layers are valid strokes; a box or loop with a small gap, or lines that meet end to end without being joined, are reported with the exact spot to zoom to and a safe **Join**, **Close** or **Ignore** action. Double-click a problem (in the check window, or the warning in the status bar) to jump to it and again to step through the rest. Starting a job with pending warnings asks whether to continue.
+- **Accurate preview:** see every burn, overscan and travel move with a scrubber and a time estimate before you fire the laser, or play the job as a simulation. With rotary enabled, Preview shows the job on a turning cylinder instead of a flat bed; a **3D view** tilts the bed and job as an orbitable slab in Lines or Realistic mode.
+- **Check Design:** finds near-closed outlines, duplicates, shared edges, tiny leftovers, shapes off the bed and holes that would close up under the layer kerf before a job, with one-click fixes and **Ignore** for intentional warnings. Geometry operations and effects validate their paths (finite coordinates, well-formed closed subpaths) before results are cached or handed back to the document, falling back to the unchanged source rather than accepting malformed geometry. Open lines and curves on Line layers are valid strokes; a box or loop with a small gap, or lines that meet end to end without being joined, are reported with the exact spot to zoom to and a safe **Join**, **Close** or **Ignore** action. Double-click a problem (in the check window, or the warning in the status bar) to jump to it and again to step through the rest. Starting a job with pending warnings asks whether to continue.
 - **Variable text:** serial numbers, dates and CSV merge for batches of tags, labels and name plates.
-- **Camera overlay:** line up designs on the material using a webcam over the bed.
-- **Box generator:** finger-jointed boxes and living hinges, sized by inside or outside dimensions, with kerf compensation.
+- **Camera overlay:** line up designs on the material using a local webcam or a network camera (HTTP MJPEG/JPEG snapshot natively, RTSP/RTMP with ffmpeg), with residual offset/scale/rotation fine tuning and portable JSON camera profiles.
+- **Print and Cut:** add three registration marks around the design or selection, print/export at 100%, measure the printed mark centres with the laser head, and align the design by rigid, uniform-scale or affine fit (with residual and print-scale warnings). Marks are never sent to the laser.
+- **Box generator:** finger-jointed boxes and living hinges, sized by inside or outside dimensions, with kerf compensation and joint-fit warnings against the narrowest finger.
 - **External tools:** **External Tools → boxes.py** opens the public [boxes.py](https://boxes.hackerspace-bamberg.de/) box generator in your browser. EtchRay is not affiliated with boxes.py — we just love what they made and take no credit for their work.
 - **Rotary support:** engrave around tumblers, glasses and other cylinders with a roller or chuck. Set diameter/circumference, workpiece height, direction and orientation; see the work area on the canvas with centre/quarter guides and preview it on a turning cylinder; jobs are clipped to the rotary area.
 - **MCP server:** optional local Model Context Protocol server for AI assistants with document editing, preview images, machine tools gated by a risk agreement, per-tool toggles and approval before a laser job starts; the farm daemon serves MCP too. See the manual for setup.
 - **Remote monitoring:** watch progress, elapsed time, recalculated time left and the camera from your phone, and pause or stop the job.
+- **Prevent sleep while running** (Settings → General, off by default): keeps the system awake only while a job or machine motion is active, so long USB serial jobs are not dropped by automatic sleep or hibernation.
 - **Share to Device:** save the project and scan a QR code to download it to a phone or tablet on the same network.
 - **Portable text:** text stores its outline, and fonts used by text can optionally be embedded in the project for editing on other computers.
 - **Fast and self-contained:** a single native executable with no runtime to install.
@@ -137,6 +137,7 @@ are verified against the release's `SHA256SUMS.txt` first. Releases now also pub
 |---|---|---|---|
 | **Ruida** RDC644x / 654x (incl. RDC6445G), RDC634XG, RDL9635 | Ethernet (UDP) or USB | Most CO2 laser cutters | ✅ Ethernet tested on hardware · USB untested |
 | **GRBL** 1.1 (M4 dynamic or M3 constant power) | USB serial | Diode lasers, hobby CNC lasers, LaserPecker LP2 Plus | ✅ Tested on hardware |
+| **xTool D1 family** | USB serial | xTool diode lasers (no `$J=`, idle-only status poll, `M2` motion) | ⚠️ Untested on hardware |
 | **Marlin** (laser feature) | USB serial | 3D-printer-based lasers | ⚠️ Untested on hardware |
 | **Smoothieware** | USB serial | K40 upgrades, Smoothieboard machines | ⚠️ Untested on hardware |
 | **Custom G-code** | USB serial | Anything that takes G-code, with your own commands | ⚠️ Untested on hardware |
@@ -259,7 +260,7 @@ Positions are counted from the selected machine's **origin corner**, so the numb
 - **Advanced settings:** kerf compensation, tabs/bridges (count, width, skip holes), lead-ins that start in the scrap, overcut so parts drop out cleanly, and laser on/off delays to pierce thick material (G-code machines).
 - **Cut Box:** one click adds a rectangle (with a margin and optional rounded corners) around the design on its own last layer, to cut the piece free.
 - **Cut library:** save layer settings by name and apply them to any layer.
-- **Test patterns:** a speed × power grid, line-interval squares, a focus ramp (find the focus height on a tilted board) and a kerf strip (cut, push together, measure). The speed × power grid always fills its squares — an outline pass would burn at another speed — and can have a heading and a border.
+- **Material test:** a LightBurn-style Cut Test and Engrave Test with horizontal and vertical sweeps over speed, power, passes and interval, Square, Heart, Skull, Alien, Diamond and Circle shapes, Fill (scan line), Fill (contour) and Image engraving, Add border to mark or cut out a border around the whole test, heading, labels and axis names with their own intensity and speed, and a live preview that updates with every change. Saved Cut and Engrave tests are kept separately with Default and named presets (Save as, Rename, Delete, Export one/all, Import), the last used test is reopened next time, and saved tests are included in settings export/import. The older speed × power, line-interval, focus and kerf patterns remain under **Material Test Old**.
 
 ### Preview and running jobs
 
@@ -294,7 +295,7 @@ Positions are counted from the selected machine's **origin corner**, so the numb
 
 - **Device list:** keep any number of machines and switch between them from the Laser panel. Each remembers its controller, connection, work area, origin corner, speeds and macros.
 - **Import LightBurn device files** (`.lbdev`, `.lbzip`): the work area, origin, baud rate, port, full-power S value, start/end G-code, M7 air assist, DTR, home-on-connect and macros all carry over.
-- **Find My Laser:** choose USB or network, scan the local subnet or an IP range by controller type (Other, GRBL / G-code, Ruida), and only report devices that actually answer. Network G-code controllers connect over TCP with a host and port.
+- **Find My Laser:** choose USB or network, scan the local subnet or an IP range by controller type (Other, GRBL / G-code, Ruida), and only report devices that actually answer. Network G-code controllers connect over TCP with a host and port; a FluidNC web interface on port 80 is recognised through its `[ESP800]` reply and confirmed on Telnet port 23 when it answers.
 - **Send to Farm:** hand the current design to the farm server; it plans each machine (fit, estimate, preview) using the machine’s bed and origin corner, and queues the jobs once you confirm, using a per-user API token from the farm console.
 - **Export and import EtchRay device files** (`.erdev`, older `.bcdev` still opens): the selected machine, a ticked subset, or the whole list, with every setting, to move to another computer, the farm, or keep as a backup.
 - **G-code options:** start/end G-code added to every job, M7 instead of M8 for air assist, DTR on or off, home on connect.
@@ -346,7 +347,7 @@ You can also drag files onto the window to import them.
 
 ## Getting started
 
-Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Windows releases include an installer (`EtchRay-<version>-windows-x86_64-setup.exe`) and a portable zip. Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage and the EtchRay Farm server bundle. The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
+Prebuilt packages for **Windows** 10 and 11 and **Linux** are published on the [Releases page](https://github.com/waltersenekal/EtchRay/releases/latest). Windows releases include an installer (`EtchRay-<version>-windows-x86_64-setup.exe`) and a portable zip. Linux releases include a portable `.tar.gz`, a Debian/Ubuntu `.deb`, an AppImage, a single-file `.flatpak` bundle and the EtchRay Farm server bundle; the farm server is also published as a Docker image at `ghcr.io/waltersenekal/etchray-farm` (see [GitHub Packages](https://github.com/waltersenekal?tab=packages&repo_name=EtchRay)). The source builds on all three platforms, and the Linux build is tested on Ubuntu 22.04.
 
 **macOS downloads are temporarily paused.** GitHub-hosted macOS runners are capacity-constrained and release jobs kept timing out waiting for one, so prebuilt macOS app/DMG downloads are not attached to releases for now. macOS users can build locally from source with the Xcode command-line tools and `sh scripts/macos-app.sh` (see below); prebuilt macOS downloads will return when GitHub has enough macOS capacity.
 
@@ -402,15 +403,16 @@ It writes `dist/EtchRay-<version>-windows-x86_64-setup.exe`. The release workflo
 
 The Windows installer and zip are unsigned, so Windows SmartScreen may warn on first run.
 
-**Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb` or AppImage:
+**Linux packages:** after `cargo build --release -p etchray`, build the portable archive, `.deb`, AppImage or Flatpak bundle:
 
 ```bash
 python3 scripts/package.py --platform linux --version "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" --binary target/release/etchray
 sh scripts/linux-deb.sh
 sh scripts/linux-appimage.sh
+sh scripts/linux-flatpak.sh
 ```
 
-The `.deb` installs `etchray` with its application-menu entry, icons, documentation and a desktop shortcut for the installing user; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration.
+The `.deb` installs `etchray` with its application-menu entry, icons, documentation and a desktop shortcut for the installing user; install it with `sudo apt install ./dist/EtchRay-*-linux-x86_64.deb`. The AppImage runs without installation and carries its desktop integration. The single-file Flatpak bundle is built from `packaging/flatpak/com.etchray.EtchRay.yml`; install it with `flatpak install --user ./dist/EtchRay-*-linux-x86_64.flatpak` (it pulls the Freedesktop 26.08 runtime from Flathub). Building it needs `flatpak` and `flatpak-builder` (or the `org.flatpak.Builder` app), the Freedesktop 26.08 runtime/SDK from Flathub, and the `org.freedesktop.Sdk.Extension.rust-stable` and `org.freedesktop.Sdk.Extension.llvm22` extensions. The bundle grants network and device access so USB serial lasers, cameras and Ethernet controllers work; user-installed fonts are exposed read-only. Regenerate `packaging/flatpak/cargo-sources.json` from `Cargo.lock` with `flatpak-cargo-generator.py` when dependencies change.
 
 EtchRay has no telemetry and does not contact an EtchRay server. It uses the network only for a laser controller you configure (for example Ruida over Ethernet or a network G-code bridge), to check GitHub for a newer release when update checks are enabled, and for the optional remote-monitoring page on the local network. See [PRIVACY.md](PRIVACY.md) for the details.
 
@@ -429,7 +431,7 @@ USB Find My Laser, file import and the camera have been checked on all three. Ne
 
 ## Connecting your laser
 
-Open **Devices** in the Laser panel (or from the toolbar) and add your machine: **Find My Laser** asks **USB** or **Network**. USB finds lasers plugged in by USB (GRBL, Marlin, Smoothieware, Ruida and LaserPecker) and sets the port and baud rate, plus the work area for GRBL boards (from their `$130` and `$131` settings). Network scans the local subnet using the real netmask or an IP range, with a controller type list starting with **Other**, then **GRBL / G-code**, then **Ruida**; GRBL/Other accept a port list or an all-ports search with a warning. Only real replies are reported. **Create Manually** walks through controller, connection, size and origin step by step, with **Read from machine** to fetch the work area. Select the machine in the list, then click **Connect**. Set **Laser spot** to the focused beam's width: fill previews draw each scan line or contour at that width, so what you see is how wide the burn will be. **Fill spacing** chooses between each layer's interval and an overlap percentage worked out from the spot (25 % overlap = spacing of 75 % of the spot).
+Open **Devices** in the Laser panel (or from the toolbar) and add your machine: **Find My Laser** asks **USB** or **Network**. USB finds lasers plugged in by USB (GRBL, Marlin, Smoothieware, Ruida and LaserPecker) and sets the port and baud rate, plus the work area for GRBL boards (from their `$130` and `$131` settings). Network scans the local subnet using the real netmask or an IP range, with a controller type list starting with **Other**, then **GRBL / G-code**, then **Ruida**; GRBL/Other accept a port list or an all-ports search with a warning. Only real replies are reported. **Create Manually** walks through controller, connection, size and origin step by step, with **Read from machine** to fetch the work area. Select the machine in the list, then click **Connect**. Set **Laser spot** to the focused beam's width: fill previews draw each scan line or contour at that width, so what you see is how wide the burn will be. **Fill spacing** chooses between each layer's interval and an overlap percentage worked out from the spot (25 % overlap = spacing of 75 % of the spot). **Scanning offset** shifts each fill or image scan line along its travel direction (mm) to compensate for bidirectional ghosting; lines and offset fills are unchanged, and the preview shows the design.
 
 <details>
 <summary><b>Ruida (most CO2 lasers)</b></summary>
@@ -442,15 +444,15 @@ Open **Devices** in the Laser panel (or from the toolbar) and add your machine: 
 </details>
 
 <details>
-<summary><b>GRBL, Marlin, Smoothieware or custom G-code (diode lasers and hobby machines)</b></summary>
+<summary><b>GRBL, xTool, Marlin, Smoothieware or custom G-code (diode lasers and hobby machines)</b></summary>
 
-1. Choose **G-code**, then the firmware.
+1. Choose **G-code**, then the firmware (pick **xTool (USB)** for the D1 family).
 2. Pick the **serial port** and **baud rate** (usually 115200).
-3. Set the **full-power S value**: GRBL `$30` is usually 1000, Marlin uses 255, Smoothieware uses 1.
+3. Set the **full-power S value**: GRBL and xTool `$30` are usually 1000, Marlin uses 255, Smoothieware uses 1.
 4. Set the work area (or click **Read from machine** to take it from the controller's `$130` and `$131`) and the origin corner. Most of these machines home bottom-left.
 5. Optional: add start/end G-code, macros, M7 air assist, or turn DTR off if the board shouldn't reset when the port opens.
 
-For GRBL, make sure laser mode is enabled (`$32=1`) so the laser switches off during travel moves.
+For GRBL, make sure laser mode is enabled (`$32=1`) so the laser switches off during travel moves. xTool D1 boards ignore `$J=` jogs, poll position only while idle with a line `?`, and only run queued motion after `M2`; EtchRay's xTool firmware handles those quirks and does not read or write `$` settings on it.
 
 </details>
 
@@ -588,12 +590,12 @@ The controller drivers are tested against simulated controllers: a fake Ruida on
 The app icon is vector art in [`assets/brand/etchray.svg`](assets/brand/etchray.svg).
 `scripts/render-icon.sh` renders it to `assets/icons/`, and [`crates/etchray/build.rs`](crates/etchray/build.rs) embeds those PNGs in the executable at build time.
 
-Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_6`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
+Contributions are welcome from anyone. **Open pull requests against the current release branch (`release/V0_3_7`), never against `main`** — `main` only ever receives the release branch, at release time. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branch model, what a pull request description must contain, and what testing evidence to include.
 
 ### Releases
 
 `main` is the stable line; there is always exactly one open release branch (currently
-`release/V0_3_6`), and only that branch is merged into `main`. **That merge is the release**:
+`release/V0_3_7`), and only that branch is merged into `main`. **That merge is the release**:
 GitHub Actions tags the commit, builds Windows and Linux (including the EtchRay Farm bundle), and
 publishes the GitHub release with the archives and checksums. The version bump, changelog entry and rebuilt PDF manual go into the
 release-branch pull request beforehand, so no automation commits to `main`. Prebuilt macOS
@@ -604,7 +606,7 @@ version rules and the repository settings it needs.
 
 ## Roadmap
 
-- [ ] Hardware validation of Ruida over USB, the G-code and galvo drivers, and the camera overlay
+- [ ] Hardware validation of Ruida over USB, the G-code (including xTool) and galvo drivers, and the camera overlay
 - [ ] Read and use speed limits and spot sizes from controllers other than GRBL (Ruida, galvo, LaserPecker), and improve the UX around capped speeds; needs testing on real machines. GRBL's X/Y max rates (`$110`/`$111`) already cap speed settings, but GRBL does not report the laser dot size, so it is entered by hand.
 - [x] Rotary attachments (roller and chuck)
 - [x] Box and living-hinge generator
@@ -616,7 +618,7 @@ version rules and the repository settings it needs.
 - [ ] Print-and-cut
 - [ ] Galvo hatch fills, lens correction files and rotary
 - [x] Prebuilt downloads for Windows and Linux
-- [x] Linux `.deb` and AppImage packages alongside the portable archive
+- [x] Linux `.deb`, AppImage and Flatpak bundle packages alongside the portable archive
 - [ ] Hardware validation of the BSL / DBK2JP galvo driver, K40 / Lihuiyu M2/M3 Nano driver (including M3 hardware PWM), Moshiboard driver and Newly driver
 - [ ] More controllers (Trocen, TopWisdom, EZCad3), if their protocols become publicly documented
 
@@ -641,6 +643,7 @@ EtchRay's controller support is built from publicly available documentation and 
 - [balor](https://gitlab.com/bryce15/balor): open-source BJJCZ galvo work.
 - [CtrlBSL](https://github.com/gamerpaddy/CtrlBSL) by gamerpaddy: BSL/SeaCAD DBK2JP galvo protocol and Rust driver (WTFPL), vendored as `crates/er-bsl`.
 - [Tlaku](https://github.com/jahziel1/tlaku): its Rust Lihuiyu M2 Nano driver (MIT) is adapted and vendored as `crates/er-k40`.
+- [KizamuBeam](https://github.com/KizamuBeam/kizamubeam) (GPL-3.0-or-later): its discovery-probe safety rules, FluidNC web discovery and SD/flash upload-and-run flow, xTool D1 firmware handling, scanning-offset idea, work-offset-aware bounds check, visibility-vs-output distinction, Ruida scan-layer encoding and keep-awake approach informed the corresponding EtchRay changes (see `NOTICE`); its xTool details credit [OpenBurn](https://github.com/SJLS27/openburn) (MIT).
 - Betaeta and [Lynxis](https://github.com/lynxis/laserusb): Newly protocol documentation and measurements used by MeerK40t.
 - [DeepSeek](https://www.deepseek.com/): AI coding assistant used by the maintainer during EtchRay development.
 - The EduTech Wiki's *Ruida* protocol page.

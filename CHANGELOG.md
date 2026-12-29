@@ -8,6 +8,48 @@ source are at [DnG-Crafts/BurnCraft](https://github.com/DnG-Crafts/BurnCraft).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.7] — 2026-12-28
+
+### Added
+
+- **LightBurn-style Material Test:** **Tools → Material Test** now has **Cut Test** and
+  **Engrave Test** tabs with independent horizontal and vertical sweeps over **Speed**, **Power**,
+  **Passes** and **Interval**, editable fixed values, and a live preview. Cells can be Square,
+  Heart, Skull, Alien, Diamond or Circle; Engrave Test supports Fill (scan line), Fill (contour)
+  and Image engraving. Heading, labels and axis names have their own marking intensity and speed,
+  and **Add border** can leave off, mark or cut out a border around the whole test. Each tab keeps
+  saved **Default** and named presets with Save as, Rename, Delete, Export, Export all and Import;
+  the last used test is reopened next time and saved tests are included in settings export/import.
+  The older speed × power, line-interval, focus and kerf patterns remain under
+  **Tools → Material Test Old**.
+- **Flatpak release bundle:** releases now include
+  `EtchRay-<version>-linux-x86_64.flatpak`, built from the Freedesktop 26.08 runtime with network,
+  Wayland/X11, DRI and device access for USB serial lasers, cameras and Ethernet controllers, plus
+  read-only user fonts. Flatpak builds are detected and update through Flatpak rather than
+  replacing their own files. The app ID is now `com.etchray.EtchRay`.
+- **EtchRay Farm Docker image:** every release publishes
+  `ghcr.io/waltersenekal/etchray-farm:<version>` and `:latest`; `docker/compose.published.yaml`
+  runs the pulled image with host networking and Caddy, and the farm docs cover the published image
+  and bundle workflows.
+
+### Changed
+
+- **Text settings and Laser panel:** text options (font, height, spacing, alignment, bold, italic,
+  upper case, welded) moved from the top bar into the **Shape** tab for selected text or while the
+  Text tool is active. The **Laser** panel is ordered by task — connection, job placement, run
+  controls, framing and preview — and labels are clarified (`Position X/Y`, `Burn selected shapes
+  only`, `Layers`).
+- Tooltips are offset from the mouse pointer so they no longer cover the cursor or the control
+  being hovered.
+- README, manual, PDF, website and release docs updated for 0.3.7, including the Flatpak bundle
+  and published farm image; version-bearing screenshots recaptured for 0.3.7.
+
+### Fixed
+
+- Windows no longer shows missing-glyph boxes for UI symbols; monochrome symbol fonts are bundled,
+  and the jog panel's Home button uses the house symbol consistently.
+- Discarding changes while closing no longer recreates the recovery backup.
+
 ## [0.3.6] — 2026-12-27
 
 ### Added

@@ -317,7 +317,7 @@ impl FarmDialog {
                 for machine in &plan.machines {
                     ui.horizontal(|ui| {
                         let ok = machine.fit && machine.error.is_none();
-                        ui.colored_label(if ok { egui::Color32::from_rgb(60, 200, 120) } else { egui::Color32::from_rgb(230, 80, 80) }, if ok { "✓" } else { "✗" });
+                        ui.colored_label(if ok { egui::Color32::from_rgb(60, 200, 120) } else { egui::Color32::from_rgb(230, 80, 80) }, if ok { "✔" } else { "✖" });
                         ui.label(&machine.machine_name);
                         if let Some(error) = &machine.error {
                             ui.weak(error);

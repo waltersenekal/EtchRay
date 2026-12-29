@@ -20,6 +20,9 @@ er-raster = { path = "../er-raster" }
 er-ruida = { path = "../er-ruida" }
 base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+# Bundle monochrome emoji fonts so UI symbols don't depend on system font fallback
+# (Windows picks Segoe UI Emoji for some and renders missing-glyph boxes for others).
+egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
 eframe = { version = "0.38.1", features = ["persistence", "glow"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 ureq = { version = "3", features = ["json"] }

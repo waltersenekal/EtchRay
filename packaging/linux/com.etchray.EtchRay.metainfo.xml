@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.etchray.EtchRay</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>EtchRay</name>
+  <summary>Design, prepare and run jobs on laser cutters and engravers</summary>
+  <developer id="com.etchray">
+    <name>EtchRay contributors</name>
+  </developer>
+  <url type="homepage">https://etchray.com/</url>
+  <url type="bugtracker">https://github.com/waltersenekal/EtchRay/issues</url>
+  <url type="help">https://etchray.com/manual.html</url>
+  <launchable type="desktop-id">com.etchray.EtchRay.desktop</launchable>
+  <description>
+    <p>EtchRay is a free desktop application for laser cutters and engravers. Draw or import a design, assign cut, fill and image settings by layer, preview the toolpath, then frame and run the job.</p>
+    <ul>
+      <li>Draw shapes and text, or import SVG, DXF, PDF, EPS, HPGL and LightBurn files</li>
+      <li>Layer-based cut, fill and image settings with a toolpath preview and time estimate</li>
+      <li>Ruida, GRBL/G-code, galvo and LaserPecker 2 controllers over USB or Ethernet</li>
+      <li>Camera alignment, rotary setups, material tests and design checks</li>
+    </ul>
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The EtchRay workspace with the demo sign, layer list and Laser panel</caption>
+      <image>https://etchray.com/assets/workspace-annotated.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Rotary work area preview wrapped around a cylinder</caption>
+      <image>https://etchray.com/assets/rotary-workspace.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Toolpath preview with time estimate on the machine bed</caption>
+      <image>https://etchray.com/assets/preview.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="{{VERSION}}" date="{{DATE}}"/>
+  </releases>
+</component>

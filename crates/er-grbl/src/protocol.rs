@@ -20,6 +20,8 @@ pub struct Status {
     pub wpos: Option<Position>,
     /// Work coordinate offset, if reported.
     pub wco: Option<Position>,
+    /// FluidNC file job running from SD/flash (`SD:percent,file`), if reported.
+    pub sd: Option<(f64, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,15 +61,24 @@ pub fn parse_line(line: &str) -> Response {
     }
     if let Some(body) = line.strip_prefix('<').and_then(|l| l.strip_suffix('>')) {
         let mut fields = body.split('|');
-        let state = fields.next().unwrap_or_default().to_string();
-        let mut status = Status { state, mpos: None, wpos: None, wco: None };
-        for f in fields {
+        let first = fields.next().unwrap_or_default();
+        // Some controllers (notably xTool) send a position report with no state word:
+        // `<MPos:1.000,2.000,0.000>` instead of `<Idle|MPos:...>`.
+        let stateless = first.starts_with("MPos:") || first.starts_with("WPos:");
+        let mut status = Status { state: if stateless { String::new() } else { first.to_string() }, mpos: None, wpos: None, wco: None, sd: None };
+        for f in std::iter::once(first).filter(|_| stateless).chain(fields) {
             if let Some(v) = f.strip_prefix("MPos:") {
                 status.mpos = xyz(v);
             } else if let Some(v) = f.strip_prefix("WPos:") {
                 status.wpos = xyz(v);
             } else if let Some(v) = f.strip_prefix("WCO:") {
                 status.wco = xyz(v);
+            } else if let Some(v) = f.strip_prefix("SD:") {
+                if let Some((pct, file)) = v.split_once(',') {
+                    if let Ok(pct) = pct.trim().parse::<f64>() {
+                        status.sd = Some((pct, file.to_string()));
+                    }
+                }
             }
         }
         return Response::Status(status);
@@ -141,5 +152,17 @@ mod tests {
         assert_eq!(s.wco, Some(Position { x: 0.0, y: 0.0, z: 0.0, a: Some(0.0) }));
         let Response::Status(s) = parse_line("<Idle|WPos:10,20,30>") else { panic!() };
         assert_eq!(s.wpos, Some(Position { x: 10.0, y: 20.0, z: 30.0, a: None }));
+    }
+
+    #[test]
+    fn stateless_position_reports_parse() {
+        let Response::Status(s) = parse_line("<MPos:1.000,2.000,0.000,0.000>") else { panic!() };
+        assert_eq!(s.state, "");
+        assert_eq!(s.mpos, Some(Position { x: 1.0, y: 2.0, z: 0.0, a: Some(0.0) }));
+        let Response::Status(s) = parse_line("<WPos:10,20,30>") else { panic!() };
+        assert_eq!(s.state, "");
+        assert_eq!(s.wpos, Some(Position { x: 10.0, y: 20.0, z: 30.0, a: None }));
+        let Response::Status(s) = parse_line("<Run|MPos:0,0,0|SD:42.5,/job.gcode>") else { panic!() };
+        assert_eq!(s.sd, Some((42.5, "/job.gcode".into())));
     }
 }

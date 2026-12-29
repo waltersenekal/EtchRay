@@ -660,6 +660,10 @@ pub struct Shape {
     /// Where cutting starts and which way it runs, when set by hand (otherwise the job picks).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<CutStart>,
+    /// Print-and-cut registration mark number (1, 2, 3): printed/exported with the design,
+    /// measured on the bed, and never sent to the laser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration: Option<u32>,
 }
 
 /// A shape's cut start and direction, set with the Cut Start tool.
@@ -872,7 +876,7 @@ impl Document {
     pub fn add_shape(&mut self, kind: ShapeKind, transform: Affine, layer: usize) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.shapes.push(Shape { id, kind, transform, layer: layer.min(LAYER_COUNT - 1), locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None });
+        self.shapes.push(Shape { id, kind, transform, layer: layer.min(LAYER_COUNT - 1), locked: false, group: None, group_history: Vec::new(), effects: Vec::new(), cut: None, registration: None });
         id
     }
 

@@ -10,7 +10,21 @@ use std::path::PathBuf;
 
 /// The window's app id, which the `.desktop` file is named after and which is also its
 /// `StartupWMClass`, so the shell can tell that a running window belongs to that entry.
-pub const APP_ID: &str = "org.etchray.EtchRay";
+pub const APP_ID: &str = "com.etchray.EtchRay";
+
+/// True when running inside a Flatpak sandbox (the manifest creates `/.flatpak-info`; Flatpak also
+/// sets `FLATPAK_ID`). Flatpak builds update through their package manager, not by replacing the
+/// binary, and their menu entry and icons come from the sandbox instead of the user's home.
+pub fn is_flatpak() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
 
 /// Handles `--install-desktop` and `--uninstall-desktop`, returning the exit code when one of them
 /// was given; `None` means this is an ordinary launch.
@@ -95,7 +109,7 @@ const ICONS: [(u32, &[u8]); 7] = [
 /// own menu entries.
 #[cfg(target_os = "linux")]
 pub fn ensure_installed() -> Result<Option<PathBuf>, String> {
-    if std::env::var_os("ETCHRAY_NO_DESKTOP_INSTALL").is_some() {
+    if std::env::var_os("ETCHRAY_NO_DESKTOP_INSTALL").is_some() || is_flatpak() {
         return Ok(None);
     }
     let data = data_home()?;
@@ -353,8 +367,8 @@ mod tests {
             "Type=Application",
             "Name=EtchRay",
             "Exec=\"/opt/EtchRay/etchray\" %f",
-            "Icon=org.etchray.EtchRay",
-            "StartupWMClass=org.etchray.EtchRay",
+            "Icon=com.etchray.EtchRay",
+            "StartupWMClass=com.etchray.EtchRay",
             "Terminal=false",
         ] {
             assert!(entry.contains(line), "the desktop entry has no `{line}`:\n{entry}");

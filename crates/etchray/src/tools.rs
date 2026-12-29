@@ -1,6 +1,7 @@
 //! Small design tools with a settings window: stencil bridges, photo line art, inlays, rubber
 //! stamps, contour cut lines, shadow boxes and monograms.
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use crate::dialogs::{ok_cancel, window, Outcome};
 use er_doc::{edit, LayerMode, ShapeKind};
@@ -67,7 +68,7 @@ impl ToolDialog {
                 window(ctx, "Rhinestone template").show(ctx, |ui| {
                     ui.weak("Holes for rhinestones, laid out on the selection. Cut them from template\nmaterial, brush the stones in, and press transfer tape over them.");
                     row(ui, "Hole size", |ui| {
-                        mm(ui, diameter, 1.0..=20.0).on_hover_text("The stone's size plus a little room: SS10 stones (2.8 mm) suit holes of about 3.2 mm");
+                        mm(ui, diameter, 1.0..=20.0).tip("The stone's size plus a little room: SS10 stones (2.8 mm) suit holes of about 3.2 mm");
                     });
                     row(ui, "Gap between", |ui| {
                         mm(ui, gap, 0.0..=20.0);
@@ -89,7 +90,7 @@ impl ToolDialog {
                         mm(ui, cell, 1.0..=200.0);
                     });
                     row(ui, "Bar width", |ui| {
-                        mm(ui, bar, 0.3..=50.0).on_hover_text("Material left between holes and round the edge");
+                        mm(ui, bar, 0.3..=50.0).tip("Material left between holes and round the edge");
                     });
                     out = ok_cancel(ui, "Make lattice", *cell > *bar);
                 });
@@ -98,7 +99,7 @@ impl ToolDialog {
                 window(ctx, "Knockout").show(ctx, |ui| {
                     ui.weak("Cuts a recess in the largest selected shape where the other selected\nshapes sit, so they drop into it: inlays, or a cut-out for a part.");
                     row(ui, "Gap", |ui| {
-                        mm(ui, gap, 0.0..=5.0).on_hover_text("Extra room round each piece. Allow for the laser's kerf; 0 for a tight fit.");
+                        mm(ui, gap, 0.0..=5.0).tip("Extra room round each piece. Allow for the laser's kerf; 0 for a tight fit.");
                     });
                     out = ok_cancel(ui, "Cut recess", true);
                 });
@@ -128,10 +129,10 @@ impl ToolDialog {
                     });
                     if *kind == 1 {
                         row(ui, "Lean", |ui| {
-                            ui.add(egui::DragValue::new(skew).range(-5.0..=5.0).speed(0.02)).on_hover_text("How far the shadow leans sideways, per mm of height");
+                            ui.add(egui::DragValue::new(skew).range(-5.0..=5.0).speed(0.02)).tip("How far the shadow leans sideways, per mm of height");
                         });
                         row(ui, "Flatten to", |ui| {
-                            ui.add(egui::DragValue::new(squash).range(0.02..=2.0).speed(0.01)).on_hover_text("The shadow's height as a fraction of the design's: 0.2–0.4 looks like a floor shadow");
+                            ui.add(egui::DragValue::new(squash).range(0.02..=2.0).speed(0.01)).tip("The shadow's height as a fraction of the design's: 0.2–0.4 looks like a floor shadow");
                         });
                     } else {
                         row(ui, if *kind == 0 { "Offset" } else { "Depth" }, |ui| {
@@ -213,7 +214,7 @@ impl ToolDialog {
                         ui.add(egui::DragValue::new(kerf).range(0.0..=1.0).speed(0.005).suffix(" mm"));
                     });
                     row(ui, "Clearance", |ui| {
-                        ui.add(egui::DragValue::new(clearance).range(-0.5..=1.0).speed(0.005).suffix(" mm")).on_hover_text("Extra room for glue or an easier fit; negative for a press fit");
+                        ui.add(egui::DragValue::new(clearance).range(-0.5..=1.0).speed(0.005).suffix(" mm")).tip("Extra room for glue or an easier fit; negative for a press fit");
                     });
                     ui.checkbox(mirror, "Mirror the insert (to glue it in face down)");
                     out = ok_cancel(ui, "Create", true);
@@ -226,7 +227,7 @@ impl ToolDialog {
                         mm(ui, margin, 0.0..=50.0);
                     });
                     row(ui, "Shoulder", |ui| {
-                        mm(ui, shoulder, 0.0..=5.0).on_hover_text("A band around the design engraved at half power, giving the raised parts a sturdier base. 0 for none.");
+                        mm(ui, shoulder, 0.0..=5.0).tip("A band around the design engraved at half power, giving the raised parts a sturdier base. 0 for none.");
                     });
                     out = ok_cancel(ui, "Create", true);
                 });
@@ -258,7 +259,7 @@ impl ToolDialog {
             ToolDialog::Tiles { spec, gap, area, bed } => {
                 use er_geom::tiles::Joint;
                 window(ctx, "Split into tiles").show(ctx, |ui| {
-                    ui.weak("Cuts a design that's bigger than the bed into tiles that lock together.\nEach tile is grouped; move one onto the bed and use Cut Selected Graphics.");
+                    ui.weak("Cuts a design that's bigger than the bed into tiles that lock together.\nEach tile is grouped; move one onto the bed and use Burn selected shapes only.");
                     row(ui, "Tiles", |ui| {
                         ui.add(egui::DragValue::new(&mut spec.cols).range(1..=20));
                         ui.label("across ×");

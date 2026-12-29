@@ -280,11 +280,12 @@ pub fn boolean(paths: &[BezPath], op: BooleanOp) -> Option<BezPath> {
     }
     let top = sweep(&inputs)?;
     let sources = Sources::of(&inputs);
-    Some(outlines(&top, &sources, |w| match op {
+    let out = outlines(&top, &sources, |w| match op {
         BooleanOp::Union => (0..n).any(|i| w.inside(i)),
         BooleanOp::Subtract => w.inside(0) && !(1..n).any(|i| w.inside(i)),
         BooleanOp::Intersect => (0..n).all(|i| w.inside(i)),
-    }))
+    });
+    crate::valid_path(&out).then_some(out)
 }
 
 /// One area of the Shape Builder: its outline, and which inputs cover it.

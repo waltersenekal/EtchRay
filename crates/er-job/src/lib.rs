@@ -17,7 +17,7 @@ mod line;
 mod raster;
 pub mod render;
 
-pub use raster::{adjustments, auto_threshold, burn_preview, dither_image, fill_paths, photo_lines, scanlines, trace_image, trace_image_with, TraceKind, TraceSettings};
+pub use raster::{adjustments, auto_threshold, burn_preview, dither_image, fill_paths, image_paths, photo_lines, scanlines, trace_image, trace_image_with, TraceKind, TraceSettings};
 
 use er_doc::{DitherMode, Document, Layer, LayerMode, Shape, ShapeKind};
 use er_geom::{Point, Rect};
@@ -75,6 +75,60 @@ impl MachineConfig {
         // Each mapping is its own inverse.
         let p = self.to_machine(Point::new(x, y));
         Point::new(p.0, p.1)
+    }
+}
+
+/// Largest allowed scanning offset, in mm.
+pub const SCAN_OFFSET_MAX: f64 = 20.0;
+/// Most rows accepted in a scanning-offset table.
+pub const SCAN_OFFSET_MAX_ROWS: usize = 50;
+
+/// One row of the bidirectional scanning-offset table.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ScanOffsetRow {
+    /// Layer speed in mm/s.
+    pub speed: f64,
+    /// Shift along the scan travel direction in mm.
+    pub offset: f64,
+}
+
+/// Bidirectional scanning offset by speed: shifts raster scan spans along their travel
+/// direction to compensate for controller scanning lag (ghosted/doubled edges).
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ScanOffset {
+    pub enabled: bool,
+    pub rows: Vec<ScanOffsetRow>,
+}
+
+impl ScanOffset {
+    /// Offset in mm for a layer speed in mm/s: linear between rows, linear extension beyond the
+    /// first/last row, clamped to ±20 mm. A single row is a constant; off/empty is 0.
+    pub fn at(&self, speed_mm_s: f64) -> f64 {
+        if !self.enabled || !speed_mm_s.is_finite() {
+            return 0.0;
+        }
+        let mut rows: Vec<(f64, f64)> = self
+            .rows
+            .iter()
+            .filter(|r| r.speed.is_finite() && r.speed > 0.0 && r.offset.is_finite())
+            .map(|r| (r.speed, r.offset))
+            .collect();
+        if rows.is_empty() {
+            return 0.0;
+        }
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.dedup_by(|a, b| a.0 == b.0);
+        if rows.len() == 1 {
+            return rows[0].1.clamp(-SCAN_OFFSET_MAX, SCAN_OFFSET_MAX);
+        }
+        let mut i = 1;
+        while i < rows.len() - 1 && rows[i].0 < speed_mm_s {
+            i += 1;
+        }
+        let (a, b) = (rows[i - 1], rows[i]);
+        let t = (speed_mm_s - a.0) / (b.0 - a.0);
+        (a.1 + (b.1 - a.1) * t).clamp(-SCAN_OFFSET_MAX, SCAN_OFFSET_MAX)
     }
 }
 
@@ -332,6 +386,54 @@ impl Job {
         Job { layers, skipped: self.skipped.clone() }
     }
 
+    /// Shifts every raster scan span along its own direction of travel by `offset` mm (positive
+    /// moves it towards the end of the line), compensating for bidirectional scanning lag.
+    /// Only scan fills and images change; lines, offset fills and contour rings stay as designed.
+    /// Feature idea follows KizamuBeam's scanning offset (GPL-3.0-or-later; see NOTICE).
+    pub fn apply_scan_offset(&mut self, offset: f64) {
+        self.apply_scan_offset_per_layer(|_| offset);
+    }
+
+    /// Applies the scanning-offset table, choosing the offset from each layer's speed (mm/s).
+    pub fn apply_scan_offset_table(&mut self, table: &ScanOffset) {
+        if !table.enabled || table.rows.is_empty() {
+            return;
+        }
+        self.apply_scan_offset_per_layer(|speed| table.at(speed));
+    }
+
+    fn apply_scan_offset_per_layer(&mut self, offset_at: impl Fn(f64) -> f64) {
+        for layer in &mut self.layers {
+            let raster = match layer.settings.mode {
+                LayerMode::Fill | LayerMode::FillThenLine => !layer.settings.offset_fill,
+                LayerMode::Image => true,
+                LayerMode::Line => false,
+            };
+            if !raster {
+                continue;
+            }
+            let offset = offset_at(layer.settings.speed);
+            if offset.abs() < 1e-9 {
+                continue;
+            }
+            for path in &mut layer.paths {
+                // Raster spans are single straight segments; contour/edge rings have more points.
+                if path.is_off() || path.points.len() != 2 {
+                    continue;
+                }
+                let (a, b) = (path.points[0], path.points[1]);
+                let len = a.distance(b);
+                if len < 1e-9 {
+                    continue;
+                }
+                let dir = (b - a) / len;
+                let shift = er_geom::Vec2::new(dir.x * offset, dir.y * offset);
+                path.points[0] = a + shift;
+                path.points[1] = b + shift;
+            }
+        }
+    }
+
     /// Bounding box of all motion, including overscan (design mm): (min, max).
     pub fn bounds(&self) -> Option<(Point, Point)> {
         self.layers.iter().flat_map(|l| l.paths.iter().flat_map(|p| &p.points)).fold(None, |acc, p| match acc {
@@ -434,7 +536,7 @@ pub fn build(doc: &Document, only: Option<&BTreeSet<u64>>, options: BuildOptions
         {
             settings.interval = interval.max(0.01);
         }
-        let shapes: Vec<_> = doc.shapes.iter().filter(|s| s.layer == index && only.is_none_or(|sel| sel.contains(&s.id))).collect();
+        let shapes: Vec<_> = doc.shapes.iter().filter(|s| s.layer == index && s.registration.is_none() && only.is_none_or(|sel| sel.contains(&s.id))).collect();
         // Tool layers (Tool1, Tool2) are guides only and never cut.
         if shapes.is_empty() || er_doc::is_tool_layer(index) {
             continue;
@@ -522,6 +624,98 @@ mod tests {
         let order = cut_order(&doc);
         assert_eq!(order.len(), 2);
         assert_eq!(order[0][0], Point::new(20.0, 0.0), "layer 02 cuts first after moving it to the top");
+    }
+
+    #[test]
+    fn scan_offset_moves_raster_spans_along_their_travel_direction_only() {
+        let fill = Layer { mode: LayerMode::Fill, ..Layer::new(0) };
+        let line = Layer { mode: LayerMode::Line, ..Layer::new(1) };
+        let offset_fill = Layer { mode: LayerMode::Fill, offset_fill: true, ..Layer::new(2) };
+        let mut job = Job {
+            layers: vec![
+                JobLayer {
+                    index: 0,
+                    settings: fill,
+                    paths: vec![
+                        JobPath::burn(vec![Point::new(10.0, 5.0), Point::new(20.0, 5.0)]),
+                        JobPath::burn(vec![Point::new(20.0, 8.0), Point::new(10.0, 8.0)]),
+                        JobPath::burn(vec![Point::new(10.0, 10.0), Point::new(10.0, 20.0)]),
+                        JobPath::burn(vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0), Point::new(5.0, 5.0)]),
+                        JobPath::off(vec![Point::new(5.0, 12.0), Point::new(10.0, 12.0)]),
+                    ],
+                },
+                JobLayer { index: 1, settings: line, paths: vec![JobPath::burn(vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)])] },
+                JobLayer { index: 2, settings: offset_fill, paths: vec![JobPath::burn(vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)])] },
+            ],
+            skipped: Vec::new(),
+        };
+        job.apply_scan_offset(0.5);
+        let p = &job.layers[0].paths;
+        assert_eq!(p[0].points, vec![Point::new(10.5, 5.0), Point::new(20.5, 5.0)]);
+        assert_eq!(p[1].points, vec![Point::new(19.5, 8.0), Point::new(9.5, 8.0)]);
+        assert_eq!(p[2].points, vec![Point::new(10.0, 10.5), Point::new(10.0, 20.5)]);
+        assert_eq!(p[3].points, vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0), Point::new(5.0, 5.0)]);
+        assert_eq!(p[4].points, vec![Point::new(5.0, 12.0), Point::new(10.0, 12.0)]);
+        assert_eq!(job.layers[1].paths[0].points, vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)]);
+        assert_eq!(job.layers[2].paths[0].points, vec![Point::new(1.0, 2.0), Point::new(3.0, 2.0)]);
+    }
+
+    #[test]
+    fn scan_offset_table_interpolates_and_clamps() {
+        let table = ScanOffset {
+            enabled: true,
+            rows: vec![
+                ScanOffsetRow { speed: 100.0, offset: 0.5 },
+                ScanOffsetRow { speed: 300.0, offset: 1.5 },
+            ],
+        };
+        assert!((table.at(100.0) - 0.5).abs() < 1e-9);
+        assert!((table.at(200.0) - 1.0).abs() < 1e-9);
+        assert!((table.at(400.0) - 2.0).abs() < 1e-9, "linear extension past the last row");
+        assert!((table.at(0.0) - 0.0).abs() < 1e-9, "linear extension below the first row");
+        let steep = ScanOffset { enabled: true, rows: vec![ScanOffsetRow { speed: 1.0, offset: 0.0 }, ScanOffsetRow { speed: 2.0, offset: 1.0 }] };
+        assert_eq!(steep.at(1000.0), SCAN_OFFSET_MAX, "clamped to ±20 mm");
+        let constant = ScanOffset { enabled: true, rows: vec![ScanOffsetRow { speed: 10.0, offset: 0.25 }] };
+        assert_eq!(constant.at(999.0), 0.25);
+        assert_eq!(ScanOffset { enabled: false, rows: table.rows.clone() }.at(200.0), 0.0);
+    }
+
+    #[test]
+    fn scan_offset_table_uses_each_layer_speed() {
+        let mut job = Job {
+            layers: vec![
+                JobLayer {
+                    index: 0,
+                    settings: Layer { mode: LayerMode::Fill, speed: 100.0, ..Layer::new(0) },
+                    paths: vec![JobPath::burn(vec![Point::new(10.0, 5.0), Point::new(20.0, 5.0)])],
+                },
+                JobLayer {
+                    index: 1,
+                    settings: Layer { mode: LayerMode::Fill, speed: 300.0, ..Layer::new(1) },
+                    paths: vec![JobPath::burn(vec![Point::new(10.0, 5.0), Point::new(20.0, 5.0)])],
+                },
+            ],
+            skipped: Vec::new(),
+        };
+        let table = ScanOffset {
+            enabled: true,
+            rows: vec![ScanOffsetRow { speed: 100.0, offset: 0.5 }, ScanOffsetRow { speed: 300.0, offset: 1.5 }],
+        };
+        job.apply_scan_offset_table(&table);
+        assert_eq!(job.layers[0].paths[0].points[0], Point::new(10.5, 5.0));
+        assert_eq!(job.layers[1].paths[0].points[0], Point::new(11.5, 5.0));
+    }
+
+    #[test]
+    fn registration_marks_are_never_part_of_the_job() {
+        let mut doc = Document::default();
+        let pts = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0), Point::new(0.0, 10.0)];
+        let id = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), er_geom::Affine::IDENTITY, 0);
+        let _ = id;
+        let mark = doc.add_shape(ShapeKind::Path(er_geom::polyline_path(&pts, true)), er_geom::Affine::IDENTITY, 0);
+        doc.shape_mut(mark).unwrap().registration = Some(1);
+        let job = build(&doc, None, BuildOptions::default());
+        assert_eq!(job.layers.iter().map(|l| l.paths.len()).sum::<usize>(), 1, "only the actual design shape is cut");
     }
 
     #[test]

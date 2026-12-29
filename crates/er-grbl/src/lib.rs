@@ -4,6 +4,7 @@
 //! dynamic power (`M4`), character-counting flow control, real-time commands
 //! (`?`, `!`, `~`, Ctrl-X) and `$J=` jogging.
 
+pub mod fluid;
 pub mod gcode;
 pub mod probe;
 pub mod protocol;

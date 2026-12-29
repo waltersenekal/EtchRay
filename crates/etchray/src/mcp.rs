@@ -5,6 +5,7 @@
 //! action is approved by the user in an EtchRay window before it runs; design tools never move
 //! the machine. Each document edit records one undo step labelled "MCP: …".
 
+use crate::tips::Tip;
 use crate::app::EtchRayApp;
 use crate::device::DeviceCmd;
 use eframe::egui;
@@ -872,7 +873,7 @@ impl EtchRayApp {
                             let mut on = !s.disabled_tools.contains(spec.name);
                             let resp = ui
                                 .add_enabled(!blocked, egui::Checkbox::new(&mut on, spec.name))
-                                .on_hover_text(spec.description);
+                                .tip(spec.description);
                             if resp.changed() {
                                 if on {
                                     s.disabled_tools.remove(spec.name);
@@ -1778,6 +1779,7 @@ fn problem_name(p: er_doc::check::Problem) -> &'static str {
         Problem::Overlap => "overlap",
         Problem::Tiny => "tiny",
         Problem::Outside => "outside",
+        Problem::Kerf => "kerf",
     }
 }
 

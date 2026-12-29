@@ -1,5 +1,6 @@
 //! Adding machines: the step-by-step "Create Manually" wizard and the "Find My Laser" USB scan.
 
+use crate::tips::Tip;
 use crate::laser::{ControllerKind, DeviceProfile, LaserSettings};
 use crate::units::{Speed, SpeedUnit, Units};
 use er_grbl::Dialect;
@@ -14,11 +15,12 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// The controllers offered in the wizard: a family, the G-code flavour, and a short description.
-const CHOICES: [(ControllerKind, Dialect, &str, &str); 11] = [
+const CHOICES: [(ControllerKind, Dialect, &str, &str); 12] = [
     (ControllerKind::Grbl, Dialect::Grbl, "GRBL", "Most diode lasers and hobby CNC boards (GRBL 1.1 or later, laser mode)"),
     (ControllerKind::Grbl, Dialect::GrblM3, "GRBL-M3", "GRBL boards without variable-power laser mode, or older GRBL"),
     (ControllerKind::Grbl, Dialect::Marlin, "Marlin", "3D-printer style boards running Marlin firmware"),
     (ControllerKind::Grbl, Dialect::Smoothieware, "Smoothieware", "Smoothieboard and other boards running Smoothieware"),
+    (ControllerKind::Grbl, Dialect::XTool, "xTool (USB)", "xTool D1 family diode lasers over USB: no $J= jogs, status polled only while idle, motion runs after M2"),
     (ControllerKind::Grbl, Dialect::Custom, "Custom G-code", "Any other G-code controller: you set the commands"),
     (ControllerKind::Ruida, Dialect::Grbl, "Ruida", "CO₂ lasers with a Ruida DSP controller (RDC644x, 654x, 634x…), over Ethernet or USB"),
     (ControllerKind::Galvo, Dialect::Grbl, "Galvo (BJJCZ / BSL board)", "Fiber, UV and CO₂ galvo markers with a BJJCZ/EZCad2 or BSL/DBK2JP USB board"),
@@ -200,7 +202,7 @@ impl Wizard {
                                 units.drag(ui, &mut self.settings.bed.1, 10.0..=5000.0);
                                 if self.settings.controller == ControllerKind::Grbl && self.settings.dialect.is_grbl() && !self.settings.serial_port.is_empty() {
                                     let button = egui::Button::new(if self.read_size.is_some() { "Reading…" } else { "Read from machine" });
-                                    if ui.add_enabled(self.read_size.is_none(), button).on_hover_text("Read the work area from the controller's own settings ($130 × $131)").clicked() {
+                                    if ui.add_enabled(self.read_size.is_none(), button).tip("Read the work area from the controller's own settings ($130 × $131)").clicked() {
                                         self.read_work_area();
                                     }
                                 }
@@ -213,7 +215,7 @@ impl Wizard {
                         ui.label("Speeds in");
                         ui.horizontal(|ui| {
                             for (per, usual) in [(SpeedUnit::PerSecond, "usual for CO₂ and galvo"), (SpeedUnit::PerMinute, "usual for diode")] {
-                                ui.radio_value(&mut self.settings.speed_unit, per, Speed::new(units, per).unit()).on_hover_text(usual);
+                                ui.radio_value(&mut self.settings.speed_unit, per, Speed::new(units, per).unit()).tip(usual);
                             }
                         });
                         ui.end_row();
@@ -235,6 +237,7 @@ impl Wizard {
                         ControllerKind::Galvo => "The size of the square the lens can mark, as printed on the lens (e.g. 110 mm).",
                         ControllerKind::Ruida => "Width × height the head can travel. A Ruida reports its own size when it connects.",
                         ControllerKind::Grbl if self.settings.dialect.is_grbl() => "Width × height the head can travel. Read from the controller ($130 × $131), or type it.",
+                        ControllerKind::Grbl if self.settings.dialect.is_xtool() => "Width × height the head can travel. xTool does not report $ settings reliably, so type it.",
                         ControllerKind::Grbl => "Width × height the head can travel.",
                         ControllerKind::K40 => "The K40's usable area is usually about 300 × 200 mm; enter the size you want jobs checked against.",
                         ControllerKind::Moshi => "The Moshiboard's common bed is about 330 × 210 mm; enter the size you want jobs checked against.",
@@ -551,6 +554,30 @@ impl Found {
             _ => self.dialect.label(),
         }
     }
+}
+
+/// Adds a network hit, merging duplicates for the same host and controller (for example a
+/// FluidNC found through both its web interface and Telnet) so only the richest row appears.
+fn merge_found(found: &mut Vec<Found>, f: Found) {
+    if f.network
+        && let Some(existing) = found.iter_mut().find(|e| e.network && e.ip == f.ip && e.controller == f.controller)
+    {
+        if f.addable && !existing.addable {
+            let old_bed = existing.bed;
+            *existing = f;
+            if existing.bed.is_none() {
+                existing.bed = old_bed;
+            }
+        } else if existing.bed.is_none() && f.bed.is_some() {
+            existing.bed = f.bed;
+            existing.addable = existing.addable || f.addable;
+            existing.info = f.info;
+            existing.port = f.port;
+            existing.network_port = f.network_port;
+        }
+        return;
+    }
+    found.push(f);
 }
 
 enum ScanEvent {
@@ -965,7 +992,7 @@ impl Finder {
                 ScanEvent::Checking(port) => self.status = format!("Checking {port}…"),
                 ScanEvent::Progress(done, total) => self.status = format!("Checked {done} of {total}…"),
                 ScanEvent::Found(f) => {
-                    self.found.push(f);
+                    merge_found(&mut self.found, f);
                     self.selected.get_or_insert(0);
                 }
                 ScanEvent::Skipped(port, why) => self.skipped.push((port, why)),
@@ -1010,10 +1037,10 @@ impl Finder {
                     ui.label("Choose how EtchRay should look for your laser.");
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new("USB").min_size(egui::vec2(150.0, 34.0))).on_hover_text("Scan serial ports for a laser plugged in by USB").clicked() {
+                        if ui.add(egui::Button::new("USB").min_size(egui::vec2(150.0, 34.0))).tip("Scan serial ports for a laser plugged in by USB").clicked() {
                             want_usb = true;
                         }
-                        if ui.add(egui::Button::new("Network").min_size(egui::vec2(150.0, 34.0))).on_hover_text("Scan an IP range for a laser on Ethernet or Wi-Fi").clicked() {
+                        if ui.add(egui::Button::new("Network").min_size(egui::vec2(150.0, 34.0))).tip("Scan an IP range for a laser on Ethernet or Wi-Fi").clicked() {
                             want_network = true;
                         }
                     });
@@ -1099,11 +1126,15 @@ impl Finder {
                             ui.end_row();
                         }
                         ui.label("Type");
+                        let kind_before = self.net.kind;
                         egui::ComboBox::from_id_salt("finder-net-kind").selected_text(self.net.kind.label()).show_ui(ui, |ui| {
                             for k in NetKind::ALL {
                                 ui.selectable_value(&mut self.net.kind, k, k.label());
                             }
                         });
+                        if self.net.kind != kind_before && self.net.ports.trim().is_empty() && self.net.kind != NetKind::Ruida {
+                            self.net.ports = "23,80".into();
+                        }
                         ui.end_row();
                         if self.net.kind == NetKind::Ruida {
                             ui.label("Port");
@@ -1113,19 +1144,19 @@ impl Finder {
                             ui.label("Ports");
                             ui.add_enabled(
                                 !self.net.all_ports,
-                                egui::TextEdit::singleline(&mut self.net.ports).desired_width(220.0).hint_text("22,23,1024-1066"),
+                                egui::TextEdit::singleline(&mut self.net.ports).desired_width(220.0).hint_text("22,23,80,1024-1066"),
                             );
                             ui.end_row();
                             ui.label("");
-                            ui.checkbox(&mut self.net.all_ports, "Search all ports (1-65535)").on_hover_text("Check every TCP port on each address. This takes much longer.");
+                            ui.checkbox(&mut self.net.all_ports, "Search all ports (1-65535)").tip("Check every TCP port on each address. This takes much longer.");
                             ui.end_row();
                         }
                     });
                     ui.add_space(4.0);
                     ui.weak(match self.net.kind {
                         NetKind::Ruida => "Ruida uses fixed UDP port 50200. A host is reported only when a Ruida controller answers its card-ID query.",
-                        NetKind::Grbl => "GRBL has no standard network port: enter the port(s) your controller or Wi-Fi/Ethernet bridge uses. A host is reported only when it answers as GRBL, Marlin or Smoothieware.",
-                        NetKind::Other => "Enter the ports to check (for example 22,23,1024-1066). A service is listed only if it actually answers; an unidentified service is shown as Other and cannot be added automatically.",
+                        NetKind::Grbl => "GRBL has no standard network port: enter the port(s) your controller or Wi-Fi/Ethernet bridge uses (usually 23). Port 80 is also tried as a FluidNC web interface, which is then confirmed on Telnet port 23 when it answers. A host is reported only when it really answers.",
+                        NetKind::Other => "Enter the ports to check (for example 22,23,80,1024-1066). A service is listed only if it actually answers; FluidNC web interfaces on port 80 are recognised, and an unidentified service is shown as Other and cannot be added automatically.",
                     });
                     if self.net.kind != NetKind::Ruida && self.net.all_ports {
                         ui.colored_label(ui.visuals().warn_fg_color, "Searching all 65,535 TCP ports takes much longer, especially across a whole network.");
@@ -1182,7 +1213,7 @@ impl Finder {
                             {
                                 outcome = FinderOutcome::Add(Box::new(f.profile()));
                             } else if pick.is_some_and(|f| !f.addable) {
-                                add.on_disabled_hover_text("This service answered but didn't identify as a supported controller. Use Create Manually if you know its settings.");
+                                add.disabled_tip("This service answered but didn't identify as a supported controller. Use Create Manually if you know its settings.");
                             }
                         });
                     });
@@ -1246,23 +1277,64 @@ fn probe_ruida_ip(ip: Ipv4Addr) -> Option<Found> {
     None
 }
 
-fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found> {
+/// Recognises a FluidNC web interface on `host:port`. FluidNC's G-code stream normally uses
+/// Telnet port 23, so verify that port when possible (falling back to a clear non-addable hit).
+fn probe_fluidnc_hit(host: Ipv4Addr, port: u16) -> Option<Found> {
     let hs = host.to_string();
-    match kind {
-        NetKind::Grbl => er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)).map(|f| Found {
-            port: format!("{host}:{port} (TCP)"),
+    let web = er_grbl::fluid::probe(&hs, port, Duration::from_millis(300), Duration::from_millis(1600))?;
+    let label = web.label();
+    if let Some(f) = er_grbl::probe::probe_tcp(&hs, 23, Duration::from_millis(300), Duration::from_millis(900)) {
+        return Some(Found {
+            port: format!("{host}:23 (TCP)"),
             network: true,
             ip: hs,
-            network_port: port,
+            network_port: 23,
             controller: ControllerKind::Grbl,
             dialect: f.dialect,
             baud: 0,
             ruida_model: RuidaModel::default(),
-            info: f.info,
+            info: format!("{label} · {}", f.info),
             bed: f.bed,
             addable: true,
-        }),
-        NetKind::Other => probe_tcp_banner(host, port).and_then(|text| {
+        });
+    }
+    Some(Found {
+        port: format!("{host}:{port} (web)"),
+        network: true,
+        ip: hs,
+        network_port: 23,
+        controller: ControllerKind::Grbl,
+        dialect: Dialect::Grbl,
+        baud: 0,
+        ruida_model: RuidaModel::default(),
+        info: format!("{label} (FluidNC web; Telnet port 23 not answering)"),
+        bed: None,
+        addable: false,
+    })
+}
+
+fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found> {
+    let hs = host.to_string();
+    match kind {
+        NetKind::Grbl => {
+            if let Some(f) = er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)) {
+                return Some(Found {
+                    port: format!("{host}:{port} (TCP)"),
+                    network: true,
+                    ip: hs,
+                    network_port: port,
+                    controller: ControllerKind::Grbl,
+                    dialect: f.dialect,
+                    baud: 0,
+                    ruida_model: RuidaModel::default(),
+                    info: f.info,
+                    bed: f.bed,
+                    addable: true,
+                });
+            }
+            if port == 80 { probe_fluidnc_hit(host, port) } else { None }
+        }
+        NetKind::Other => {
             let some = |dialect, info, bed, addable| {
                 Some(Found {
                     port: format!("{host}:{port} (TCP)"),
@@ -1278,14 +1350,26 @@ fn probe_network_port(host: Ipv4Addr, port: u16, kind: NetKind) -> Option<Found>
                     addable,
                 })
             };
-            if let Some((dialect, info)) = er_grbl::probe::identify(&text) {
-                some(dialect, info, None, true)
-            } else {
-                let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("service responded");
-                let snippet: String = line.chars().take(80).collect();
-                some(Dialect::Grbl, format!("Other service: {snippet}"), None, false)
+            // First use the safe GRBL probe (only `?` while a controller is busy, never a reset);
+            // then the FluidNC web interface; only if neither finds a controller ask for a banner.
+            if let Some(f) = er_grbl::probe::probe_tcp(&hs, port, Duration::from_millis(300), Duration::from_millis(900)) {
+                return some(f.dialect, f.info, f.bed, true);
             }
-        }),
+            if port == 80
+                && let Some(hit) = probe_fluidnc_hit(host, port)
+            {
+                return Some(hit);
+            }
+            probe_tcp_banner(host, port).and_then(|text| {
+                if let Some((dialect, info)) = er_grbl::probe::identify(&text) {
+                    some(dialect, info, None, true)
+                } else {
+                    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("service responded");
+                    let snippet: String = line.chars().take(80).collect();
+                    some(Dialect::Grbl, format!("Other service: {snippet}"), None, false)
+                }
+            })
+        }
         NetKind::Ruida => None,
     }
 }
@@ -1471,6 +1555,43 @@ mod tests {
         assert_eq!(p.settings.ip, "192.168.1.50");
         assert_eq!(p.settings.tcp_port, 23);
         assert_eq!(p.settings.bed, (300.0, 200.0));
+    }
+
+    #[test]
+    fn duplicate_network_hits_for_one_host_are_merged() {
+        let mut hits = Vec::new();
+        let web = Found {
+            port: "192.168.1.50:80 (web)".into(),
+            network: true,
+            ip: "192.168.1.50".into(),
+            network_port: 23,
+            controller: ControllerKind::Grbl,
+            dialect: Dialect::Grbl,
+            baud: 0,
+            ruida_model: RuidaModel::default(),
+            info: "FluidNC v3.7.8 (web; Telnet port 23 not answering)".into(),
+            bed: None,
+            addable: false,
+        };
+        let telnet = Found {
+            port: "192.168.1.50:23 (TCP)".into(),
+            network: true,
+            ip: "192.168.1.50".into(),
+            network_port: 23,
+            controller: ControllerKind::Grbl,
+            dialect: Dialect::Grbl,
+            baud: 0,
+            ruida_model: RuidaModel::default(),
+            info: "Grbl 3.7 (FluidNC v3.7.8)".into(),
+            bed: Some((400.0, 400.0)),
+            addable: true,
+        };
+        merge_found(&mut hits, web);
+        merge_found(&mut hits, telnet);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].addable);
+        assert_eq!(hits[0].bed, Some((400.0, 400.0)));
+        assert_eq!(hits[0].network_port, 23);
     }
 
     #[test]

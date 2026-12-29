@@ -1,5 +1,6 @@
 //! Laser control: the Laser panel, Move and Console tabs, the Devices window, and job submission.
 
+use crate::tips::Tip;
 use crate::device::{Device, DeviceCmd, MachineLayer, RuidaTarget};
 use crate::device_wizard::{self, Finder, FinderOutcome, Wizard, WizardOutcome};
 use crate::units::{Speed, SpeedUnit, Units};
@@ -37,7 +38,7 @@ impl ControllerKind {
     pub fn label(self) -> &'static str {
         match self {
             ControllerKind::Ruida => "Ruida (DSP)",
-            ControllerKind::Grbl => "G-code (GRBL, Marlin, Smoothieware…)",
+            ControllerKind::Grbl => "G-code (GRBL, xTool, Marlin, Smoothieware…)",
             ControllerKind::Galvo => "Galvo (BJJCZ / EZCad2 board)",
             ControllerKind::K40 => "K40 / Lihuiyu M2/M3 Nano",
             ControllerKind::Moshi => "Moshiboard (MS10105)",
@@ -140,6 +141,13 @@ pub struct LaserSettings {
     /// GRBL doesn't report a dot size (there is no `$` setting for it), so this is entered by hand;
     /// check the lens/diode spec. TODO(ux): try to read it from controllers that do report it.
     pub spot_size: f64,
+    /// Bidirectional scanning offset in mm: shifts each fill/image scan line along its travel
+    /// direction to compensate for scan lag. Lines and offset fills are not changed.
+    #[serde(default)]
+    pub scan_offset: f64,
+    /// Bidirectional scanning offset by speed (mm/s); used when enabled.
+    #[serde(default)]
+    pub scan_offsets: er_job::ScanOffset,
     /// How fill line spacing is chosen: each layer's interval, or the spot size and overlap.
     pub fill_spacing: FillSpacing,
     /// Overlap between fill lines, percent (used with [`FillSpacing::Overlap`]): 25 % means each
@@ -150,6 +158,18 @@ pub struct LaserSettings {
     pub end_gcode: String,
     /// G-code: air assist with M7 instead of M8.
     pub air_m7: bool,
+    /// FluidNC web interface host for uploading jobs (empty = the network IP).
+    #[serde(default)]
+    pub fluid_host: String,
+    /// FluidNC web interface HTTP port.
+    #[serde(default = "default_fluid_port")]
+    pub fluid_http_port: u16,
+    /// FluidNC storage for uploaded jobs.
+    #[serde(default)]
+    pub fluid_storage: er_grbl::fluid::Storage,
+    /// File name used when uploading a job to FluidNC.
+    #[serde(default = "default_fluid_file")]
+    pub fluid_file: String,
     /// G-code: raise DTR when opening the port (resets Arduino-style boards).
     pub dtr: bool,
     /// G-code: the machine has a Z axis, used for each layer's Z offset and step per pass.
@@ -217,9 +237,9 @@ impl StartFrom {
 
 /// The LaserPecker 2's own settings, as rows of a two-column grid.
 fn lp2_settings_rows(ui: &mut egui::Ui, s: &mut er_lp2::Settings) {
-    ui.label("Electric roller").on_hover_text("The Versatile Electric Roller accessory: off engraves a flat surface");
+    ui.label("Electric roller").tip("The Versatile Electric Roller accessory: off engraves a flat surface");
     let mut roller = s.roller();
-    if ui.checkbox(&mut roller, "").on_hover_text("The Versatile Electric Roller accessory: off engraves a flat surface").changed() {
+    if ui.checkbox(&mut roller, "").tip("The Versatile Electric Roller accessory: off engraves a flat surface").changed() {
         s.set_roller(roller);
     }
     ui.end_row();
@@ -234,7 +254,7 @@ fn lp2_settings_rows(ui: &mut egui::Ui, s: &mut er_lp2::Settings) {
         });
         ui.end_row();
     }
-    ui.label("Preview light power").on_hover_text("How bright the Frame preview is. 1 is the LaserPecker app's own; higher is easier to see but can mark some materials.");
+    ui.label("Preview light power").tip("How bright the Frame preview is. 1 is the LaserPecker app's own; higher is easier to see but can mark some materials.");
     ui.add(egui::DragValue::new(&mut s.preview_power).range(1..=10));
     ui.end_row();
     let rows: [(&str, &str, &mut bool); 5] = [
@@ -245,13 +265,13 @@ fn lp2_settings_rows(ui: &mut egui::Ui, s: &mut er_lp2::Settings) {
         ("Batch engraving button", "The batch engraving button accessory", &mut s.batch_button),
     ];
     for (label, about, value) in rows {
-        ui.label(label).on_hover_text(about);
-        ui.checkbox(value, "").on_hover_text(about);
+        ui.label(label).tip(about);
+        ui.checkbox(value, "").tip(about);
         ui.end_row();
     }
-    ui.label("Free mode").on_hover_text("Lets the laser fire without its protective cover");
+    ui.label("Free mode").tip("Lets the laser fire without its protective cover");
     let mut free = s.free_mode;
-    if ui.checkbox(&mut free, "").on_hover_text("Lets the laser fire without its protective cover").changed() {
+    if ui.checkbox(&mut free, "").tip("Lets the laser fire without its protective cover").changed() {
         // Turning it off is immediate; turning it on asks first.
         s.free_mode = free
             && rfd::MessageDialog::new()
@@ -285,7 +305,7 @@ fn origin_picker(ui: &mut egui::Ui, value: &mut usize, enabled: bool) {
             let stroke = if r.hovered() && enabled { ink } else { ink.gamma_multiply(0.6) };
             ui.painter().circle_stroke(cell.center(), 3.5, egui::Stroke::new(1.0, stroke));
         }
-        if r.on_hover_text("The point of the job that goes to the head or user origin").clicked() {
+        if r.tip("The point of the job that goes to the head or user origin").clicked() {
             *value = i;
         }
     }
@@ -599,7 +619,10 @@ impl DeviceProfile {
             }
         } else {
             s.controller = ControllerKind::Grbl;
-            s.dialect = if driver.contains("grbl-m3") {
+            let display = d.name.to_ascii_lowercase();
+            s.dialect = if driver.contains("xtool") || display.contains("xtool") {
+                Dialect::XTool
+            } else if driver.contains("grbl-m3") {
                 Dialect::GrblM3
             } else if driver.starts_with("grbl") {
                 Dialect::Grbl
@@ -633,12 +656,27 @@ impl DeviceProfile {
         s.home_on_connect = d.home_on_startup;
         s.speed_unit = s.controller.default_speed_unit();
         s.macros = d.macros.iter().map(|(label, gcode)| Macro { label: label.clone(), gcode: gcode.clone() }).collect();
+        if !d.scan_offsets.is_empty() {
+            // LightBurn imports scanning offsets switched off, like the LightBurn setting itself.
+            s.scan_offsets = er_job::ScanOffset {
+                enabled: false,
+                rows: d.scan_offsets.iter().map(|&(speed, offset)| er_job::ScanOffsetRow { speed, offset }).collect(),
+            };
+        }
         Ok(Self { name: d.name.clone(), settings: s })
     }
 }
 
 fn default_tcp_port() -> u16 {
     23
+}
+
+fn default_fluid_port() -> u16 {
+    80
+}
+
+fn default_fluid_file() -> String {
+    "etchray.gcode".into()
 }
 
 fn default_k40_power_scale() -> f64 {
@@ -676,11 +714,17 @@ impl Default for LaserSettings {
             frame_power: 1.0,
             bed: (600.0, 400.0),
             spot_size: 0.1,
+            scan_offset: 0.0,
+            scan_offsets: er_job::ScanOffset::default(),
             fill_spacing: FillSpacing::Interval,
             fill_overlap: 25.0,
             start_gcode: String::new(),
             end_gcode: String::new(),
             air_m7: false,
+            fluid_host: String::new(),
+            fluid_http_port: default_fluid_port(),
+            fluid_storage: er_grbl::fluid::Storage::Sd,
+            fluid_file: default_fluid_file(),
             dtr: true,
             z_axis: false,
             z_reversed: false,
@@ -718,6 +762,8 @@ pub enum LaserAction {
     /// Trace the job's outline (convex box) with the laser on at very low power.
     FrameOutline,
     Start,
+    /// Upload the job to FluidNC's SD card/flash and run it from the controller.
+    FluidStart,
     /// Hand the design to the farm server instead of cutting it here.
     SendToFarm,
     Preview,
@@ -1038,7 +1084,7 @@ impl Laser {
         }
         ui.horizontal_wrapped(|ui| {
             for m in &self.settings.macros {
-                if ui.add_enabled(self.device.connected, egui::Button::new(&m.label)).on_hover_text(&m.gcode).clicked() {
+                if ui.add_enabled(self.device.connected, egui::Button::new(&m.label)).tip(&m.gcode).clicked() {
                     self.run_macro(m);
                 }
             }
@@ -1213,6 +1259,15 @@ impl Laser {
         Ok(move |p: Point| placement.to_machine(p))
     }
 
+    /// Whether placed corners leave the machine work area after applying a controller work offset.
+    fn placement_outside(corners: &[(f64, f64)], wco: (f64, f64), (w, h): (f64, f64), rotary: bool) -> bool {
+        let outside_x = corners.iter().any(|(x, _)| x + wco.0 < -1e-6 || x + wco.0 > w + 1e-6);
+        // With a rotary, machine Y is rotation and can make as many turns as the job needs:
+        // only the linear axis has a bed limit.
+        let outside_y = !rotary && corners.iter().any(|(_, y)| y + wco.1 < -1e-6 || y + wco.1 > h + 1e-6);
+        outside_x || outside_y
+    }
+
     /// Checks a job can run: not empty, and inside the work area where Start From puts it.
     fn check_placed(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
         let area = self.rotary_workarea().unwrap_or(bed);
@@ -1222,22 +1277,41 @@ impl Laser {
         let corners = [map(min), map(max), map(Point::new(min.x, max.y)), map(Point::new(max.x, min.y))];
         let (w, h) = self.machine(bed).bed;
         let rotary = self.rotary_scale().is_some();
-        let outside_x = corners.iter().any(|(x, _)| *x < -1e-6 || *x > w + 1e-6);
-        // With a rotary, machine Y is rotation and can make as many turns as the job needs:
-        // only the linear axis has a bed limit.
-        let outside_y = !rotary && corners.iter().any(|(_, y)| *y < -1e-6 || *y > h + 1e-6);
-        if outside_x || outside_y {
+        // A controller work offset shifts work coordinates on the physical bed; check where the
+        // job really lands, not only where the design says it is (GRBL reports it as WCO).
+        let wco = if self.settings.controller == ControllerKind::Grbl {
+            self.device.state.as_ref().and_then(|s| s.wco).unwrap_or((0.0, 0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        if Self::placement_outside(&corners, wco, (w, h), rotary) {
+            let shift = if wco.0.abs() > 1e-6 || wco.1.abs() > 1e-6 {
+                format!("\nThe controller reports a work offset (WCO X {:.2}, Y {:.2} mm), so the job would actually run shifted by it. Clear the controller's work offset or move the design.", wco.0, wco.1)
+            } else {
+                String::new()
+            };
             return Err(format!(
-                "Placed at the {}, the job would run outside the {w:.0} × {h:.0} mm work area. Move the head, or pick another job origin point.",
+                "Placed at the {}, the job would run outside the {w:.0} × {h:.0} mm work area. Move the head, or pick another job origin point.{shift}",
                 if self.settings.start_from == StartFrom::CurrentPosition { "head's current position" } else { "user origin" }
             ));
         }
         Ok(())
     }
 
+    /// The job as it is sent to the machine: rotary clipping plus scanning offset.
+    fn output_job(&self, job: &Job) -> Job {
+        let mut job = self.rotary_clipped(job);
+        if self.settings.scan_offsets.enabled && !self.settings.scan_offsets.rows.is_empty() {
+            job.apply_scan_offset_table(&self.settings.scan_offsets);
+        } else {
+            job.apply_scan_offset(self.settings.scan_offset);
+        }
+        job
+    }
+
     /// The job as G-code for the selected dialect (for File > Save G-code).
     pub fn gcode(&self, job: &Job, bed: (f64, f64)) -> Result<String, String> {
-        let job = self.rotary_clipped(job);
+        let job = self.output_job(job);
         self.check_placed(&job, bed)?;
         let layers = crate::device::to_gcode_layers(to_machine_job(&job, self.job_mapper(&job, bed)?));
         let mut text = er_grbl::generate(&layers, &self.gcode_options()).join("\n");
@@ -1343,7 +1417,7 @@ impl Laser {
 
     /// Traces the job's bounding box with the laser off.
     pub fn frame(&self, job: &Job, bed: (f64, f64)) -> Result<(), String> {
-        let job = self.rotary_clipped(job);
+        let job = self.output_job(job);
         self.check_placed(&job, bed)?;
         let (min, max) = self.frame_machine_bounds(&job, bed)?;
         if self.settings.controller == ControllerKind::Grbl {
@@ -1359,7 +1433,7 @@ impl Laser {
                     paths.push((vec![min, origin], 0.0));
                 }
             }
-            let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths };
+            let layer = MachineLayer { speed: self.settings.rapid_speed, min_power: 0.0, max_power: 0.0, air_assist: false, frequency: 30.0, color: [0, 0, 0], raster: false, scan_fill: false, passes: 1, interval: 0.1, z_offset: 0.0, z_step: 0.0, delay_on: 0.0, delay_off: 0.0, paths };
             self.device.send(DeviceCmd::Run { layers: vec![layer], estimate: 0.0, options: Box::new(self.gcode_options()) });
         } else if self.settings.controller == ControllerKind::Lp2 {
             let centre = ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0);
@@ -1415,7 +1489,7 @@ impl Laser {
     }
 
     fn start_inner(&self, job: &Job, bed: (f64, f64), title: &str, return_to_start: bool, approved: bool) -> Result<bool, String> {
-        let mut job = self.rotary_clipped(job);
+        let mut job = self.output_job(job);
         self.check_placed(&job, bed)?;
         let placement = self.job_placement(&job, bed)?;
         if return_to_start
@@ -1443,6 +1517,11 @@ impl Laser {
         );
         for (i, why) in &job.skipped {
             summary += &format!("\nLayer {}: {why}", er_doc::layer_label(*i));
+        }
+        for layer in &job.layers {
+            if layer.settings.output && !layer.settings.visible {
+                summary += &format!("\nLayer {} is hidden in the editor but Output is on, so it will still be sent to the laser.", er_doc::layer_label(layer.index));
+            }
         }
         if self.rotary_scale().is_some() {
             let r = &self.settings.rotary;
@@ -1477,6 +1556,53 @@ impl Laser {
         if confirmed {
             *self.live_job.borrow_mut() = Some(placement);
             self.device.send(DeviceCmd::Run { layers: to_machine_job(&job, map), estimate: stats.seconds, options: Box::new(self.gcode_options()) });
+            self.job_estimate.set(Some(stats.seconds));
+        }
+        Ok(confirmed)
+    }
+
+    /// Uploads the job to FluidNC's SD card or flash over its web interface and starts it there.
+    pub fn start_fluidnc(&self, job: &Job, bed: (f64, f64), title: &str) -> Result<bool, String> {
+        let job = self.output_job(job);
+        self.check_placed(&job, bed)?;
+        let placement = self.job_placement(&job, bed)?;
+        let cfg = self.machine(bed);
+        let start = self.head_position(bed).unwrap_or(Point::ORIGIN);
+        let stats = job.stats(start, cfg.rapid_speed);
+        let host = if !self.settings.fluid_host.trim().is_empty() {
+            self.settings.fluid_host.trim().to_string()
+        } else if self.settings.network {
+            self.settings.ip.trim().to_string()
+        } else {
+            String::new()
+        };
+        if host.is_empty() {
+            return Err("Enter the FluidNC web address (the machine's IP or hostname) under 'Run from controller (FluidNC)' in the Laser panel first.".into());
+        }
+        let storage = self.settings.fluid_storage;
+        let name = er_grbl::fluid::safe_file_name(&self.settings.fluid_file);
+        let mut summary = format!(
+            "{title}\n\n{} layer(s), {:.0} mm of burning, about {}.\nThe job will be uploaded to {host} and run from the controller's {} as {name}.",
+            job.layers.len(),
+            stats.cut_mm,
+            crate::dialogs::format_duration(stats.seconds),
+            storage.label(),
+        );
+        for (i, why) in &job.skipped {
+            summary += &format!("\nLayer {}: {why}", er_doc::layer_label(*i));
+        }
+        for layer in &job.layers {
+            if layer.settings.output && !layer.settings.visible {
+                summary += &format!("\nLayer {} is hidden in the editor but Output is on, so it will still be sent to the laser.", er_doc::layer_label(layer.index));
+            }
+        }
+        summary += "\n\nMake sure the lid is closed, the exhaust and air assist are on, and the material is in place.";
+        let confirmed = rfd::MessageDialog::new().set_title("Start job").set_description(&summary).set_buttons(rfd::MessageButtons::OkCancel).show() == rfd::MessageDialogResult::Ok;
+        if confirmed {
+            let map = move |p: Point| placement.to_machine(p);
+            let gcode = er_grbl::generate(&crate::device::to_gcode_layers(to_machine_job(&job, map)), &self.gcode_options()).join("\n") + "\n";
+            *self.live_job.borrow_mut() = Some(placement);
+            self.device.send(DeviceCmd::FluidUploadRun { host, port: self.settings.fluid_http_port, storage, name, gcode });
             self.job_estimate.set(Some(stats.seconds));
         }
         Ok(confirmed)
@@ -1523,7 +1649,7 @@ impl Laser {
                     }
                 })
                 .response
-                .on_hover_text("Absolute: where the job sits on the bed. Current Position / User Origin: the job's origin point (right) goes to the head or to your saved origin.");
+                .tip("Absolute: where the job sits on the bed. Current Position / User Origin: the job's origin point (right) goes to the head or to your saved origin.");
             ui.add_space(8.0);
             let relative = self.settings.start_from != StartFrom::Absolute;
             ui.add_enabled(relative, egui::Label::new("Job origin"));
@@ -1650,7 +1776,7 @@ impl Laser {
                 let mut d = r.object_diameter / k;
                 if ui
                     .add(egui::DragValue::new(&mut d).range(1.0 / k..=1000.0 / k).speed(0.5 / k).fixed_decimals(units.decimals()).suffix(units.suffix()))
-                    .on_hover_text("The workpiece's diameter. Setting this or the circumference updates the other.")
+                    .tip("The workpiece's diameter. Setting this or the circumference updates the other.")
                     .changed()
                 {
                     r.object_diameter = (d * k).clamp(1.0, 1000.0);
@@ -1666,7 +1792,7 @@ impl Laser {
                             .fixed_decimals(units.decimals())
                             .suffix(units.suffix()),
                     )
-                    .on_hover_text("The distance around the workpiece. Setting this or the diameter updates the other.")
+                    .tip("The distance around the workpiece. Setting this or the diameter updates the other.")
                     .changed()
                 {
                     r.object_diameter = (c * k / std::f64::consts::PI).clamp(1.0, 1000.0);
@@ -1676,7 +1802,7 @@ impl Laser {
                 let mut h = r.workpiece_height / k;
                 if ui
                     .add(egui::DragValue::new(&mut h).range(1.0 / k..=5000.0 / k).speed(0.5 / k).fixed_decimals(units.decimals()).suffix(units.suffix()))
-                    .on_hover_text("The workpiece's length along the rotary axis")
+                    .tip("The workpiece's length along the rotary axis")
                     .changed()
                 {
                     r.workpiece_height = (h * k).clamp(1.0, 5000.0);
@@ -1689,7 +1815,7 @@ impl Laser {
                             RotaryFacing::Horizontal => "Rotary axis left to right: work area width is the workpiece height",
                             RotaryFacing::Vertical => "Rotary axis front to back: work area height is the workpiece height",
                         };
-                        ui.radio_value(&mut r.facing, facing, facing.label()).on_hover_text(tip);
+                        ui.radio_value(&mut r.facing, facing, facing.label()).tip(tip);
                     }
                 });
                 ui.end_row();
@@ -1719,136 +1845,14 @@ impl Laser {
         if let Some(msg) = &self.device.message {
             ui.weak(msg);
         }
-        let reports_progress = matches!(self.settings.controller, ControllerKind::Grbl | ControllerKind::Lp2);
-        if self.device.job_running() && !reports_progress {
-            // Ruida and galvo controllers run the job from their own memory and don't report how
-            // far through it is: show only how long it has been running.
-            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-            ui.add(egui::ProgressBar::new(0.0).animate(true).text(format!("Running {}", crate::dialogs::format_clock(elapsed))));
-        } else if let Some((done, total, what)) = self.device.progress {
-            let fraction = done as f32 / total.max(1) as f32;
-            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
-            let text = if self.device.job_running()
-                && let Some((total_seconds, left)) = self.device.job_started.as_ref().and_then(|_| progress_times(elapsed, fraction, self.job_estimate.get()))
-            {
-                // Keep the clock moving while the controller is quiet.
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-                format!(
-                    "{what} {} / {} (ETC {})",
-                    crate::dialogs::format_clock(elapsed),
-                    crate::dialogs::format_clock(total_seconds),
-                    completion_time(chrono::Local::now(), left)
-                )
-            } else {
-                format!("{what} {:.0}%", 100.0 * fraction)
-            };
-            ui.add(egui::ProgressBar::new(fraction).text(text));
-        }
-        let w = (ui.available_width() - 8.0) / 2.0;
-        let big = |label: &str| egui::Button::new(label).min_size(egui::vec2(w, 30.0));
-        ui.horizontal(|ui| {
-            let pause_label = if self.device.paused { "▶ Resume" } else { "⏸ Pause" };
-            if ui.add_enabled(connected, big(pause_label)).clicked() {
-                let paused = !self.device.paused;
-                self.device.set_paused(paused);
-            }
-            if ui.add_enabled(connected, big("■ Stop").fill(Color32::from_rgb(180, 40, 40))).clicked() {
-                self.lp2_frame_until.set(None);
-                self.device.stop();
-            }
-        });
-        ui.horizontal(|ui| {
-            // The full row, lining up with the button pair above; a muted green beside Stop's red.
-            // With a farm configured, the same design can also be sent there instead.
-            let send_width = if farm_configured { 138.0 } else { 0.0 };
-            let gap = if farm_configured { 8.0 } else { 0.0 };
-            let start_width = (ui.available_width() - send_width - gap).max(80.0);
-            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(start_width, 30.0));
-            if ui.add_enabled(connected, start).clicked() {
-                action = Some(LaserAction::Start);
-            }
-            if farm_configured && ui.add(egui::Button::new("Send to Farm…").min_size(egui::vec2(send_width, 30.0))).on_hover_text("Plan and queue this design on the farm server").clicked() {
-                action = Some(LaserAction::SendToFarm);
-            }
-        });
-        ui.horizontal(|ui| {
-            if self.settings.controller == ControllerKind::Lp2 {
-                // The LP2's preview already traces the outline with its low-power light.
-                if ui.add_enabled(connected, big("Frame")).on_hover_text("Trace the job's bounding box with the preview light").clicked() {
-                    action = Some(LaserAction::Frame);
-                }
-                if ui.add_enabled(connected, big("Frame centre")).on_hover_text("Point the preview light at the middle of the job, for lining it up").clicked() {
-                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Centre));
-                }
-                return;
-            }
-            if ui.add_enabled(connected, big("Frame")).on_hover_text("Trace the job's bounding box with the laser off").clicked() {
-                action = Some(LaserAction::Frame);
-            }
-            if ui.add_enabled(connected, big("Frame (laser on)")).on_hover_text("Trace the bounding box with the laser on at very low power").clicked() {
-                action = Some(LaserAction::FrameOutline);
-            }
-        });
-        if self.settings.controller == ControllerKind::Galvo && self.settings.galvo.red_pointer_port.is_some() {
-            ui.horizontal(|ui| {
-                let on = self.device.red_pointer;
-                let label = if on { "Red pointer: on" } else { "Red pointer: off" };
-                let enabled = connected && !self.device.job_running();
-                if ui.add_enabled(enabled, big(label)).on_hover_text("Switch the red pointer directly on or off. Frame also switches it while tracing.").clicked() {
-                    self.device.send(DeviceCmd::RedPointer(!on));
-                }
-            });
-        }
-        if self.settings.controller == ControllerKind::Lp2 && self.settings.lp2.roller() {
-            // As in the LP2 app: once the frame is lit, the roller can turn it along the job.
-            let lit = connected && self.lp2_frame_until.get().is_some();
-            ui.horizontal(|ui| {
-                if ui.add_enabled(lit, big("Roll preview")).on_hover_text("Turn the roller so the frame runs along the whole job (Frame first)").clicked() {
-                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Rolling));
-                }
-                if ui.add_enabled(lit, big("Stop rolling")).on_hover_text("Hold the roller still, keeping the frame lit").clicked() {
-                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Held));
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            if ui.add_enabled(connected, big("Home")).clicked() {
-                self.device.send(DeviceCmd::Home);
-            }
-            if ui.add_enabled(connected, big("Go to Origin")).clicked() {
-                self.go_to_origin();
-            }
-        });
-        self.start_from_ui(ui);
-        ui.add_space(4.0);
-        let rotary_supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.settings.cut_selected, "Cut Selected Graphics");
-            if rotary_supported {
-                ui.checkbox(&mut self.settings.rotary.enabled, "Rotary").on_hover_text("Wrap jobs around a roller or chuck (set it up under Laser > Rotary Setup)");
-            }
-        });
-        if rotary_supported && self.settings.rotary.enabled {
-            self.rotary_quick_edit(ui, units);
-        }
-        ui.horizontal(|ui| {
-            if ui.button("Preview").clicked() {
-                action = Some(LaserAction::Preview);
-            }
-            if self.settings.controller != ControllerKind::Lp2 {
-                ui.label("Frame power");
-                ui.add(egui::DragValue::new(&mut self.settings.frame_power).range(0.0..=20.0).speed(0.1).suffix(" %"));
-            }
-        });
-        self.macro_buttons(ui);
-        ui.separator();
+        // Connection first: everything below needs a connected machine, so choose it and connect
+        // before the placement and run controls.
         ui.horizontal(|ui| {
             if ui.button("Devices").clicked() {
                 open_devices = true;
             }
             if !self.has_machine() {
-                if ui.button("Add your laser…").on_hover_text("Find it over USB, or set it up step by step").clicked() {
+                if ui.button("Add your laser…").tip("Find it over USB, or set it up step by step").clicked() {
                     open_devices = true;
                 }
                 return;
@@ -1879,7 +1883,7 @@ impl Laser {
                         }
                     })
                     .response
-                    .on_hover_text(tip);
+                    .tip(tip);
             });
             if let Some(i) = pick {
                 self.select_profile(i);
@@ -1895,6 +1899,160 @@ impl Laser {
                 self.connect();
             }
         });
+        ui.separator();
+        let w = (ui.available_width() - 8.0) / 2.0;
+        let big = |label: &str| egui::Button::new(label).min_size(egui::vec2(w, 30.0));
+
+        // Job placement: where the job starts on the bed, moving the head, and framing the job.
+        self.start_from_ui(ui);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(connected, big("Home")).clicked() {
+                self.device.send(DeviceCmd::Home);
+            }
+            if ui.add_enabled(connected, big("Go to Origin")).clicked() {
+                self.go_to_origin();
+            }
+        });
+        ui.horizontal(|ui| {
+            if self.settings.controller == ControllerKind::Lp2 {
+                // The LP2's preview already traces the outline with its low-power light.
+                if ui.add_enabled(connected, big("Frame")).tip("Trace the job's bounding box with the preview light").clicked() {
+                    action = Some(LaserAction::Frame);
+                }
+                if ui.add_enabled(connected, big("Frame centre")).tip("Point the preview light at the middle of the job, for lining it up").clicked() {
+                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Centre));
+                }
+                return;
+            }
+            if ui.add_enabled(connected, big("Frame")).tip("Trace the job's bounding box with the laser off").clicked() {
+                action = Some(LaserAction::Frame);
+            }
+            if ui.add_enabled(connected, big("Frame (laser on)")).tip("Trace the bounding box with the laser on at very low power").clicked() {
+                action = Some(LaserAction::FrameOutline);
+            }
+        });
+        if self.settings.controller == ControllerKind::Galvo && self.settings.galvo.red_pointer_port.is_some() {
+            ui.horizontal(|ui| {
+                let on = self.device.red_pointer;
+                let label = if on { "Red pointer: on" } else { "Red pointer: off" };
+                let enabled = connected && !self.device.job_running();
+                if ui.add_enabled(enabled, big(label)).tip("Switch the red pointer directly on or off. Frame also switches it while tracing.").clicked() {
+                    self.device.send(DeviceCmd::RedPointer(!on));
+                }
+            });
+        }
+        if self.settings.controller == ControllerKind::Lp2 && self.settings.lp2.roller() {
+            // As in the LP2 app: once the frame is lit, the roller can turn it along the job.
+            let lit = connected && self.lp2_frame_until.get().is_some();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(lit, big("Roll preview")).tip("Turn the roller so the frame runs along the whole job (Frame first)").clicked() {
+                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Rolling));
+                }
+                if ui.add_enabled(lit, big("Stop rolling")).tip("Hold the roller still, keeping the frame lit").clicked() {
+                    action = Some(LaserAction::Lp2Frame(Lp2Frame::Held));
+                }
+            });
+        }
+        if self.settings.controller != ControllerKind::Lp2 {
+            ui.horizontal(|ui| {
+                ui.label("Frame power");
+                ui.add(egui::DragValue::new(&mut self.settings.frame_power).range(0.0..=20.0).speed(0.1).suffix(" %"));
+            });
+        }
+        ui.separator();
+
+        // Run controls: progress, then what to send and start/pause/stop.
+        let reports_progress = matches!(self.settings.controller, ControllerKind::Grbl | ControllerKind::Lp2);
+        if self.device.job_running() && !reports_progress {
+            // Ruida and galvo controllers run the job from their own memory and don't report how
+            // far through it is: show only how long it has been running.
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            ui.add(egui::ProgressBar::new(0.0).animate(true).text(format!("Running {}", crate::dialogs::format_clock(elapsed))));
+        } else if let Some((done, total, what)) = self.device.progress {
+            let fraction = done as f32 / total.max(1) as f32;
+            let elapsed = self.device.job_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+            let text = if self.device.job_running()
+                && let Some((total_seconds, left)) = self.device.job_started.as_ref().and_then(|_| progress_times(elapsed, fraction, self.job_estimate.get()))
+            {
+                // Keep the clock moving while the controller is quiet.
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                format!(
+                    "{what} {} / {} (ETC {})",
+                    crate::dialogs::format_clock(elapsed),
+                    crate::dialogs::format_clock(total_seconds),
+                    completion_time(chrono::Local::now(), left)
+                )
+            } else {
+                format!("{what} {:.0}%", 100.0 * fraction)
+            };
+            ui.add(egui::ProgressBar::new(fraction).text(text));
+        }
+        ui.horizontal(|ui| {
+            let pause_label = if self.device.paused { "▶ Resume" } else { "⏸ Pause" };
+            if ui.add_enabled(connected, big(pause_label)).clicked() {
+                let paused = !self.device.paused;
+                self.device.set_paused(paused);
+            }
+            if ui.add_enabled(connected, big("■ Stop").fill(Color32::from_rgb(180, 40, 40))).clicked() {
+                self.lp2_frame_until.set(None);
+                self.device.stop();
+            }
+        });
+        ui.horizontal(|ui| {
+            // The full row, lining up with the button pair above; a muted green beside Stop's red.
+            // With a farm configured, the same design can also be sent there instead.
+            let send_width = if farm_configured { 138.0 } else { 0.0 };
+            let gap = if farm_configured { 8.0 } else { 0.0 };
+            let start_width = (ui.available_width() - send_width - gap).max(80.0);
+            let start = egui::Button::new(egui::RichText::new("▶ Start").strong()).fill(Color32::from_rgb(46, 120, 62)).min_size(egui::vec2(start_width, 30.0));
+            if ui.add_enabled(connected, start).clicked() {
+                action = Some(LaserAction::Start);
+            }
+            if farm_configured && ui.add(egui::Button::new("Send to Farm…").min_size(egui::vec2(send_width, 30.0))).tip("Plan and queue this design on the farm server").clicked() {
+                action = Some(LaserAction::SendToFarm);
+            }
+        });
+        if self.settings.controller == ControllerKind::Grbl && self.settings.dialect.is_grbl() {
+            ui.collapsing("Run from controller (FluidNC)", |ui| {
+                egui::Grid::new("fluidnc-panel").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                    ui.label("Web address").tip("FluidNC web interface host or IP; empty uses the network address in Devices");
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.fluid_host).desired_width(150.0).hint_text(if self.settings.network { self.settings.ip.as_str() } else { "192.168.1.50" }));
+                    ui.end_row();
+                    ui.label("HTTP port");
+                    ui.add(egui::DragValue::new(&mut self.settings.fluid_http_port).range(1..=65535));
+                    ui.end_row();
+                    ui.label("Storage");
+                    ui.horizontal(|ui| {
+                        for s in er_grbl::fluid::Storage::ALL {
+                            ui.radio_value(&mut self.settings.fluid_storage, s, s.label());
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("File name");
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.fluid_file).desired_width(150.0));
+                    ui.end_row();
+                });
+                if ui.add_enabled(connected && !self.device.job_running(), egui::Button::new("Upload and run")).tip("Upload the G-code over FluidNC's web interface and start it from SD/flash; progress comes from the controller's SD: status").clicked() {
+                    action = Some(LaserAction::FluidStart);
+                }
+                ui.weak("The controller runs the uploaded file itself, so the job continues if the network connection drops. Upload needs the FluidNC web interface.");
+            });
+        }
+        let rotary_supported = matches!(self.settings.controller, ControllerKind::Ruida | ControllerKind::Grbl);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.settings.cut_selected, "Burn selected shapes only").tip("Send only the selected shapes; leave it off to send the whole design");
+            if rotary_supported {
+                ui.checkbox(&mut self.settings.rotary.enabled, "Rotary").tip("Wrap jobs around a roller or chuck (set it up under Laser > Rotary Setup)");
+            }
+        });
+        if rotary_supported && self.settings.rotary.enabled {
+            self.rotary_quick_edit(ui, units);
+        }
+        if ui.button("Preview").clicked() {
+            action = Some(LaserAction::Preview);
+        }
+        self.macro_buttons(ui);
         (action, open_devices)
     }
 
@@ -1909,10 +2067,10 @@ impl Laser {
                 let (step, sign, speed) = (s.z_jog_step, if s.z_reversed { -1.0 } else { 1.0 }, s.rapid_speed.min(10.0));
                 ui.horizontal(|ui| {
                     ui.label("Z");
-                    if ui.add(b("⏶ Up")).on_hover_text("Raise the laser").clicked() {
+                    if ui.add(b("⏶ Up")).tip("Raise the laser").clicked() {
                         self.device.send(DeviceCmd::JogZ(sign * step, speed));
                     }
-                    if ui.add(b("⏷ Down")).on_hover_text("Lower the laser").clicked() {
+                    if ui.add(b("⏷ Down")).tip("Lower the laser").clicked() {
                         self.device.send(DeviceCmd::JogZ(-sign * step, speed));
                     }
                     ui.label("by");
@@ -1944,7 +2102,7 @@ impl Laser {
 
     /// A button that holds a Ruida keypad key down while it's pressed, and releases it after.
     fn hold_button(&mut self, ui: &mut egui::Ui, label: &str, key: er_ruida::JogKey) {
-        let r = ui.add(egui::Button::new(label).min_size(egui::vec2(60.0, 26.0))).on_hover_text("Moves while held down");
+        let r = ui.add(egui::Button::new(label).min_size(egui::vec2(60.0, 26.0))).tip("Moves while held down");
         let down = r.is_pointer_button_down_on() && ui.is_enabled();
         if down && self.held_jog != Some(key) {
             if let Some(other) = self.held_jog.take() {
@@ -1981,7 +2139,7 @@ impl Laser {
                 ui.label("");
                 ui.end_row();
                 if ui.add(b("◀")).clicked() { self.jog(bed, -step, 0.0); }
-                if ui.add(b("⌂")).on_hover_text("Home").clicked() { self.device.send(DeviceCmd::Home); }
+                if ui.add(b("🏠")).tip("Home").clicked() { self.device.send(DeviceCmd::Home); }
                 if ui.add(b("▶")).clicked() { self.jog(bed, step, 0.0); }
                 ui.end_row();
                 ui.label("");
@@ -2007,7 +2165,7 @@ impl Laser {
             });
             ui.horizontal(|ui| {
                 let here = self.device.state.as_ref().map(|s| (s.x, s.y));
-                if ui.add_enabled(here.is_some(), egui::Button::new("Set User Origin")).on_hover_text("Remember the head's current position, for Start From: User Origin").clicked() {
+                if ui.add_enabled(here.is_some(), egui::Button::new("Set User Origin")).tip("Remember the head's current position, for Start From: User Origin").clicked() {
                     self.settings.user_origin = here;
                     self.device.message = Some("User origin set at the head's position".into());
                 }
@@ -2022,7 +2180,7 @@ impl Laser {
                     ui.weak(format!("at X {} Y {}", units.format(x), units.format(y)));
                 }
             });
-            if self.settings.controller == ControllerKind::Grbl && ui.button("Unlock ($X)").on_hover_text("Clear an alarm lock").clicked() {
+            if self.settings.controller == ControllerKind::Grbl && ui.button("Unlock ($X)").tip("Clear an alarm lock").clicked() {
                 self.device.send(DeviceCmd::Unlock);
             }
         });
@@ -2030,7 +2188,7 @@ impl Laser {
 
     /// The Console tab (GRBL): send raw commands and see replies.
     pub fn console_panel(&mut self, ui: &mut egui::Ui) {
-        if self.settings.controller == ControllerKind::Grbl && self.settings.dialect.is_grbl() && ui.button("Machine Settings…").on_hover_text("Read, change, export and import the controller's own settings ($$)").clicked() {
+        if self.settings.controller == ControllerKind::Grbl && self.settings.dialect.is_grbl() && ui.button("Machine Settings…").tip("Read, change, export and import the controller's own settings ($$)").clicked() {
             self.grbl_config.open = true;
         }
         self.macro_buttons(ui);
@@ -2230,8 +2388,8 @@ impl Laser {
                                 ui.end_row();
                                 ui.label("Extra axes");
                                 ui.horizontal(|ui| {
-                                    ui.checkbox(&mut self.settings.ruida_z, "Z axis").on_hover_text("A table (or head) that moves up and down: adds Z buttons to the Move tab");
-                                    ui.checkbox(&mut self.settings.ruida_u, "U axis").on_hover_text("A 4th axis: adds U buttons to the Move tab");
+                                    ui.checkbox(&mut self.settings.ruida_z, "Z axis").tip("A table (or head) that moves up and down: adds Z buttons to the Move tab");
+                                    ui.checkbox(&mut self.settings.ruida_u, "U axis").tip("A 4th axis: adds U buttons to the Move tab");
                                 });
                                 ui.end_row();
                                 if self.settings.ruida_usb {
@@ -2255,6 +2413,11 @@ impl Laser {
                                     self.settings.s_max = dialect.default_s_max();
                                 }
                                 ui.end_row();
+                                if self.settings.dialect.is_xtool() {
+                                    ui.label("");
+                                    ui.weak("xTool D1 family over USB: jogs and framing use G1 S0 with M2, position is polled only while idle, and $ settings are not read or written.");
+                                    ui.end_row();
+                                }
                                 ui.label("Connection");
                                 ui.horizontal(|ui| {
                                     ui.radio_value(&mut self.settings.network, false, "USB serial");
@@ -2278,15 +2441,15 @@ impl Laser {
                                     });
                                     ui.end_row();
                                 }
-                                ui.label("Full-power S value").on_hover_text("GRBL: $30 (usually 1000). Marlin: 255. Smoothieware: 1.");
+                                ui.label("Full-power S value").tip("GRBL: $30 (usually 1000). Marlin: 255. Smoothieware: 1.");
                                 ui.add(egui::DragValue::new(&mut self.settings.s_max).range(0.01..=100_000.0));
                                 ui.end_row();
-                                ui.label("Z axis").on_hover_text("The laser can move up and down: layers get a Z offset and a Z step per pass");
+                                ui.label("Z axis").tip("The laser can move up and down: layers get a Z offset and a Z step per pass");
                                 ui.horizontal(|ui| {
                                     ui.checkbox(&mut self.settings.z_axis, "Enabled");
                                     if self.settings.z_axis {
-                                        ui.checkbox(&mut self.settings.z_relative, "Relative moves").on_hover_text("Move Z only relative to where you focused it, and come back after the job. Off: Z positions are absolute, with 0 at focus.");
-                                        ui.checkbox(&mut self.settings.z_reversed, "Reversed").on_hover_text("Tick if positive Z moves the laser down (or the bed up)");
+                                        ui.checkbox(&mut self.settings.z_relative, "Relative moves").tip("Move Z only relative to where you focused it, and come back after the job. Off: Z positions are absolute, with 0 at focus.");
+                                        ui.checkbox(&mut self.settings.z_reversed, "Reversed").tip("Tick if positive Z moves the laser down (or the bed up)");
                                     }
                                 });
                                 ui.end_row();
@@ -2401,10 +2564,44 @@ impl Laser {
                     ui.collapsing("Red pointer and start input", |ui| self.galvo_io_ui(ui));
                 }
                 egui::Grid::new("device-grid-2").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-                    ui.label("Laser spot").on_hover_text("The focused beam's width, in mm. Fill previews draw each scan line or contour this wide, so what you see is how wide the burn will be.");
+                    ui.label("Laser spot").tip("The focused beam's width, in mm. Fill previews draw each scan line or contour this wide, so what you see is how wide the burn will be.");
                     units.drag(ui, &mut self.settings.spot_size, 0.01..=5.0);
                     ui.end_row();
-                    ui.label("Fill spacing").on_hover_text("Use each layer's own interval, or work it out from the spot: 25 % overlap means each line covers a quarter of the one before, so spacing is 75 % of the spot.");
+                    ui.label("Scanning offset").tip("Shifts every fill/image scan line along its travel direction (mm) to compensate for bidirectional ghosting. Positive moves towards the end of the line; lines and offset fills are unchanged. Preview shows the design.");
+                    ui.vertical(|ui| {
+                        let so = &mut self.settings.scan_offsets;
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut so.enabled, "Use speed table").tip("Use a table of scanning offsets by layer speed instead of the single offset below");
+                            if so.enabled && so.rows.len() < er_job::SCAN_OFFSET_MAX_ROWS && ui.small_button("+ Add row").clicked() {
+                                let (speed, offset) = so.rows.last().map(|r| (r.speed + 100.0, r.offset)).unwrap_or((100.0, 0.2));
+                                so.rows.push(er_job::ScanOffsetRow { speed, offset });
+                            }
+                        });
+                        if so.enabled {
+                            let mut remove = None;
+                            egui::Grid::new("scan-offset-table").num_columns(3).spacing([6.0, 3.0]).show(ui, |ui| {
+                                ui.weak("Speed (mm/s)");
+                                ui.weak("Offset (mm)");
+                                ui.label("");
+                                ui.end_row();
+                                for (i, row) in so.rows.iter_mut().enumerate() {
+                                    ui.add(egui::DragValue::new(&mut row.speed).range(1.0..=100_000.0).speed(10.0));
+                                    ui.add(egui::DragValue::new(&mut row.offset).range(-20.0..=20.0).speed(0.01));
+                                    if ui.small_button("×").tip("Remove this row").clicked() {
+                                        remove = Some(i);
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                            if let Some(i) = remove {
+                                so.rows.remove(i);
+                            }
+                        } else {
+                            ui.add(egui::DragValue::new(&mut self.settings.scan_offset).range(-20.0..=20.0).speed(0.01).suffix(" mm"));
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("Fill spacing").tip("Use each layer's own interval, or work it out from the spot: 25 % overlap means each line covers a quarter of the one before, so spacing is 75 % of the spot.");
                     ui.horizontal(|ui| {
                         for m in FillSpacing::ALL {
                             ui.radio_value(&mut self.settings.fill_spacing, m, m.label());
@@ -2463,7 +2660,7 @@ impl Laser {
                         ui.end_row();
                         if g.source == Source::Fiber {
                             ui.label("MOPA pulse width");
-                            ui.add(egui::DragValue::new(&mut g.pulse_width).range(0..=500).suffix(" ns")).on_hover_text("0 = don't set (Q-switched sources)");
+                            ui.add(egui::DragValue::new(&mut g.pulse_width).range(0..=500).suffix(" ns")).tip("0 = don't set (Q-switched sources)");
                             ui.end_row();
                         }
                         return;
@@ -2622,7 +2819,7 @@ impl Laser {
             });
             ui.vertical(|ui| {
                 let full = egui::vec2(140.0, 0.0);
-                let button = |ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str| ui.add_enabled(enabled, egui::Button::new(text).min_size(full)).on_hover_text(tip).clicked();
+                let button = |ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str| ui.add_enabled(enabled, egui::Button::new(text).min_size(full)).tip(tip).clicked();
                 if button(ui, !connected && self.finder.is_none(), "Find My Laser", "Look for lasers over USB or on the network") {
                     self.wizard = None;
                     self.finder = Some(Finder::new());
@@ -2689,7 +2886,7 @@ impl Laser {
             ui.label("Options");
             ui.vertical(|ui| {
                 ui.checkbox(&mut s.air_m7, "Air assist uses M7 (instead of M8)");
-                ui.checkbox(&mut s.dtr, "Raise DTR when connecting").on_hover_text("Resets Arduino-based boards. Some machines need this off.");
+                ui.checkbox(&mut s.dtr, "Raise DTR when connecting").tip("Resets Arduino-based boards. Some machines need this off.");
             });
             ui.end_row();
         });
@@ -2733,18 +2930,18 @@ impl Laser {
                 ui.end_row();
                 ui.label("Travel per rotation");
                 ui.add(egui::DragValue::new(&mut r.travel_per_rotation).range(1.0..=10_000.0).speed(0.1).suffix(" mm"))
-                    .on_hover_text("How far the controller moves the rotary's axis for one full turn. Use \"Rotate once\" to check: adjust until it turns exactly 360°.");
+                    .tip("How far the controller moves the rotary's axis for one full turn. Use \"Rotate once\" to check: adjust until it turns exactly 360°.");
                 ui.end_row();
                 match r.kind {
                     RotaryKind::Roller => {
                         ui.label("Roller diameter");
-                        ui.add(egui::DragValue::new(&mut r.roller_diameter).range(1.0..=500.0).speed(0.1).suffix(" mm")).on_hover_text("The driven roller, not the object");
+                        ui.add(egui::DragValue::new(&mut r.roller_diameter).range(1.0..=500.0).speed(0.1).suffix(" mm")).tip("The driven roller, not the object");
                         ui.end_row();
                     }
                     RotaryKind::Chuck => {
                         ui.label("Object diameter");
                         ui.add(egui::DragValue::new(&mut r.object_diameter).range(1.0..=1000.0).speed(0.1).suffix(" mm"))
-                            .on_hover_text("The object's diameter where it's engraved. Set this or the circumference; the other follows.");
+                            .tip("The object's diameter where it's engraved. Set this or the circumference; the other follows.");
                         ui.end_row();
                         ui.label("Circumference");
                         // Both fields edit the diameter (the one stored value), so the circumference is
@@ -2758,16 +2955,16 @@ impl Laser {
                                 .custom_formatter(|diameter, _| circumference_text(diameter))
                                 .custom_parser(circumference_to_diameter),
                         )
-                        .on_hover_text("How far the surface goes round the object. Set this or the diameter above; the other follows.");
+                        .tip("How far the surface goes round the object. Set this or the diameter above; the other follows.");
                         ui.end_row();
                     }
                 }
                 if gcode {
                     ui.label("Axis");
                     ui.horizontal(|ui| {
-                        ui.radio_value(&mut r.axis, RotaryAxis::Y, "Replaces Y").on_hover_text("The rotary is wired in place of the Y axis (the usual setup).");
-                        ui.radio_value(&mut r.axis, RotaryAxis::A, "A axis (4th axis)").on_hover_text("The rotary is a 4th axis on the controller, so G-code turns it with A.");
-                        ui.radio_value(&mut r.axis, RotaryAxis::Z, "Z axis").on_hover_text("The rotary is plugged into the controller's Z output, so G-code turns it with Z. Only one of the two can use Z, so layer Z offsets are off while this is set.");
+                        ui.radio_value(&mut r.axis, RotaryAxis::Y, "Replaces Y").tip("The rotary is wired in place of the Y axis (the usual setup).");
+                        ui.radio_value(&mut r.axis, RotaryAxis::A, "A axis (4th axis)").tip("The rotary is a 4th axis on the controller, so G-code turns it with A.");
+                        ui.radio_value(&mut r.axis, RotaryAxis::Z, "Z axis").tip("The rotary is plugged into the controller's Z output, so G-code turns it with Z. Only one of the two can use Z, so layer Z offsets are off while this is set.");
                     });
                     ui.end_row();
                 }
@@ -2782,7 +2979,7 @@ impl Laser {
             ui.separator();
             let (travel, axis) = (r.travel_per_rotation, if gcode { r.axis } else { RotaryAxis::Y });
             ui.horizontal(|ui| {
-                if ui.add_enabled(connected, egui::Button::new("Rotate once")).on_hover_text("Turns the rotary one full revolution (laser off). It should end exactly where it started.").clicked() {
+                if ui.add_enabled(connected, egui::Button::new("Rotate once")).tip("Turns the rotary one full revolution (laser off). It should end exactly where it started.").clicked() {
                     if axis == RotaryAxis::Y {
                         self.device.send(DeviceCmd::JogBy(0.0, travel, self.settings.rapid_speed));
                     } else {
@@ -2846,7 +3043,7 @@ impl Laser {
                     refresh = ui.button("⟳ Look again").clicked();
                 });
             refresh |= r.response.clicked();
-            r.response.on_hover_text(format!("{shown}: the USB (serial) port this laser is plugged into"));
+            r.response.tip(format!("{shown}: the USB (serial) port this laser is plugged into"));
         });
         if refresh {
             self.ports = er_grbl::list_ports();
@@ -2902,21 +3099,32 @@ impl Laser {
 pub fn to_machine_job(job: &Job, to_machine: impl Fn(Point) -> (f64, f64)) -> Vec<MachineLayer> {
     job.layers
         .iter()
-        .map(|l| MachineLayer {
-            speed: l.settings.speed,
-            min_power: l.settings.min_power,
-            max_power: l.settings.max_power,
-            air_assist: l.settings.air_assist,
-            frequency: l.settings.frequency,
-            color: l.settings.rgb(l.index),
-            raster: matches!(l.settings.mode, er_doc::LayerMode::Fill | er_doc::LayerMode::Image),
-            passes: l.settings.passes.max(1),
-            interval: l.settings.interval,
-            z_offset: l.settings.z_offset,
-            z_step: l.settings.z_step,
-            delay_on: l.settings.delay_on,
-            delay_off: l.settings.delay_off,
-            paths: l.paths.iter().map(|p| (p.points.iter().map(|q| to_machine(*q)).collect(), p.power)).collect(),
+        .map(|l| {
+            let machine_paths: Vec<(Vec<(f64, f64)>, f32)> = l.paths.iter().map(|p| (p.points.iter().map(|q| to_machine(*q)).collect(), p.power)).collect();
+            // Plain horizontal scan fills can be Ruida scan layers (controller-side acceleration).
+            let scan_fill = matches!(l.settings.mode, er_doc::LayerMode::Fill)
+                && !l.settings.offset_fill
+                && l.settings.scan_angle.abs() < 1e-9
+                && !l.settings.cross_hatch
+                && l.settings.edge_contours == 0
+                && machine_paths.iter().filter(|(_, power)| *power > 0.0).all(|(pts, _)| pts.len() == 2 && (pts[0].1 - pts[1].1).abs() < 1e-6);
+            MachineLayer {
+                speed: l.settings.speed,
+                min_power: l.settings.min_power,
+                max_power: l.settings.max_power,
+                air_assist: l.settings.air_assist,
+                frequency: l.settings.frequency,
+                color: l.settings.rgb(l.index),
+                raster: matches!(l.settings.mode, er_doc::LayerMode::Fill | er_doc::LayerMode::Image),
+                scan_fill,
+                passes: l.settings.passes.max(1),
+                interval: l.settings.interval,
+                z_offset: l.settings.z_offset,
+                z_step: l.settings.z_step,
+                delay_on: l.settings.delay_on,
+                delay_off: l.settings.delay_off,
+                paths: machine_paths,
+            }
         })
         .collect()
 }
@@ -2924,6 +3132,15 @@ pub fn to_machine_job(job: &Job, to_machine: impl Fn(Point) -> (f64, f64)) -> Ve
 #[cfg(test)]
 mod rotary_tests {
     use super::*;
+
+    #[test]
+    fn work_offset_shifts_the_physical_bounds_check() {
+        let corners = [(0.0, 0.0), (381.0, 305.0), (0.0, 305.0), (381.0, 305.0)];
+        assert!(!Laser::placement_outside(&corners, (0.0, 0.0), (381.0, 305.0), false));
+        assert!(Laser::placement_outside(&corners, (5.0, 0.0), (381.0, 305.0), false));
+        assert!(Laser::placement_outside(&corners, (0.0, -5.0), (381.0, 305.0), false));
+        assert!(!Laser::placement_outside(&corners, (0.0, -5.0), (381.0, 305.0), true));
+    }
 
     #[test]
     fn circumference_and_diameter_follow_each_other() {
@@ -2995,7 +3212,7 @@ mod rotary_tests {
 
     #[test]
     fn live_head_uses_the_selected_rotary_axis() {
-        let s = crate::device::MachineStatus { x: 10.0, y: 20.0, z: 30.0, a: Some(40.0), state: "Run".into() };
+        let s = crate::device::MachineStatus { x: 10.0, y: 20.0, z: 30.0, a: Some(40.0), wco: None, state: "Run".into() };
         assert_eq!(machine_point_for_rotary(false, RotaryAxis::Z, &s), (10.0, 20.0));
         assert_eq!(machine_point_for_rotary(true, RotaryAxis::Y, &s), (10.0, 20.0));
         assert_eq!(machine_point_for_rotary(true, RotaryAxis::Z, &s), (10.0, 30.0));
