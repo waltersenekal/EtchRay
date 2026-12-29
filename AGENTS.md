@@ -57,14 +57,51 @@ still be a mistake. You **must** say so before implementing it. Silence is not c
   `bug/*` branch** and **new features on a `feature/*` branch**. Use a short descriptive suffix,
   and include the issue number when there is one (for example `bug/#12_import_done_button` or
   `feature/#10_find_ethernet_device`).
-- `main` is the stable line. Pull requests target the **current release branch** (currently
-  `release/V0_3_7`), never `main`. There is always exactly one open release branch; only a
+- `main` is the stable line. Pull requests target the **current open `release/V*` branch** (currently
+  `release/V0_3_8`), never `main`. There is always exactly one open release branch; only a
   maintainer merges it into `main`, at release time.
-- **Always branch from the current `release/V*` branch**, never from `main` or an older feature
-  branch. The work is merged back into that release branch, and the next branch is cut from the
-  updated release branch, and so on.
-- Anyone may open a pull request, but never one against `main`. `CONTRIBUTING.md` has the full
-  rules; follow them, including the detailed description and the testing evidence.
+
+### Strict release-branch workflow: release → work branch → release
+
+**Never stack branches or merge one work branch into another.** Every branch starts from the current
+release branch and returns to that same release branch; the next branch starts again from the updated
+release branch.
+
+1. **Start only from the latest release branch.** Before creating a branch, switch to the current
+   `release/V*` branch, make sure the working tree is clean, and make sure the release branch is at
+   its latest reviewed state (fetch/pull only the release branch when that is permitted). Cut the new
+   branch directly from that release tip, for example:
+
+   ```sh
+   git switch release/V0_3_8
+   git switch -c feature/short_name
+   ```
+
+   Never create a branch from `main`, an older release branch, a previous `feature/*`, `bug/*` or
+   `issue/*` branch, or the branch you just finished.
+
+2. **Never branch chain-to-chain.** Do not create the next work branch from the previous work
+   branch. Do not merge one `feature/*`, `bug/*` or `issue/*` branch into another. Do not merge
+   `release/*` into a work branch, and never commit directly to `release/*` or `main`; a release
+   branch receives only merges from completed work branches.
+
+3. **Finish the branch, then wait for permission.** Run the required checks on the work branch. Do
+   not push, open a pull request, or merge until the person directing the work gives explicit
+   permission for that one push/merge. Once permission is given, push that work branch and merge it
+   back into the current `release/V*` branch only — normally through a pull request targeting the
+   release branch. Preserve the branch point with a real merge commit (`--no-ff`); do not fast-forward
+   the release branch along a stack of feature commits. Never merge into `main`, another feature
+   branch, or an older release branch.
+
+4. **Return to the updated release branch before the next task.** After the merge-back, switch to the
+   release branch, confirm the merge is on it, and cut the next branch freshly from the updated
+   release tip. Repeat the same loop every time: release → work branch → release → next work branch.
+   The release graph must show independent work branches forking from release and merging back into
+   release, never a linear stack of branch tips.
+
+- Anyone may open a pull request, but never one against `main` or against another work branch.
+  `CONTRIBUTING.md` has the full rules; follow them, including the detailed description and the
+  testing evidence.
 - Do not bump the version during ordinary feature or bug work — the maintainer does that on the
   release branch at release time, when directing release preparation.
 
